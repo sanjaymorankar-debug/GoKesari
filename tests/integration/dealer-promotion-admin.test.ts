@@ -39,7 +39,7 @@ import { db } from "@/server/db";
 import { approvalRequests, dealers, referralMoveRequests, shops, superFranchisees, users } from "@/server/db/schema";
 import { DEALER_PROMOTION_APPROVAL } from "@/server/dealers/promotion";
 import { createMoveRequest, decideMoveRequest, missingDocuments, searchShopsForMove } from "@/server/dealers/referral-moves";
-import { SUPER_DEALER_REQUEST } from "@/server/dealers/super-requests";
+import { listPendingSuperRequests, SUPER_DEALER_REQUEST } from "@/server/dealers/super-requests";
 import { setFeatureFlag } from "@/server/services/feature-flags";
 import { clearRuleCache, setRule } from "@/server/services/settings";
 import { call } from "../helpers/http";
@@ -146,6 +146,8 @@ describe("a dealer asks to become a super dealer", () => {
     expect(res.body).toMatchObject({ status: "PENDING" });
     const [req] = await db.select().from(approvalRequests).where(eq(approvalRequests.type, SUPER_DEALER_REQUEST));
     expect(req.subjectId).toBe(dealer.id);
+    // Admin → Dealers → Promote lists it with the dealer's name (subject_id text joined to dealers.id uuid).
+    expect(await listPendingSuperRequests()).toMatchObject([{ approvalId: req.id, dealerId: dealer.id, dealerName: dealer.legalName }]);
     // a second ask does not raise a second request
     await call(superPost, "/api/dealer/super-request", { method: "POST", body: {} });
     expect((await db.select().from(approvalRequests).where(eq(approvalRequests.type, SUPER_DEALER_REQUEST))).length).toBe(1);
