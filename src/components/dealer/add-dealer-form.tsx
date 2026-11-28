@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { Alert, Button, Card, Field, inputClass } from "@/components/ui";
+import { DealerPromoteAdmin } from "./dealer-promote-admin";
 
 interface Area {
   code: string;
@@ -85,7 +86,9 @@ export function AddDealerForm({ states }: { states: { code: string; name: string
   }
   return (
     <Card className="mb-4 space-y-3 p-4" data-testid="add-dealer">
-      <h2 className="text-base font-bold text-ink-900">Add a dealer</h2>
+      {/* Owner, 28-Nov-2026: pick a live GoKesari shop first — its owner becomes the dealer from the shop's verified details. */}
+      <DealerPromoteAdmin viewerId="" isAdmin superRequests={[]} startWithAvailable />
+      <h2 className="text-base font-bold text-ink-900">Or add a dealer with no GoKesari shop</h2>
       <p className="text-sm text-ink-600">Any state or union territory. The dealer is approved at once and gets a unique code. Documents and bank details can follow on the dealer&apos;s page.</p>
       {error ? <Alert tone="danger" title="Could not add the dealer">{error}</Alert> : null}
       {created ? (

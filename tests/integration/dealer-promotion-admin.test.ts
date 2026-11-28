@@ -228,6 +228,20 @@ describe("Admin → Dealers → Promote", () => {
     expect(await isSuper(d.id)).toBe(true);
   });
 
+  it("Add dealer lists the live shops whose owner is not a dealer yet", async () => {
+    const free = await shopOwner("Free Owner");
+    const a = await freeRequest(); // a pending dealer: not listed
+    const user = await createUser({ role: "SHOP_OWNER" });
+    await createShop(user.id, { name: "Not live yet", status: "PENDING_APPROVAL", shopType: "GENERAL_TRADING" as never });
+    signIn(admin, "ADMIN");
+    const res = await call(promoteGet, "/api/admin/dealer-promotion?available=1");
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    const ids = (res.body as { results: { ownerId: string }[] }).results.map((r) => r.ownerId);
+    expect(ids).toContain(free.user.id);
+    expect(ids).not.toContain(a.user.id);
+    expect(ids).not.toContain(user.id);
+  });
+
   it("a shop that is not live cannot be promoted", async () => {
     const user = await createUser({ role: "SHOP_OWNER" });
     const shop = await createShop(user.id, { name: "Not live", status: "PENDING_APPROVAL", shopType: "GENERAL_TRADING" as never });

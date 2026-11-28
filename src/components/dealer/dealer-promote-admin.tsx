@@ -6,7 +6,7 @@
  */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Alert, Badge, Button, Card, Field, inputClass } from "@/components/ui";
 
@@ -24,7 +24,18 @@ type SuperRequest = { approvalId: string; dealerId: string | null; dealerName: s
 
 const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Asia/Kolkata" }) + " IST";
 
-export function DealerPromoteAdmin({ viewerId, isAdmin, superRequests }: { viewerId: string; isAdmin: boolean; superRequests: SuperRequest[] }) {
+export function DealerPromoteAdmin({
+  viewerId,
+  isAdmin,
+  superRequests,
+  startWithAvailable = false,
+}: {
+  viewerId: string;
+  isAdmin: boolean;
+  superRequests: SuperRequest[];
+  /** Owner, 28-Nov-2026 (Add dealer): open with the live shops whose owner is not a dealer yet. */
+  startWithAvailable?: boolean;
+}) {
   const router = useRouter();
   const [q, setQ] = useState("");
   const [results, setResults] = useState<Candidate[] | null>(null);
@@ -34,12 +45,15 @@ export function DealerPromoteAdmin({ viewerId, isAdmin, superRequests }: { viewe
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [alsoSuper, setAlsoSuper] = useState<Record<string, boolean>>({});
 
-  async function search() {
-    if (q.trim().length < 2) return setError("Type at least 2 characters: a shop or owner name, mobile, shop ID or dealer code.");
+  const [listing, setListing] = useState<"search" | "available">(startWithAvailable ? "available" : "search");
+
+  async function search(which: "search" | "available" = q.trim() ? "search" : listing) {
+    if (which === "search" && q.trim().length < 2) return setError("Type at least 2 characters: a shop or owner name, mobile, shop ID or dealer code.");
     setBusy("search");
     setError(null);
+    setListing(which);
     try {
-      const res = await fetch(`/api/admin/dealer-promotion?q=${encodeURIComponent(q.trim())}`);
+      const res = await fetch(which === "available" ? "/api/admin/dealer-promotion?available=1" : `/api/admin/dealer-promotion?q=${encodeURIComponent(q.trim())}`);
       const p = await res.json().catch(() => null);
       if (!res.ok) throw new Error(p?.error?.message ?? "Search failed.");
       setResults((p?.data ?? p)?.results ?? []);
@@ -49,6 +63,18 @@ export function DealerPromoteAdmin({ viewerId, isAdmin, superRequests }: { viewe
       setBusy(null);
     }
   }
+
+  useEffect(() => {
+    if (!startWithAvailable) return;
+    let live = true;
+    fetch("/api/admin/dealer-promotion?available=1")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((p) => live && p && setResults((p?.data ?? p)?.results ?? []))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [startWithAvailable]);
 
   async function post(key: string, body: Record<string, unknown>) {
     setBusy(key);
@@ -129,12 +155,14 @@ export function DealerPromoteAdmin({ viewerId, isAdmin, superRequests }: { viewe
       ) : null}
 
       <Card className="space-y-3 p-4" data-testid="dealer-promote-search">
-        <h2 className="text-base font-bold text-ink-900">Find a shop or dealer</h2>
+        <h2 className="text-base font-bold text-ink-900">{startWithAvailable ? "From a GoKesari shop" : "Find a shop or dealer"}</h2>
+        {listing === "available" && results ? <p className="text-xs text-ink-600">Live shops whose owner is not a dealer yet ({results.length}{results.length >= 50 ? ", newest 50" : ""}). Search to find any shop or dealer.</p> : null}
         <form
           className="flex flex-wrap gap-2"
+          data-listing={listing}
           onSubmit={(e) => {
             e.preventDefault();
-            void search();
+            void search(q.trim() ? "search" : "available");
           }}
         >
           <input className={`${inputClass} max-w-md`} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Shop or owner name, mobile, shop ID or dealer code" aria-label="Search shops and dealers" maxLength={80} />
@@ -144,7 +172,7 @@ export function DealerPromoteAdmin({ viewerId, isAdmin, superRequests }: { viewe
         </form>
         {error ? <Alert tone="danger">{error}</Alert> : null}
         {notice ? <Alert tone="success">{notice}</Alert> : null}
-        {results && !results.length ? <p className="text-sm text-ink-600">Nothing found.</p> : null}
+        {results && !results.length ? <p className="text-sm text-ink-600">{listing === "available" ? "Every live shop's owner is already a dealer." : "Nothing found."}</p> : null}
         {(results ?? []).map((c, i) => {
           const key = c.ownerId ?? c.dealer?.id ?? String(i);
           const liveShop = c.shops.find((s) => s.live) ?? null;
