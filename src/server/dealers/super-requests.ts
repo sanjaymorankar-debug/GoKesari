@@ -10,7 +10,7 @@
  * "also make super dealer"): the wish is kept on the dealer row (0233 wants_super_at / wants_super_by) and acted on
  * when the dealer is approved — at once when an ADMIN asked for it, otherwise as a request for an admin / operator.
  */
-import { and, desc, eq, inArray, isNotNull, isNull, ne } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 
 import { conflict, notFound } from "@/lib/errors";
 import { db } from "@/server/db";
@@ -191,7 +191,8 @@ export async function listPendingSuperRequests() {
   const rows = await db
     .select({ request: approvalRequests, dealerName: dealers.legalName, contactName: dealers.contactName, requester: users.name, requesterEmail: users.email })
     .from(approvalRequests)
-    .leftJoin(dealers, eq(dealers.id, approvalRequests.subjectId))
+    // approval_requests.subject_id is text; dealers.id is uuid.
+    .leftJoin(dealers, sql`${dealers.id}::text = ${approvalRequests.subjectId}`)
     .leftJoin(users, eq(users.id, approvalRequests.requestedBy))
     .where(and(eq(approvalRequests.type, SUPER_DEALER_REQUEST), eq(approvalRequests.status, "PENDING")))
     .orderBy(desc(approvalRequests.requestedAt))
