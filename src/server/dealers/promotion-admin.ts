@@ -91,6 +91,14 @@ export async function searchPromotionCandidates(q: string, actor: StaffActor): P
     )
     .limit(25);
 
+  return group(shopRows, dealerRows);
+}
+
+async function group(
+  shopRows: { ownerId: string; ownerName: string | null; phone: string | null }[],
+  dealerRows: { id: string; userId: string | null }[],
+  limit = 25,
+): Promise<PromotionCandidate[]> {
   const ownerIds = [...new Set([...shopRows.map((s) => s.ownerId), ...dealerRows.map((d) => d.userId)].filter((x): x is string => !!x))];
   const dealerOnly = dealerRows.filter((d) => !d.userId).map((d) => d.id);
   const [ownerShops, ownerUsers, ownerDealers] = ownerIds.length
@@ -136,7 +144,29 @@ export async function searchPromotionCandidates(q: string, actor: StaffActor): P
   for (const d of extraDealers) {
     out.push({ ownerId: null, ownerName: d.contactName, mobileLast4: last4(d.mobileE164), shops: [], dealer: dealerView(d), isSuper: supers.some((x) => x.dealerId === d.id && x.status === "ACTIVE"), inSuperTeam: members.some((m) => m.dealerId === d.id) });
   }
-  return out.slice(0, 25);
+  return out.slice(0, limit);
+}
+
+/**
+ * Owner, 28-Nov-2026 (Add dealer): live shops whose owner is not a dealer yet (no dealer row, or only a draft /
+ * rejected one) — the shops that can be promoted, newest first. At most 50.
+ */
+export async function listAvailableShopOwners(actor: StaffActor): Promise<PromotionCandidate[]> {
+  requireStaff(actor);
+  const shopRows = await db
+    .select({ id: shops.id, name: shops.name, status: shops.status, ownerId: shops.ownerId, ownerName: shops.ownerName, phone: shops.phone })
+    .from(shops)
+    .where(
+      and(
+        isNull(shops.deletedAt),
+        eq(shops.status, "APPROVED"),
+        sql`not exists (select 1 from ${dealers} d where d.user_id = ${shops.ownerId} and d.status in ('PENDING', 'APPROVED', 'SUSPENDED', 'TERMINATED'))`,
+        sql`${shops.ownerId} not in (select id from ${users} where role in ('ADMIN', 'OPERATOR'))`,
+      ),
+    )
+    .orderBy(desc(shops.approvedAt), desc(shops.createdAt))
+    .limit(80);
+  return group(shopRows, [], 50);
 }
 
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
