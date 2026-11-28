@@ -31,20 +31,23 @@ export default async function DealerPlatformDashboard({ searchParams }: { search
   const actor = { id: user.id, role: user.role };
   const [d, schemes, scope] = await Promise.all([platformDashboard(actor, f), listSchemes(), regionScope(actor)]);
   const query = new URLSearchParams(Object.entries(f).filter(([, v]) => v != null && v !== "").map(([k, v]) => [k, String(v)]));
-  const tiles: [string, string][] = [
-    ["Dealers", String(d.dealers.total)],
-    ["Free / paid / franchise", `${d.dealers.free} / ${d.dealers.paid} / ${d.dealers.franchise}`],
-    ["Earning in the last 90 days", String(d.dealers.activeEarning)],
-    ["Shops onboarded / activated", `${d.shops.onboarded} / ${d.shops.activated}`],
-    ["GMV (sales)", rupees(d.money.gmvPaise)],
-    ["Platform revenue", rupees(d.money.platformRevenuePaise)],
-    ["Commission accrued", rupees(d.money.commissionAccruedPaise)],
-    ["of which monthly (recurring)", rupees(d.money.recurringPaise)],
-    ["Commission paid", rupees(d.money.paidPaise)],
-    ["Commission liability (unpaid)", rupees(d.money.liabilityPaise)],
-    ["Pending settlements", rupees(d.money.pendingSettlementPaise)],
-    ["Net revenue before other costs", rupees(d.money.netRevenuePaise)],
-    ["Territory utilisation", `${(d.territory.utilisationBp / 100).toFixed(1)}% (${d.territory.occupied}/${d.territory.capacity} slots, ${d.territory.zones} zones)`],
+  // Owner, 28-Nov-2026: every tile opens the page behind its figure.
+  const dealerList = `/admin/dealers?status=${f.dealerStatus ?? "ALL"}`;
+  const commission = "/admin/dealers/commission";
+  const tiles: [string, string, string][] = [
+    ["Dealers", String(d.dealers.total), dealerList],
+    ["Free / paid / franchise", `${d.dealers.free} / ${d.dealers.paid} / ${d.dealers.franchise}`, dealerList],
+    ["Earning in the last 90 days", String(d.dealers.activeEarning), commission],
+    ["Shops onboarded / activated", `${d.shops.onboarded} / ${d.shops.activated}`, "/admin/shops"],
+    ["GMV (sales)", rupees(d.money.gmvPaise), "/admin/finance"],
+    ["Platform revenue", rupees(d.money.platformRevenuePaise), "/admin/finance"],
+    ["Commission accrued", rupees(d.money.commissionAccruedPaise), commission],
+    ["of which monthly (recurring)", rupees(d.money.recurringPaise), commission],
+    ["Commission paid", rupees(d.money.paidPaise), commission],
+    ["Commission liability (unpaid)", rupees(d.money.liabilityPaise), commission],
+    ["Pending settlements", rupees(d.money.pendingSettlementPaise), commission],
+    ["Net revenue before other costs", rupees(d.money.netRevenuePaise), "/admin/finance"],
+    ["Territory utilisation", `${(d.territory.utilisationBp / 100).toFixed(1)}% (${d.territory.occupied}/${d.territory.capacity} slots, ${d.territory.zones} zones)`, "/admin/franchise"],
   ];
   return (
     <div className="mx-auto max-w-5xl space-y-4 px-4 py-6">
@@ -85,11 +88,14 @@ export default async function DealerPlatformDashboard({ searchParams }: { search
         </form>
       </Card>
       <div className="grid gap-3 sm:grid-cols-3" data-testid="dashboard-tiles">
-        {tiles.map(([k, v]) => (
-          <Card key={k} className="p-3">
-            <p className="text-xs text-ink-600">{k}</p>
-            <p className="text-lg font-semibold text-ink-900">{v}</p>
-          </Card>
+        {tiles.map(([k, v, href]) => (
+          <Link key={k} href={href} className="block rounded-xl focus:outline-none focus:ring-2 focus:ring-kesari-500" data-testid="dashboard-tile">
+            <Card className="h-full p-3 transition hover:border-kesari-400 hover:shadow-md">
+              <p className="text-xs text-ink-600">{k}</p>
+              <p className="text-lg font-semibold text-ink-900">{v}</p>
+              <p className="mt-1 text-xs font-semibold text-kesari-800">Open →</p>
+            </Card>
+          </Link>
         ))}
       </div>
       <Card className="overflow-x-auto p-4">
