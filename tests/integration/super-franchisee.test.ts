@@ -285,3 +285,52 @@ describe("super franchisee", () => {
   });
 });
 
+
+/* ================================================================ earnings report (owner, 29-Nov-2026) */
+
+describe("commission earnings report (dealer / super dealer / GoKesari, any period)", () => {
+  it("periods: this month, FY quarter, FY year, from / to", async () => {
+    const { resolvePeriod } = await import("@/server/dealers/earnings-report");
+    const now = new Date("2026-11-29T06:00:00Z");
+    expect(resolvePeriod({ preset: "month" }, now)).toMatchObject({ from: "2026-11-01", to: "2026-11-30" });
+    expect(resolvePeriod({ preset: "quarter" }, now)).toMatchObject({ from: "2026-10-01", to: "2026-12-31" });
+    expect(resolvePeriod({ preset: "year" }, now)).toMatchObject({ from: "2026-04-01", to: "2027-03-31" });
+    expect(resolvePeriod({ preset: "quarter" }, new Date("2027-02-10T06:00:00Z"))).toMatchObject({ from: "2027-01-01", to: "2027-03-31" });
+    expect(resolvePeriod({ preset: "custom", from: "2026-11-05", to: "2026-11-10" }, now)).toMatchObject({ from: "2026-11-05", to: "2026-11-10" });
+    expect(() => resolvePeriod({ preset: "custom", from: "2026-11-10", to: "2026-11-05" }, now)).toThrow(/before/);
+  });
+
+  it("splits a team shop's money into dealer, super dealer and GoKesari; filters by dealer and by super dealer's team", async () => {
+    const { earningsReport, earningsReportCsv } = await import("@/server/dealers/earnings-report");
+    const deepak = await dealer("Deepak");
+    const dolke = await dealer("Dolke");
+    const other = await dealer("Other");
+    await promoteSuperFranchisee(deepak.id, { reason: "owner decision" }, admin);
+    await assignToSuperFranchisee(deepak.id, dolke.id, { reason: "his reference" }, admin);
+    const shop = await signedShop(dolke.id, 100_000); // ₹1,000 + ₹180 GST
+    await signedShop(other.id, 50_000);
+    await deliver(shop.id, 500_000); // GoKesari 2% = ₹100
+    await closeMonthOrders();
+
+    const dolkeEarned = (await db.select().from(dealerCommissionLedger).where(eq(dealerCommissionLedger.dealerId, dolke.id))).filter((l) => l.status !== "REVERSED").reduce((s, l) => s + l.amountPaise, 0);
+    expect(dolkeEarned).toBeGreaterThan(0);
+
+    const all = await earningsReport({ preset: "year" });
+    const row = all.rows.find((r) => r.dealerId === dolke.id)!;
+    expect(row).toMatchObject({ superDealerName: "Deepak", shops: 1, feesReceivedPaise: 118_000, feesBasePaise: 100_000, gstOnFeesPaise: 18_000, orderCommissionPaise: 10_000, dealerEarnedPaise: dolkeEarned, superEarnedPaise: 3_200 });
+    expect(row.gokesariEarnedPaise).toBe(100_000 + 10_000 - dolkeEarned - 3_200);
+    expect(all.rows.map((r) => r.dealerName)).toContain("Other");
+    expect(all.totals.superEarnedPaise).toBe(3_200);
+
+    const one = await earningsReport({ preset: "year", dealerId: dolke.id });
+    expect(one.rows).toHaveLength(1);
+    expect(one.shops).toEqual([expect.objectContaining({ shopId: shop.id, dealerEarnedPaise: dolkeEarned, superEarnedPaise: 3_200 })]);
+    expect(earningsReportCsv(one)).toMatch(/Total,.*\n\nShop,/);
+
+    const team = await earningsReport({ preset: "year", superDealerId: deepak.id });
+    expect(team.rows.map((r) => r.dealerName)).toEqual(["Dolke"]);
+
+    const past = await earningsReport({ preset: "custom", from: "2020-01-01", to: "2020-12-31" });
+    expect(past.totals).toMatchObject({ dealerEarnedPaise: 0, superEarnedPaise: 0, gokesariEarnedPaise: 0 });
+  });
+});
