@@ -215,7 +215,7 @@ const place = (shop: ShopCardData) => `${[shop.area, shop.city].filter(Boolean).
 function FulfilmentLine({ shop }: { shop: ShopCardData }) {
   return (
     <p className="flex items-start gap-1.5 text-sm text-ink-700">
-      <svg width="14" height="14" viewBox="0 0 20 20" fill="none" aria-hidden className="mt-0.5 shrink-0 text-ink-500">
+      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden className="mt-0.5 shrink-0 text-ink-500">
         {shop.pickupOnly ? (
           <path d="M3 8l1.2-4h11.6L17 8M4 8v8h12V8M3 8h14M8 16v-4h4v4" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
         ) : (
@@ -235,7 +235,7 @@ function ShopCard({ shop }: { shop: ShopCardData }) {
           // eslint-disable-next-line @next/next/no-img-element
           <img src={shop.logoUrl} alt="" className="h-14 w-14 rounded-full object-cover" />
         ) : (
-          <svg width="30" height="30" viewBox="0 0 20 20" fill="none" aria-hidden className="text-kesari-600">
+          <svg width="32" height="32" viewBox="0 0 20 20" fill="none" aria-hidden className="text-kesari-600">
             <path d="M2 3h2.2l2 9.2a1 1 0 0 0 1 .8h7.3a1 1 0 0 0 1-.8L17 6H5.2" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
             <circle cx="8" cy="16.2" r="1.1" stroke="currentColor" strokeWidth="1.2" />
             <circle cx="14.2" cy="16.2" r="1.1" stroke="currentColor" strokeWidth="1.2" />

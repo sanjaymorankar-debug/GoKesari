@@ -384,7 +384,7 @@ export function SearchBox({
                 setSuggestions(null);
                 inputRef.current?.focus();
               }}
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-ink-600 hover:bg-kesari-50"
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-ink-600 hover:bg-kesari-50"
             >
               <Icon name="x" size={20} />
             </button>
@@ -401,7 +401,7 @@ export function SearchBox({
                 startVoice();
               }}
               className={clsx(
-                "grid h-10 w-10 shrink-0 place-items-center rounded-lg",
+                "grid h-11 w-11 shrink-0 place-items-center rounded-lg",
                 listening ? "animate-pulse bg-kesari-700 text-white" : "text-kesari-700 hover:bg-kesari-50",
               )}
             >
