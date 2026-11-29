@@ -47,7 +47,7 @@ export function AccountsBoard({ lang, shopName, overview, shopQuery = "", featur
                 className={clsx("flex h-full min-w-0 items-center gap-2 rounded-2xl p-2.5 hover:brightness-95", TONE_BLOCK[tile.tone])}
               >
                 <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white/80">
-                  <Icon name={tile.icon} size={22} className={TONE_ICON[tile.tone]} />
+                  <Icon name={tile.icon} size={24} className={TONE_ICON[tile.tone]} />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="line-clamp-2 block text-[0.9375rem] font-bold leading-tight">{tr(tile.label, lang)}</span>

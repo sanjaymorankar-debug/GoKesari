@@ -14,6 +14,7 @@ import { ScanListTile } from "@/components/smart-list/scan-list-tile";
 
 import { Icon, type IconName } from "@/components/board/icons";
 import { ShopGrid, type GridShop } from "@/components/shop-grid";
+import { ComingSoonShops, type ComingSoonShop } from "@/components/ux-audit/coming-soon-shops";
 import { formatCount } from "@/lib/board/format";
 import { LANG_TAG, tr, UI, type Lang } from "@/lib/board/i18n";
 import { CUSTOMER_CATEGORIES, CUSTOMER_MENUS, type Counts } from "@/lib/board/menus";
@@ -33,6 +34,12 @@ export interface HomePageData {
   /** Shops near the visitor (or a few from the directory without a location). */
   shops: GridShop[];
   hasLocation: boolean;
+  /** docs/ux-audit-2026-11 (A1): nearby shops still setting up (below the visible-items threshold). */
+  comingSoon?: ComingSoonShop[];
+  /** docs/ux-audit-2026-11 (A6): visible shops per shop type nearby; set = show only tiles with shops, with a count. */
+  shopTypeCounts?: Record<string, number>;
+  /** docs/ux-audit-2026-11 (A10). */
+  hoursNotSet?: boolean;
   /** Real "Buy again" items (delivered orders); empty for guests and new customers. */
   buyAgain: ProductTile[];
   popular: { scope: "area" | "city" | "platform" | "catalogue"; items: ProductTile[] };
@@ -85,7 +92,7 @@ function ShopChips({ lang, counts, priceComparison }: { lang: Lang; counts: Coun
                 <Icon name="scale" size={16} />
                 {chip.label}
                 <span className="ml-0.5 inline-flex items-center gap-0.5 rounded-full bg-white px-2 py-0.5 text-[0.6875rem] font-extrabold uppercase tracking-wide text-indigo-800" data-testid="smart-tool-badge">
-                  <Icon name="sparkles" size={11} />
+                  <Icon name="sparkles" size={16} />
                   {tr(HOME.smartTool, lang)}
                 </span>
               </Link>
@@ -123,7 +130,7 @@ function JoinCards({ lang }: { lang: Lang }) {
       {cards.map((c) => (
         <Link key={c.href} href={c.href} data-testid={c.testId} className={`flex items-center gap-4 rounded-2xl border p-4 hover:shadow-md ${c.tone}`}>
           <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-white text-kesari-700 shadow-sm">
-            <Icon name={c.icon} size={28} />
+            <Icon name={c.icon} size={32} />
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-base font-extrabold text-ink-900">{c.title}</span>
@@ -137,6 +144,19 @@ function JoinCards({ lang }: { lang: Lang }) {
       ))}
     </section>
   );
+}
+
+/**
+ * docs/ux-audit-2026-11 (A6): with per-type counts, only tiles with a visible shop nearby are shown,
+ * each with its count, and "All" stays last. Without counts: every tile, as before.
+ */
+function categoryTiles(counts: Record<string, number> | undefined) {
+  const tiles = CUSTOMER_CATEGORIES.map((tile) => {
+    if (!counts || !tile.types) return { tile, count: null as number | null, href: tile.href };
+    const count = tile.types.reduce((n, t) => n + (counts[t] ?? 0), 0);
+    return { tile, count, href: `/shops?type=${tile.types.join(",")}` };
+  });
+  return counts ? tiles.filter((t) => t.count == null ? !t.tile.types : t.count > 0) : tiles;
 }
 
 export function HomePage({ lang, header, data }: { lang: Lang; header: AccountNavProps & { unreadCount: number; cartCount: number; locationLabel: string | null; savedAddresses: { id: string; label: string }[]; barcodeScan?: boolean }; data: HomePageData }) {
@@ -163,7 +183,7 @@ export function HomePage({ lang, header, data }: { lang: Lang; header: AccountNa
             <span className="min-w-0 flex-1 truncate">
               {tr(UI.applyInvite, lang)} · {data.referralCode}
             </span>
-            <Icon name="chevron-right" size={18} className="text-kesari-700" />
+            <Icon name="chevron-right" size={20} className="text-kesari-700" />
           </Link>
         ) : null}
 
@@ -184,10 +204,15 @@ export function HomePage({ lang, header, data }: { lang: Lang; header: AccountNa
             </p>
           ) : null}
           {data.shops.length > 0 ? (
-            <ShopGrid shops={data.shops} viewToggle={false} rail />
+            <ShopGrid shops={data.shops} viewToggle={false} rail hoursNotSet={data.hoursNotSet} />
           ) : (
             <p className="rounded-xl bg-white px-4 py-6 text-center text-sm text-ink-700">{tr(HOME.noShopsNearby, lang)}</p>
           )}
+          {data.comingSoon && data.comingSoon.length > 0 ? (
+            <div className="mt-3">
+              <ComingSoonShops shops={data.comingSoon} signedIn={signedIn} compact />
+            </div>
+          ) : null}
         </section>
 
         <HeroCarousel lang={lang} slides={data.banners} intervalSeconds={data.bannerSeconds} />
@@ -211,21 +236,26 @@ export function HomePage({ lang, header, data }: { lang: Lang; header: AccountNa
         <section aria-labelledby="home-categories">
           <SectionHeading id="home-categories" title={tr(HOME.shopByCategory, lang)} href="/categories" linkLabel={tr(HOME.allCategories, lang)} />
           <ul className="grid grid-cols-3 gap-2 sm:gap-3 lg:grid-cols-9">
-            {CUSTOMER_CATEGORIES.map((c) => (
+            {categoryTiles(data.shopTypeCounts).map(({ tile: c, count, href }) => (
               <li key={c.key}>
                 <Link
-                  href={c.href}
+                  href={href}
                   data-testid="home-category"
                   data-key={c.key}
                   className="flex h-full min-h-[5.5rem] flex-col items-center justify-center gap-1.5 rounded-2xl border border-[var(--gk-line)] bg-white px-1 py-2 text-center hover:border-kesari-300 hover:shadow-sm lg:min-h-[7rem]"
                 >
-                  <span aria-hidden className={`grid h-11 w-11 place-items-center rounded-xl text-2xl lg:h-14 lg:w-14 lg:text-3xl ${c.bg}`}>
-                    {c.emoji}
+                  <span aria-hidden className={`grid h-16 w-16 place-items-center rounded-xl text-[#9A3412] ${c.bg}`}>
+                    {c.icon ? <Icon name={c.icon as IconName} size={32} /> : c.emoji}
                   </span>
                   <span className="line-clamp-2 text-[0.8125rem] font-semibold leading-tight text-ink-900 lg:text-sm">
                     <span className="sm:hidden">{c.short?.[lang] ?? tr(c.label, lang)}</span>
                     <span className="max-sm:hidden">{tr(c.label, lang)}</span>
                   </span>
+                  {count != null ? (
+                    <span className="text-xs font-medium text-[#57534E]" data-testid="home-category-count">
+                      {count} shop{count === 1 ? "" : "s"}
+                    </span>
+                  ) : null}
                 </Link>
               </li>
             ))}

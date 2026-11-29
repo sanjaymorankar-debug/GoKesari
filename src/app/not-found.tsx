@@ -13,12 +13,12 @@ export default async function NotFound() {
   return (
     <div lang={LANG_TAG[lang]} className="mx-auto flex max-w-md flex-col items-center gap-3 py-10 text-center" data-testid="not-found-state">
       <span className="grid h-14 w-14 place-items-center rounded-full bg-kesari-50 text-kesari-700">
-        <Icon name="search" size={30} />
+        <Icon name="search" size={32} />
       </span>
       <h1 className="text-xl font-bold text-ink-900">{tr(UI.notFoundTitle, lang)}</h1>
       <p className="text-base text-ink-700">{tr(UI.notFoundText, lang)}</p>
       <Link href={home} className="mt-2 flex h-12 items-center gap-2 rounded-xl bg-kesari-700 px-5 text-base font-bold text-white hover:bg-kesari-800">
-        <Icon name="layout-grid" size={18} />
+        <Icon name="layout-grid" size={20} />
         {tr(UI.backToBoard, lang)}
       </Link>
     </div>

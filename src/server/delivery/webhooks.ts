@@ -10,7 +10,7 @@ import { db } from "@/server/db";
 import { deliveryBookings, deliveryWebhookLogs } from "@/server/db/hdms-schema";
 
 import { applyBookingUpdate } from "./bookings";
-import { adapterFor, getProvider, webhookSecretFor } from "./providers/registry";
+import { adapterForProvider, getProvider, getProviderByWebhookSlug, webhookSecretFor } from "./providers/registry";
 
 const SENSITIVE = /phone|mobile|otp|email|address|name/i;
 
@@ -31,10 +31,12 @@ export interface WebhookResponse {
 }
 
 export async function handleDeliveryWebhook(providerCode: string, rawBody: string, headers: Headers): Promise<WebhookResponse> {
-  const code = providerCode.toUpperCase();
-  const adapter = adapterFor(code);
-  const provider = adapter ? await getProvider(code) : null;
+  // docs/delivery-partner-hub-2026-11: partners added in Admin are reached by their webhook slug (a partner such
+  // as Shiprocket refuses URLs containing its own name); built-in partners keep /api/webhooks/delivery/<code>.
+  const provider = (await getProviderByWebhookSlug(providerCode)) ?? (await getProvider(providerCode.toUpperCase()));
+  const adapter = provider ? adapterForProvider(provider) : null;
   if (!adapter || !provider) return { status: 404, body: { error: "Unknown delivery partner." } };
+  const code = provider.code;
 
   const valid = adapter.integrated && adapter.verifyWebhook(rawBody, headers, webhookSecretFor(provider));
   let parsedForLog: unknown = null;

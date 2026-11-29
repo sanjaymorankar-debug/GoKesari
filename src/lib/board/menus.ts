@@ -106,22 +106,26 @@ export interface CategoryTile {
   /** Narrow phone tiles, where the full label would be cut off. */
   short?: Partial<Text>;
   emoji: string;
+  /** docs/ux-audit-2026-11 (Part D): the stroke icon shown instead of the emoji (emoji render differently on every phone). */
+  icon?: string;
   bg: string;
   href: string;
   count?: CountKey;
+  /** docs/ux-audit-2026-11 (A6): the shop types this tile covers (rule uxAudit2026.homeCategoryCounts). */
+  types?: readonly string[];
 }
 
 export const CUSTOMER_CATEGORIES: readonly CategoryTile[] = [
-  { key: "dairy", label: L("Dairy", "डेयरी", "डेअरी"), emoji: "🥛", bg: "bg-sky-50", href: "/shops?type=DAIRY" },
-  { key: "bakery", label: L("Bakery", "बेकरी", "बेकरी"), emoji: "🍞", bg: "bg-amber-50", href: "/shops?type=BAKERY" },
-  { key: "grocery", label: L("Grocery", "किराना", "किराणा"), emoji: "🍚", bg: "bg-rose-50", href: "/shops?type=GROCERY_KIRANA" },
-  { key: "fruitsVeg", label: L("Fruits & Veg", "फल-सब्ज़ी", "फळे-भाज्या"), short: { en: "Fruit, Veg" }, emoji: "🥬", bg: "bg-emerald-50", href: "/shops?type=FRUIT_VEGETABLE" },
-  { key: "sweets", label: L("Sweets", "मिठाई", "मिठाई"), emoji: "🍬", bg: "bg-pink-50", href: "/shops?type=SWEET_SHOP" },
-  { key: "pharmacy", label: L("Pharmacy", "दवाइयाँ", "औषधे"), short: { en: "Medicine" }, emoji: "💊", bg: "bg-violet-50", href: "/shops?type=PHARMACY" },
-  { key: "household", label: L("Household", "घरेलू", "घरगुती"), short: { en: "Home" }, emoji: "🧴", bg: "bg-indigo-50", href: "/shops?type=SUPERMARKET" },
+  { key: "dairy", icon: "milk", label: L("Dairy", "डेयरी", "डेअरी"), emoji: "🥛", bg: "bg-sky-50", href: "/shops?type=DAIRY", types: ["DAIRY"] },
+  { key: "bakery", icon: "cookie", label: L("Bakery", "बेकरी", "बेकरी"), emoji: "🍞", bg: "bg-amber-50", href: "/shops?type=BAKERY", types: ["BAKERY"] },
+  { key: "grocery", icon: "shopping-basket", label: L("Grocery", "किराना", "किराणा"), emoji: "🍚", bg: "bg-rose-50", href: "/shops?type=GROCERY_KIRANA", types: ["GROCERY_KIRANA", "SUPERMARKET", "CONVENIENCE_STORE"] },
+  { key: "fruitsVeg", icon: "carrot", label: L("Fruits & Veg", "फल-सब्ज़ी", "फळे-भाज्या"), short: { en: "Fruit, Veg" }, emoji: "🥬", bg: "bg-emerald-50", href: "/shops?type=FRUIT_VEGETABLE", types: ["FRUIT_VEGETABLE"] },
+  { key: "sweets", icon: "gift", label: L("Sweets", "मिठाई", "मिठाई"), emoji: "🍬", bg: "bg-pink-50", href: "/shops?type=SWEET_SHOP", types: ["SWEET_SHOP"] },
+  { key: "pharmacy", icon: "pill", label: L("Pharmacy", "दवाइयाँ", "औषधे"), short: { en: "Medicine" }, emoji: "💊", bg: "bg-violet-50", href: "/shops?type=PHARMACY", types: ["PHARMACY", "MEDICAL_EQUIPMENT"] },
+  { key: "household", icon: "house", label: L("Household", "घरेलू", "घरगुती"), short: { en: "Home" }, emoji: "🧴", bg: "bg-indigo-50", href: "/shops?type=SUPERMARKET", types: ["SUPERMARKET", "CONVENIENCE_STORE", "GENERAL_TRADING", "HARDWARE_STORE"] },
   // docs/puja-samagri-2026-11: puja samagri and temple supplies — products, kits, festival items.
-  { key: "puja", label: L("Puja Samagri", "पूजा सामग्री", "पूजा साहित्य"), short: { en: "Puja", hi: "पूजा", mr: "पूजा" }, emoji: "🪔", bg: "bg-orange-50", href: "/puja" },
-  { key: "all", label: L("All", "सभी", "सर्व"), emoji: "🔎", bg: "bg-slate-100", href: "/categories", count: "shopCategories" },
+  { key: "puja", icon: "flame", label: L("Puja Samagri", "पूजा सामग्री", "पूजा साहित्य"), short: { en: "Puja", hi: "पूजा", mr: "पूजा" }, emoji: "🪔", bg: "bg-orange-50", href: "/puja" },
+  { key: "all", icon: "layout-grid", label: L("All", "सभी", "सर्व"), emoji: "🔎", bg: "bg-slate-100", href: "/categories", count: "shopCategories" },
 ];
 
 /** Customer tiles each open their own page; the submenus are that page's tabs or sections. */
@@ -490,6 +494,8 @@ export const ADMIN_MENUS: readonly BoardMenu[] = [
       { key: "products", label: L("Products", "उत्पाद", "उत्पादने"), icon: "database", href: "/admin/product-master", count: "products", permission: PERMISSIONS.PMD_VIEW },
       { key: "review", label: L("Review", "समीक्षा", "पुनरावलोकन"), icon: "clipboard-check", href: "/admin/console/product-approvals", count: "pendingProducts", permission: PERMISSIONS.PRODUCT_APPROVE },
       { key: "mrp", label: L("MRP", "एमआरपी", "एमआरपी"), icon: "tag", href: "/admin/mrp", count: "mrpCorrections", permission: PERMISSIONS.PRODUCT_MRP_MANAGE },
+      // docs/ux-audit-2026-11: proposed corrections to shop records and the product master.
+      { key: "fixData", label: L("Fix data", "डेटा सुधारें", "डेटा दुरुस्त करा"), icon: "clipboard-check", href: "/admin/fix-data", permission: PERMISSIONS.SHOP_UPDATE_ANY },
       // batch-2026-10 WS-A: "Ref. prices" removed — F1.4.3 dropped (other websites do not permit their prices to be used).
       { key: "images", label: L("Images", "फ़ोटो", "फोटो"), icon: "images", href: "/admin/image-moderation", count: "pendingImages", permission: PERMISSIONS.PRODUCT_MANAGE },
     ],
@@ -758,6 +764,8 @@ export const OPERATOR_MENUS: readonly BoardMenu[] = [
       { key: "products", label: L("Products", "उत्पाद", "उत्पादने"), icon: "database", href: "/admin/product-master", count: "products", permission: PERMISSIONS.PMD_VIEW },
       { key: "review", label: L("Review", "समीक्षा", "पुनरावलोकन"), icon: "clipboard-check", href: "/admin/console/product-approvals", count: "pendingProducts", permission: PERMISSIONS.PRODUCT_APPROVE },
       { key: "mrp", label: L("MRP", "एमआरपी", "एमआरपी"), icon: "tag", href: "/admin/mrp", count: "mrpCorrections", permission: PERMISSIONS.PRODUCT_MRP_MANAGE },
+      // docs/ux-audit-2026-11: proposed corrections to shop records and the product master.
+      { key: "fixData", label: L("Fix data", "डेटा सुधारें", "डेटा दुरुस्त करा"), icon: "clipboard-check", href: "/admin/fix-data", permission: PERMISSIONS.SHOP_UPDATE_ANY },
       // batch-2026-10 WS-A: "Ref. prices" removed — F1.4.3 dropped.
       { key: "bulkUpload", label: L("Bulk upload (Excel/CSV)", "बल्क अपलोड (एक्सेल/CSV)", "एकत्र अपलोड (एक्सेल/CSV)"), short: L("Bulk upload", "बल्क अपलोड", "एकत्र अपलोड"), icon: "file-spreadsheet", href: "/admin/product-import", permission: PERMISSIONS.EXCEL_UPLOAD_ANY },
       // Owner, 21-Nov-2026: as on the admin Categories hub, Shop and Product categories are on the board and

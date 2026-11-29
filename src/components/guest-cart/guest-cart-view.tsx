@@ -160,7 +160,7 @@ export function GuestCartView({
                         <Button
                           size="sm"
                           variant="secondary"
-                          className="tap-target [--tap-h:36px] [--tap-w:36px]"
+                          className="tap-target [--tap-h:44px] [--tap-w:44px]"
                           aria-label={`Decrease quantity of ${line.productName}`}
                           onClick={() => setGuestCartQuantity(line.shopProductId, Math.max(0, roundStock(quantity - line.quantityStep)))}
                         >
@@ -172,7 +172,7 @@ export function GuestCartView({
                         <Button
                           size="sm"
                           variant="secondary"
-                          className="tap-target [--tap-h:36px] [--tap-w:36px]"
+                          className="tap-target [--tap-h:44px] [--tap-w:44px]"
                           aria-label={`Increase quantity of ${line.productName}`}
                           disabled={roundStock(quantity + line.quantityStep) > 99}
                           onClick={() => setGuestCartQuantity(line.shopProductId, roundStock(quantity + line.quantityStep))}

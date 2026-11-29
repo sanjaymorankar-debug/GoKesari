@@ -1,4 +1,7 @@
 import clsx from "clsx";
+import { HiddenItemsPrompt } from "@/components/ux-audit/hidden-items-prompt";
+import { uxAuditFlags } from "@/server/ux-audit/flags";
+import { hiddenItemCounts } from "@/server/ux-audit/hidden-items";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
@@ -45,7 +48,8 @@ export default async function MyProductsPage({ searchParams }: { searchParams: P
     );
   }
   const shop = await activeShop(shops, params.shop);
-  const [listings, limits] = await Promise.all([listShopListings(shop.id), getImportLimits()]);
+  const [listings, limits, ux] = await Promise.all([listShopListings(shop.id), getImportLimits(), uxAuditFlags()]);
+  const hidden = ux.stockSwitch ? await hiddenItemCounts(shop.id).catch(() => null) : null;
   const status = (LISTING_STATUSES as readonly string[]).includes(params.status ?? "") ? (params.status as ListingStatus) : null;
   const rows = status ? listings.filter((l) => l.status === status) : listings;
   const href = (s: ListingStatus | null) => {
@@ -68,6 +72,8 @@ export default async function MyProductsPage({ searchParams }: { searchParams: P
     <div className="mx-auto max-w-5xl space-y-6">
       <PageHeader title={tr(T.title, lang)} description={shop.name} action={<LinkButton href={setupHref} variant="secondary">{tr(T.add, lang)}</LinkButton>} />
 
+      {hidden ? <HiddenItemsPrompt shopId={shop.id} stockZero={hidden.stockZero} needsPrice={0} canUndo={hidden.canUndo} /> : null}
+
       <nav className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0" aria-label={tr(T.filterAria, lang)}>
         {tabs.map((t) => (
           <Link
@@ -87,7 +93,7 @@ export default async function MyProductsPage({ searchParams }: { searchParams: P
         <EmptyState title={tr(T.noMatch, lang)} action={<LinkButton href={href(null)} variant="secondary">{tr(T.clear, lang)}</LinkButton>} />
       ) : (
         // Remounted per filter, so it starts from what is saved now.
-        <StockEditor key={status ?? "all"} shopId={shop.id} rows={rows} mode="manage" needsHref={href("NEEDS_STOCK")} productsHref={href(null)} />
+        <StockEditor key={status ?? "all"} shopId={shop.id} rows={rows} mode="manage" mrpOptional={ux.stockSwitch} needsHref={href("NEEDS_STOCK")} productsHref={href(null)} />
       )}
 
       <details className="rounded-2xl border border-cream-200 bg-cream-50 p-4">

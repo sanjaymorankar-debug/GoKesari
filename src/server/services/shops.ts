@@ -6,6 +6,8 @@
  *   - Kesari/Green classification is writable only by OPERATOR/ADMIN, and every
  *     change is recorded with who/when/why.
  */
+import { uxAuditFlags } from "@/server/ux-audit/flags";
+import { buyableItemCountSql } from "@/server/ux-audit/visibility";
 import { cache } from "react";
 import { and, asc, desc, eq, gte, ilike, inArray, isNull, lte, or, sql } from "drizzle-orm";
 
@@ -1733,6 +1735,8 @@ async function listShopsForOwnerUncached(ownerId: string): Promise<Shop[]> {
 export const listShopsForOwner = cache(listShopsForOwnerUncached);
 
 export interface ShopSearchFilters {
+  /** docs/ux-audit-2026-11: also return shops below the visible-items threshold (admin / partner pages). */
+  includeComingSoon?: boolean;
   query?: string;
   city?: string;
   area?: string;
@@ -1804,6 +1808,11 @@ export async function searchShops(
   }
   if (filters.shopType) {
     conditions.push(eq(shops.shopType, filters.shopType));
+  }
+  // docs/ux-audit-2026-11 (A1): below the item threshold a shop is "Coming soon", not listed.
+  if (!filters.includeComingSoon) {
+    const ux = await uxAuditFlags();
+    if (ux.shopVisibility) conditions.push(sql`${buyableItemCountSql(shops.id)} >= ${ux.minVisibleItems}`);
   }
 
   return db

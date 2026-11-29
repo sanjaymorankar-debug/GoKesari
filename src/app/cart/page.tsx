@@ -1,4 +1,5 @@
 import { eq, inArray } from "drizzle-orm";
+import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { redirect } from "next/navigation";
 
 import { CartView } from "@/components/cart-view";
@@ -120,6 +121,7 @@ export default async function CartPage({ searchParams }: { searchParams?: Promis
   const tooLarge = cart.groups.find((g) => g.totalPaise > codEligibility.maxOrderPaise);
   const noCodShop = cartShops.find((s) => !s.codEnabled || !s.deliveryAvailable);
   const lang = await getBoardLang();
+  const ux = await uxAuditFlags();
   const codUnavailableReason = !codEligibility.allowed
     ? codEligibility.reason
     : noCodShop
@@ -144,7 +146,7 @@ export default async function CartPage({ searchParams }: { searchParams?: Promis
   // Mandatory referral code (rule customerSignupReferral.required): checkout refuses a first order without one.
   const needsReferralCode = cart.groups.length > 0 && (await needsSignupReferralCode(user.id));
   // docs/identity-verification-2026-11 (flag on): checkout refuses a first order until the identity is verified.
-  const needsIdentity = cart.groups.length > 0 && (await isIdentityVerificationOn("CUSTOMER")) && !(await isIdentityVerified(user.id));
+  const needsIdentity = cart.groups.length > 0 && !ux.noIdentityBeforeFirstOrder && (await isIdentityVerificationOn("CUSTOMER")) && !(await isIdentityVerified(user.id));
   // docs/purchase-lists-2026-10: "Save as a list" offers the customer's own lists.
   const purchaseLists = cart.groups.length > 0 ? await listPurchaseLists(user.id) : [];
   // docs/smart-shopping-2026-11: "Scan my shopping list" in the cart too.
@@ -208,6 +210,18 @@ export default async function CartPage({ searchParams }: { searchParams?: Promis
       ) : null}
       <CartView
         cart={cart}
+        ux={{ hideInternalLabels: ux.hideInternalLabels, checkoutPayments: ux.checkoutPayments }}
+        pickupShops={Object.fromEntries(
+          cartShops
+            .filter((s) => !s.deliveryAvailable)
+            .map((s) => [
+              s.id,
+              {
+                address: [s.addressLine1, s.addressLine2, s.area, s.city, s.pincode].filter(Boolean).join(", "),
+                mapsUrl: s.latitude && s.longitude ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${s.latitude},${s.longitude}`)}` : null,
+              },
+            ]),
+        )}
         walletBalancePaise={wallet?.balancePaise ?? 0}
         buyerShops={buyerShops}
         initialChecks={validation.shops}

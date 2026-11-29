@@ -149,7 +149,7 @@ export function ReferralSettingsPanel({
             ) : null}
 
             <p className="mt-3 border-t border-[var(--gk-line)] pt-2 text-xs text-ink-700" data-testid="referral-setting-last-change">
-              <Icon name="history" size={14} className="mr-1 inline align-[-2px]" />
+              <Icon name="history" size={16} className="mr-1 inline align-[-2px]" />
               {last ? <>Last change: {changeText(last)}</> : "Not changed since it was set up (default: Optional)."}
             </p>
           </section>

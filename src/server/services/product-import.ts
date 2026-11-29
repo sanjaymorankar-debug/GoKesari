@@ -34,6 +34,7 @@
  *  - Delete deactivates the listing (hidden, stock 0) — never a hard delete,
  *    never the master product.
  */
+import { newListingStockDefaults } from "@/server/ux-audit/stock-defaults";
 import { createHash } from "node:crypto";
 
 import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
@@ -1097,6 +1098,8 @@ async function createOrRestoreListing(
       offlineSaleEnabled: priced,
       onlineStock: stock,
       offlineStock: 0,
+      // docs/ux-audit-2026-11: no quantity in the row — in stock, quantity optional (rule uxAudit2026.stockSwitch).
+      ...(await newListingStockDefaults(initial.stock != null)),
       ...(initial.maxOrderQty != null ? { maximumOrderQuantity: initial.maxOrderQty } : {}),
     })
     .returning();

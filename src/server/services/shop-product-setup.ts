@@ -4,6 +4,8 @@
  * anything; a picked product waits as Needs Stock until the owner gives it a
  * quantity, and quantities on existing listings are changed only on request.
  */
+import { raiseCorrection } from "@/server/services/mrp-governance";
+import { newListingStockDefaults, stockSwitchOn } from "@/server/ux-audit/stock-defaults";
 import { and, asc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 
 import { AppError, notFound, validationFailed } from "@/lib/errors";
@@ -273,6 +275,8 @@ export async function addPickedProducts(
     const removed = existing.filter((e) => e.deletedAt).map((e) => e.id);
     // docs/flows-v3/wave2.md (flag flow_f13): new listings start at the default stock (100) instead of Needs Stock.
     const startStock = (await flowOn("flow_f13")) ? (await flowsV3Rule()).defaultListingStock : 0;
+    // docs/ux-audit-2026-11: with the stock switch on, picked items start in stock with no quantity to type.
+    const switchDefaults = await newListingStockDefaults(startStock > 0);
 
     let added = 0;
     for (let i = 0; i < fresh.length; i += INSERT_BATCH) {
@@ -291,6 +295,7 @@ export async function addPickedProducts(
               onlineStock: startStock,
               offlineStock: 0,
               stockPending: startStock <= 0,
+              ...switchDefaults,
             };
           }),
         )
@@ -475,6 +480,7 @@ export async function saveListingEdits(
     ? await db
         .select({
           id: shopProducts.id,
+          productId: shopProducts.productId,
           kind: products.kind,
           masterMrpPaise: products.mrpPaise,
           shopMrpPaise: shopListingDetails.mrpPaise,
@@ -519,12 +525,27 @@ export async function saveListingEdits(
           });
         }
         if (stock != null) {
-          await tx.update(shopProducts).set({ stockPending: false, updatedAt: new Date() }).where(eq(shopProducts.id, edit.shopProductId));
+          // docs/ux-audit-2026-11: a quantity typed in means the quantity is tracked again.
+          await tx
+            .update(shopProducts)
+            .set({ stockPending: false, ...((await stockSwitchOn()) ? { trackInventory: true } : {}), updatedAt: new Date() })
+            .where(eq(shopProducts.id, edit.shopProductId));
         }
       });
     } catch (error) {
       if (!(error instanceof AppError)) throw error;
       errors.push({ shopProductId: edit.shopProductId, message: error.message });
+    }
+  }
+
+  // docs/ux-audit-2026-11 (B): an MRP the owner enters for a packaged item with no master MRP is kept for
+  // this shop and sent to Admin → MRP for operations to confirm; it never blocks going live.
+  if (await stockSwitchOn()) {
+    const failed = new Set(errors.map((e) => e.shopProductId));
+    for (const edit of edits) {
+      const row = byId.get(edit.shopProductId);
+      if (!row || failed.has(edit.shopProductId) || edit.shopMrpPaise == null || row.kind !== "PACKAGED" || row.masterMrpPaise != null) continue;
+      await raiseCorrection({ productId: row.productId, shopId, claimedMrpPaise: edit.shopMrpPaise, note: "MRP entered by the shop (no master MRP yet)" }, actor as never).catch(() => undefined);
     }
   }
 

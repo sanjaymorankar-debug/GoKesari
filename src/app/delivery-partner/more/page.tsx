@@ -97,10 +97,10 @@ export default async function RiderMorePage() {
               <li key={item.label.en}>
                 <Link href={item.href} className="flex min-h-14 items-center gap-3 px-4 py-2 text-sm font-medium text-ink-900 hover:bg-cream-50">
                   <span className={clsx("grid h-9 w-9 shrink-0 place-items-center rounded-full", TONE_CHIP[item.tone])}>
-                    <Icon name={item.icon} size={18} />
+                    <Icon name={item.icon} size={20} />
                   </span>
                   <span className="min-w-0 flex-1">{t(item.label)}</span>
-                  <Icon name="chevron-right" size={18} className="text-ink-500" />
+                  <Icon name="chevron-right" size={20} className="text-ink-500" />
                 </Link>
               </li>
             ))}
@@ -117,7 +117,7 @@ export default async function RiderMorePage() {
           className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-white px-4 text-sm font-semibold text-red-700 hover:bg-red-50"
           data-testid="rider-logout"
         >
-          <Icon name="log-out" size={18} />
+          <Icon name="log-out" size={20} />
           {t(T.logout)}
         </button>
       </form>

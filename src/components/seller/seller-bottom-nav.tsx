@@ -82,14 +82,16 @@ export function SellerBottomNav({ lang, counts, pathname, onMore, moreOpen }: { 
   useEffect(() => {
     try {
       // Automated browsers (QA runs) never see it: it would cover the page they drive.
-      if (!navigator.webdriver && !window.localStorage.getItem(TOUR_KEY)) {
+      // docs/ux-audit-2026-11: only on Seller Central home — on Products, Orders… it covered the page being used.
+      const onHome = pathname === "/shop" || pathname === "/shop/";
+      if (onHome && !navigator.webdriver && !window.localStorage.getItem(TOUR_KEY)) {
         const t = setTimeout(() => setTourStep(0), 600);
         return () => clearTimeout(t);
       }
     } catch {
       /* private mode: no tour */
     }
-  }, []);
+  }, [pathname]);
 
   const endTour = () => {
     setTourStep(null);
@@ -129,7 +131,7 @@ export function SellerBottomNav({ lang, counts, pathname, onMore, moreOpen }: { 
                   )}
                 >
                   <span className={clsx("relative grid h-8 w-12 place-items-center rounded-full", here && "bg-kesari-100")}>
-                    <Icon name={t.icon} size={22} />
+                    <Icon name={t.icon} size={24} />
                     {badge > 0 ? (
                       <span
                         className={clsx(
@@ -158,7 +160,7 @@ export function SellerBottomNav({ lang, counts, pathname, onMore, moreOpen }: { 
               className="flex h-16 w-full flex-col items-center justify-center gap-0.5 text-xs font-semibold text-ink-700"
             >
               <span className="grid h-8 w-12 place-items-center rounded-full">
-                <Icon name="menu" size={22} />
+                <Icon name="menu" size={24} />
               </span>
               <span>{tr(SELLER_TABS_TEXT.more, lang)}</span>
             </button>

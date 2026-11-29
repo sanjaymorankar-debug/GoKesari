@@ -299,7 +299,7 @@ export function NearbyShops({ shopType = null }: { shopType?: string | null } = 
         {problem || manualOpen ? (
           <form onSubmit={searchPlace} className="mt-3 flex gap-2" role="search" data-testid="nearby-manual">
             <label className="flex h-12 min-w-0 flex-1 items-center gap-2 rounded-xl border-2 border-[var(--gk-line)] bg-white px-3 focus-within:border-kesari-600">
-              <Icon name="map-pin" size={18} className="shrink-0 text-ink-600" />
+              <Icon name="map-pin" size={20} className="shrink-0 text-ink-600" />
               <input
                 value={manual}
                 onChange={(e) => setManual(e.target.value)}

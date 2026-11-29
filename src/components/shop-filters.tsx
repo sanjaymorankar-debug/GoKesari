@@ -48,7 +48,10 @@ export function ShopFilters({
   types,
   showOpenNow,
   showDeliversToMe,
+  oneRow = false,
 }: {
+  /** docs/ux-audit-2026-11: one swipeable row on phones instead of wrapping onto three. */
+  oneRow?: boolean;
   types: { key: string; label: string }[];
   showOpenNow: boolean;
   showDeliversToMe: boolean;
@@ -61,7 +64,7 @@ export function ShopFilters({
 
   return (
     <div
-      className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-cream-200 bg-white p-3 shadow-sm"
+      className={`mb-4 flex items-center gap-2 rounded-xl border border-cream-200 bg-white p-3 shadow-sm ${oneRow ? "max-sm:flex-nowrap max-sm:overflow-x-auto sm:flex-wrap [&>*]:shrink-0" : "flex-wrap"}`}
       aria-busy={pending}
       data-testid="shop-filters"
     >

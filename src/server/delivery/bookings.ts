@@ -29,8 +29,9 @@ import type { GeoPoint } from "./providers/types";
 
 export const BOOKING_TRANSITIONS: Record<BookingStatus, readonly BookingStatus[]> = {
   CREATED: ["SEARCHING", "ASSIGNED", "CANCELLED", "FAILED"],
-  SEARCHING: ["ASSIGNED", "CANCELLED", "FAILED"],
   // Partners may skip intermediate events (a missed webhook): forward jumps are allowed, backward ones never.
+  // docs/delivery-partner-hub-2026-11: also from SEARCHING (a lost "assigned" event must not stall the booking).
+  SEARCHING: ["ASSIGNED", "AT_PICKUP", "PICKED_UP", "IN_TRANSIT", "DELIVERED", "CANCELLED", "FAILED"],
   ASSIGNED: ["SEARCHING", "AT_PICKUP", "PICKED_UP", "IN_TRANSIT", "DELIVERED", "CANCELLED", "FAILED"],
   AT_PICKUP: ["ASSIGNED", "PICKED_UP", "IN_TRANSIT", "DELIVERED", "CANCELLED", "FAILED"],
   PICKED_UP: ["IN_TRANSIT", "DELIVERED", "FAILED", "RETURNING"],
@@ -252,7 +253,7 @@ export async function cancelBooking(
   if (booking.channel === "EXTERNAL" && booking.providerCode && booking.externalRef) {
     const provider = await getProvider(booking.providerCode);
     if (provider) {
-      const res = await callProvider(provider, { operation: "cancel", bookingId }, (a, ctx) => a.cancel(ctx, booking.externalRef!, reason));
+      const res = await callProvider(provider, { operation: "cancel", bookingId }, (a, ctx) => a.cancel(ctx, booking.externalRef!, reason, booking.externalData));
       if (!res.cancelled) throw conflict(`${provider.name} refused the cancellation (the rider may be at the shop already).`);
       if (res.feePaise != null && res.feePaise > 0) {
         await db.update(deliveryBookings).set({ finalFeePaise: res.feePaise }).where(eq(deliveryBookings.id, bookingId));
@@ -298,7 +299,7 @@ export async function pollActiveBookings(limit = 50): Promise<{ polled: number; 
     try {
       const provider = await getProvider(b.providerCode!);
       if (!provider) continue;
-      const t = await callProvider(provider, { operation: "track", bookingId: b.id, retries: 0 }, (a, ctx) => a.track(ctx, b.externalRef!));
+      const t = await callProvider(provider, { operation: "track", bookingId: b.id, retries: 0 }, (a, ctx) => a.track(ctx, b.externalRef!, b.externalData));
       const r = await applyBookingUpdate(b.id, {
         status: t.status,
         source: "POLL",

@@ -23,6 +23,8 @@ import type { CustomerLocation } from "@/lib/location";
 import { db } from "@/server/db";
 import { shops, shopWallets, societies, societyShops, type Shop } from "@/server/db/schema";
 import { getRule } from "./settings";
+import { uxAuditFlags } from "@/server/ux-audit/flags";
+import { buyableItemCounts } from "@/server/ux-audit/visibility";
 import { membershipLapsedShopIds, membershipOrderGate } from "./shop-membership";
 
 /** Upper bound of any shop's radius (the schema CHECK) — used for the SQL pre-filter. */
@@ -270,6 +272,10 @@ export type NearbyShop = Pick<
   subscriptionDelivery: boolean;
   /** Not taking new orders: paused by the owner, below its wallet minimum, or missing a legal document. */
   ordersPaused: boolean;
+  /** docs/ux-audit-2026-11 (A1): items a customer can add right now (null while rule uxAudit2026.shopVisibility is off). */
+  itemCount?: number | null;
+  /** docs/ux-audit-2026-11 (A1): fewer than minVisibleItems buyable items — listed under "Coming soon" only. */
+  comingSoon?: boolean;
 };
 
 /**
@@ -322,7 +328,8 @@ export async function listNearbyShops(
   // Shown, but like a paused shop (not delivering) while its wallet is below the minimum.
   const gated = await withWalletGate(candidates.map((c) => c.shop));
 
-  const { nearbyRadiusKm } = await getRule("discovery");
+  const [{ nearbyRadiusKm }, ux] = await Promise.all([getRule("discovery"), uxAuditFlags()]);
+  const counts = ux.shopVisibility ? await buyableItemCounts(candidates.map((c) => c.shop.id)) : null;
   return candidates
     .map(({ subscriptionDelivery }, i) => {
       const shop = gated[i];
@@ -371,5 +378,7 @@ export async function listNearbyShops(
       distanceKm,
       subscriptionDelivery,
       ordersPaused: shop.ordersPaused,
+      itemCount: counts ? (counts.get(shop.id) ?? 0) : null,
+      comingSoon: counts ? (counts.get(shop.id) ?? 0) < ux.minVisibleItems : false,
     }));
 }

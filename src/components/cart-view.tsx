@@ -232,7 +232,13 @@ export function CartView({
   lang = "en",
   onboardingV2 = null,
   explicitPayment = false,
+  ux = null,
+  pickupShops = {},
 }: {
+  /** docs/ux-audit-2026-11: the switches of rule uxAudit2026 the cart reads (null = all off). */
+  ux?: { hideInternalLabels: boolean; checkoutPayments: boolean } | null;
+  /** docs/ux-audit-2026-11 (A3): each pickup-only shop's address and map link, for the pickup panel. */
+  pickupShops?: Record<string, { address: string; mapsUrl: string | null }>;
   cart: CartSummary;
   walletBalancePaise: number;
   addresses: CheckoutAddress[];
@@ -292,6 +298,7 @@ export function CartView({
   const [couponError, setCouponError] = useState<string | null>(null);
   // TC-CART-017: an optional note for the shop (gate code, "ring twice"); the checkout API takes up to 500 characters.
   const [notes, setNotes] = useState("");
+  const [pickupTime, setPickupTime] = useState("As soon as it is ready");
 
   const [checks, setChecks] = useState<ShopCartCheck[]>(initialChecks);
   // Adopt fresh server data when the prop changes (render-time sync, not an effect).
@@ -404,8 +411,10 @@ export function CartView({
   // customer; never "address later".
   const codPossible = codUnavailableReason == null && !buyerShopId;
   const payingCod = paymentMethod === "COD" && codPossible;
-  const codPickupChosen = payingCod && !addressId && codPickup;
-  const codNeedsAddress = payingCod && !addressId && !codPickup;
+  // docs/ux-audit-2026-11 (A3): every shop in the cart is pickup-only — no address, no delivery note, a pickup time.
+  const pickupOnly = Boolean(ux?.checkoutPayments) && !buyerShopId && cart.groups.length > 0 && cart.groups.every((g) => !g.shop.deliveryAvailable);
+  const codPickupChosen = payingCod && (pickupOnly || (!addressId && codPickup));
+  const codNeedsAddress = payingCod && !pickupOnly && !addressId && !codPickup;
   // batch-2026-10 WS-A: personal orders only, like cash on delivery.
   const payingOnline = paymentMethod === "ONLINE" && onlinePaymentsEnabled && !buyerShopId;
   // A coupon priced for a different cart is dropped (the customer re-applies it).
@@ -497,17 +506,21 @@ export function CartView({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         requestId,
-        addressId,
+        addressId: pickupOnly ? null : addressId,
         deliveryWindows,
         // GS-027: only for shops still on "Scheduled".
         scheduledSlots: Object.fromEntries(
           Object.entries(scheduledSlots).filter(([shopId]) => deliveryWindows[shopId] === "SCHEDULED"),
         ),
         paymentMethod: payingCod ? "COD" : payingOnline ? "ONLINE" : payingWallet ? "WALLET" : undefined,
-        ...(codPickupChosen ? { pickupAtShop: true } : {}),
+        ...(codPickupChosen || (pickupOnly && payingOnline) ? { pickupAtShop: true } : {}),
         acknowledgeClosedShopIds,
         ...(couponDiscountPaise > 0 && coupon ? { couponCode: coupon.code } : {}),
-        ...(notes.trim() ? { notes: notes.trim() } : {}),
+        ...(pickupOnly
+          ? { notes: [`Pickup: ${pickupTime}`, notes.trim()].filter(Boolean).join(" · ").slice(0, 500) }
+          : notes.trim()
+            ? { notes: notes.trim() }
+            : {}),
         ...(buyerShopId ? { orderType: "B2B", buyerShopId } : { orderType: "PERSONAL" }),
       }),
     });
@@ -581,8 +594,9 @@ export function CartView({
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
-      <div className="space-y-4">
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      {/* docs/ux-audit-2026-11: min-w-0, so a long notice or the stepper never pushes the column past a 390 px phone. */}
+      <div className="min-w-0 space-y-4">
         {cart.groups.map((group) => (
           <Card key={group.shop.id} className="overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cream-200 bg-cream-50 px-4 py-3">
@@ -593,7 +607,7 @@ export function CartView({
                 >
                   {group.shop.name}
                 </Link>
-                <ClassificationBadge value={group.shop.classification} lang={lang} />
+                {ux?.hideInternalLabels ? null : <ClassificationBadge value={group.shop.classification} lang={lang} />}
               </div>
               <span className="text-sm text-ink-500">
                 <Money paise={group.totalPaise} />
@@ -707,7 +721,14 @@ export function CartView({
 
             <div className="space-y-1 border-t border-cream-200 px-4 py-3 text-sm">
               <Row label={tr(T.subtotal, lang)} paise={group.subtotalPaise} free={tr(T.free, lang)} />
-              <Row label={tr(T.delivery, lang)} paise={group.deliveryFeePaise} free={tr(T.free, lang)} />
+              {pickupOnly ? (
+                <div className="flex justify-between text-ink-600" data-testid="pickup-row">
+                  <span>Pickup at the shop</span>
+                  <span>No delivery charge</span>
+                </div>
+              ) : (
+                <Row label={tr(T.delivery, lang)} paise={group.deliveryFeePaise} free={tr(T.free, lang)} />
+              )}
               {group.taxPaise > 0 ? (
                 <Row label={tr(T.taxes, lang)} paise={group.taxPaise} free={tr(T.free, lang)} />
               ) : null}
@@ -769,7 +790,7 @@ export function CartView({
 
           <div className="mt-3 space-y-1 text-sm">
             <Row label={tr(T.subtotal, lang)} paise={cart.subtotalPaise} free={tr(T.free, lang)} />
-            <Row label={tr(T.delivery, lang)} paise={cart.deliveryFeePaise} free={tr(T.free, lang)} />
+            {pickupOnly ? null : <Row label={tr(T.delivery, lang)} paise={cart.deliveryFeePaise} free={tr(T.free, lang)} />}
             {cart.taxPaise > 0 ? <Row label={tr(T.taxes, lang)} paise={cart.taxPaise} free={tr(T.free, lang)} /> : null}
             {couponDiscountPaise > 0 && coupon ? (
               <div className="flex justify-between text-leaf-700" data-testid="coupon-discount">
@@ -816,7 +837,39 @@ export function CartView({
             </div>
           </div>
 
-          <div className="mt-4">
+          {pickupOnly ? (
+            <div className="mt-4 space-y-3" data-testid="pickup-panel">
+              {cart.groups.map((g) => (
+                <div key={g.shop.id} className="rounded-[14px] border border-[#DBEAFE] bg-[#DBEAFE]/40 p-3">
+                  <p className="text-sm font-bold text-[#1E40AF]">Pick up from {g.shop.name}</p>
+                  {pickupShops[g.shop.id]?.address ? <p className="mt-0.5 text-sm text-[#1C1917]">{pickupShops[g.shop.id].address}</p> : null}
+                  {pickupShops[g.shop.id]?.mapsUrl ? (
+                    <a href={pickupShops[g.shop.id].mapsUrl!} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex min-h-11 items-center gap-1 text-sm font-bold text-[#C2410C] hover:underline" data-testid="pickup-directions">
+                      Directions
+                    </a>
+                  ) : null}
+                </div>
+              ))}
+              <fieldset data-testid="pickup-time">
+                <legend className="mb-1 text-sm font-medium text-ink-700">When will you pick it up?</legend>
+                <div className="flex gap-2 overflow-x-auto pb-1">
+                  {pickupSlots().map((slot) => (
+                    <button
+                      key={slot}
+                      type="button"
+                      aria-pressed={pickupTime === slot}
+                      onClick={() => setPickupTime(slot)}
+                      className={`inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 text-sm font-semibold ${pickupTime === slot ? "border-[#C2410C] bg-[#C2410C] text-white" : "border-[#F1E4D6] bg-white text-[#1C1917]"}`}
+                    >
+                      {slot}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+            </div>
+          ) : null}
+
+          <div className={pickupOnly ? "hidden" : "mt-4"}>
             {v2 && addresses.length === 0 ? (
               <Alert tone="info">You set the delivery location (GPS or map pin) right after paying. Pickup orders need no address.</Alert>
             ) : addresses.length === 0 ? (
@@ -897,7 +950,7 @@ export function CartView({
                 />
                 {tr(T.cod, lang)}
               </label>
-              {payingCod && !addressId ? (
+              {payingCod && !addressId && !pickupOnly ? (
                 <label className="ml-6 flex items-center gap-2 text-sm" data-testid="cod-pickup-option">
                   <input type="checkbox" checked={codPickup} onChange={(e) => setCodPickup(e.target.checked)} />
                   {tr(T.codPickup, lang)}
@@ -933,7 +986,7 @@ export function CartView({
                 className={inputClass}
                 rows={2}
                 maxLength={500}
-                placeholder={tr(T.notePlaceholder, lang)}
+                placeholder={pickupOnly ? "e.g. please keep it packed" : tr(T.notePlaceholder, lang)}
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
                 data-testid="order-notes"
@@ -1194,4 +1247,17 @@ function SlotPicker({
 /** A cart line's quantity as the customer reads it: "2", or "250 g" / "1.5 kg" of a loose good (D-95). */
 function lineQuantity(line: CartSummary["groups"][number]["lines"][number]): string | number {
   return line.kind === "LOOSE" ? formatQuantity(quantityToMilli(line.quantity, line.unitSizeMilli), line.unit) : line.quantity;
+}
+
+/** docs/ux-audit-2026-11 (A3): "As soon as it is ready" and the next four whole hours (IST, the shop's clock). */
+function pickupSlots(now: Date = new Date()): string[] {
+  const ist = new Date(now.getTime() + (330 + now.getTimezoneOffset()) * 60_000);
+  const out = ["As soon as it is ready"];
+  for (let i = 1; i <= 4; i += 1) {
+    const h = (ist.getHours() + i) % 24;
+    if (h < 7 || h > 22) continue;
+    const label = `${h % 12 === 0 ? 12 : h % 12}:00 ${h < 12 ? "AM" : "PM"}`;
+    out.push(`Around ${label}`);
+  }
+  return out;
 }

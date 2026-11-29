@@ -224,9 +224,9 @@ export function Button({
     ghost: "text-ink-600 hover:bg-cream-100 disabled:text-ink-500",
     danger: "bg-red-700 text-white hover:bg-red-800 disabled:bg-cream-200 disabled:text-ink-600",
   } as const;
-  // Touch targets: 44 px for normal and large buttons, 40 px for small ones in dense rows.
+  // Touch targets (docs/ux-audit-2026-11 Part D): 44 px for every button, small ones included.
   const sizes = {
-    sm: "min-h-10 px-3 py-1.5 text-sm",
+    sm: "min-h-11 px-3 py-1.5 text-sm",
     md: "min-h-11 px-4 py-2 text-sm",
     lg: "min-h-12 px-5 py-2.5 text-base",
   } as const;

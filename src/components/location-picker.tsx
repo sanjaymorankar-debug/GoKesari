@@ -57,7 +57,7 @@ export function DeliverToPill({
           {label ?? "Choose location"}
         </span>
       </span>
-      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden className={`shrink-0 text-kesari-700 transition-transform ${open ? "rotate-180" : ""}`}>
+      <svg width="16" height="16" viewBox="0 0 12 12" aria-hidden className={`shrink-0 text-kesari-700 transition-transform ${open ? "rotate-180" : ""}`}>
         <path d="M2 4l4 4 4-4" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" />
       </svg>
     </button>
@@ -172,7 +172,7 @@ export function LocationPanel({
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Rows here are 8px apart, so 36px keeps the tap areas apart. */}
-          <Button size="sm" className="tap-target [--tap-h:36px]" disabled={busy} onClick={() => void pickDevice()}>
+          <Button size="sm" className="tap-target [--tap-h:44px]" disabled={busy} onClick={() => void pickDevice()}>
             Use my current location
           </Button>
           <form
@@ -202,7 +202,7 @@ export function LocationPanel({
         <div>
           {isMapsAvailable() ? (
             <>
-              <Button size="sm" variant="secondary" className="tap-target [--tap-h:36px]" onClick={() => setSearching((v) => !v)}>
+              <Button size="sm" variant="secondary" className="tap-target [--tap-h:44px]" onClick={() => setSearching((v) => !v)}>
                 {searching ? "Hide address search" : "Search an address"}
               </Button>
               {searching ? (

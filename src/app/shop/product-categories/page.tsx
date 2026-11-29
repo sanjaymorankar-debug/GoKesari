@@ -1,4 +1,5 @@
 import clsx from "clsx";
+import { uxAuditFlags } from "@/server/ux-audit/flags";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
@@ -168,7 +169,7 @@ export default async function ShopProductSetupPage({
                 </div>
               </Card>
             ) : (
-              <StockEditor shopId={shop.id} rows={waiting} mode="setup" needsHref={needsHref} productsHref={productsHref} />
+              <StockEditor shopId={shop.id} rows={waiting} mode="setup" mrpOptional={(await uxAuditFlags()).stockSwitch} needsHref={needsHref} productsHref={productsHref} />
             )
           ) : null}
         </>

@@ -280,7 +280,7 @@ export function AppInstallPrompt({
       >
         <div className="mx-auto flex max-w-xl flex-wrap items-center gap-2 rounded-2xl border border-cream-200 border-l-4 border-l-kesari-600 bg-white p-2 shadow-xl shadow-ink-900/15 lg:items-start lg:gap-3 lg:p-4">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-kesari-100 text-kesari-700 lg:h-12 lg:w-12 lg:rounded-xl">
-            <Icon name="smartphone" size={22} />
+            <Icon name="smartphone" size={24} />
           </span>
           <div className="min-w-0 flex-1">
             <h2 id="gk-install-title" className="line-clamp-2 text-sm font-bold leading-tight text-ink-900 lg:text-base">
@@ -325,7 +325,7 @@ export function AppInstallPrompt({
                 data-testid="app-install-store"
                 className="flex h-11 items-center justify-center gap-2 rounded-xl bg-kesari-700 px-3 text-sm font-bold text-white hover:bg-kesari-800 lg:flex-1 lg:px-4"
               >
-                <Icon name="download" size={18} className="hidden lg:block" />
+                <Icon name="download" size={20} className="hidden lg:block" />
                 {tr(UI.installStore, lang)}
               </a>
             ) : guideOpen ? null : (
@@ -335,7 +335,7 @@ export function AppInstallPrompt({
                 data-testid="app-install-button"
                 className="flex h-11 items-center justify-center gap-2 rounded-xl bg-kesari-700 px-3 text-sm font-bold text-white hover:bg-kesari-800 lg:flex-1 lg:px-4"
               >
-                <Icon name="download" size={18} className="hidden lg:block" />
+                <Icon name="download" size={20} className="hidden lg:block" />
                 {tr(UI.installButton, lang)}
               </button>
             )}

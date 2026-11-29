@@ -53,6 +53,9 @@ export async function timeoutSweep() {
     shopOpening: await step("timeout-sweep", "shop-opening", errors, async () => (await import("@/server/services/shop-opening")).sendShopOpeningAlerts()),
     // docs/hdms-2026-11: delivery-partner bookings — status poll (webhooks are primary). Only while hdms_enabled is on.
     partnerBookings: await step("timeout-sweep", "partner-bookings", errors, async () => (await import("@/server/delivery/sweep")).runPartnerBookingSweep()),
+    // docs/delivery-partner-hub-2026-11: books "Best" for delivery option lists a shop left unanswered past
+    // rule deliveryChoice.autoPickMinutes. Only while delivery_options_compare_enabled (and hdms_enabled) is on.
+    deliveryOptionsAutoPick: await step("timeout-sweep", "delivery-options-auto-pick", errors, async () => (await import("@/server/delivery/options")).autoPickDueOptions()),
     // docs/pico-xpress-2026-11: safety net for missed Pico webhooks — pulls live shipments silent for 5+ minutes
     // (webhooks are primary and processed at once). Only while delivery_partner_picoxpress_enabled is on.
     picoShipments: await step("timeout-sweep", "pico-shipments", errors, async () => (await import("@/server/delivery/pico/service")).sweepSilentShipments()),
@@ -214,6 +217,8 @@ export const EVERY_MINUTE: readonly Job[] = [
 ];
 
 export const HOURLY: readonly Job[] = [
+  // docs/ux-audit-2026-11: "Notify me" — tell customers once a shop they asked about is listed or an item is back in stock.
+  { name: "notify-me-sweep", run: async () => (await import("@/server/ux-audit/notify-me")).sweepNotifyRequests() },
   // docs/dual-auth-2026-11: shop owners with one verified factor (e.g. mobile-only registrations) are reminded to
   // verify the missing one — in-app + SMS every dualAuth.reminderEveryDays days, 10:00–19:00 IST. Nothing while not in force.
   { name: "dual-auth-reminders", run: async () => (await import("@/server/dual-auth/reminders")).runSecondFactorReminders() },
@@ -265,6 +270,8 @@ export const DAILY: readonly Job[] = [
   { name: "dealer-team-report-weekly", weekday: 1, run: async () => (await import("@/server/dealers/team-report")).sendTeamReports("WEEK") },
   // Owner, 27-Nov-2026: on the 1st, every dealer's report for last month (shops by name, commission, a super franchisee's team).
   { name: "dealer-monthly-report", run: async () => (await import("@/server/dealers/report-extras")).sendMonthlyReports() },
+  // docs/ux-audit-2026-11: propose shop-record and product-master corrections for Admin → Fix data (nothing is applied).
+  { name: "fix-data-scan", run: async () => (await import("@/server/ux-audit/data-fix")).scanForFixes() },
   // docs/purchase-lists-2026-10: "time to reorder" for weekly / monthly lists that are due again.
   { name: "purchase-list-reminders", run: async () => (await import("@/server/services/purchase-lists")).sendPurchaseListReminders() },
   // docs/shop-documents-2026-10: live shops missing documents — reminders on the 1st and 15th, suspension after the 3rd.

@@ -27,18 +27,18 @@ export default function ErrorPage({ error, retry }: { error: Error & { digest?: 
   return (
     <div lang={LANG_TAG[lang]} role="alert" className="mx-auto flex max-w-md flex-col items-center gap-3 py-10 text-center" data-testid="error-state">
       <span className="grid h-14 w-14 place-items-center rounded-full bg-red-50 text-red-700">
-        <Icon name="circle-alert" size={30} />
+        <Icon name="circle-alert" size={32} />
       </span>
       <h1 className="text-xl font-bold text-ink-900">{tr(UI.errorTitle, lang)}</h1>
       <p className="text-base text-ink-700">{tr(UI.errorText, lang)}</p>
       {error.digest ? <p className="text-sm text-ink-600">Ref: {error.digest}</p> : null}
       <div className="mt-2 flex flex-wrap justify-center gap-2">
         <button type="button" onClick={() => retry()} className="flex h-12 items-center gap-2 rounded-xl bg-kesari-700 px-5 text-base font-bold text-white hover:bg-kesari-800">
-          <Icon name="refresh-cw" size={18} />
+          <Icon name="refresh-cw" size={20} />
           {tr(UI.tryAgain, lang)}
         </button>
         <Link href="/" className="flex h-12 items-center gap-2 rounded-xl border-2 border-kesari-600 px-5 text-base font-bold text-kesari-800 hover:bg-kesari-50">
-          <Icon name="layout-grid" size={18} />
+          <Icon name="layout-grid" size={20} />
           {tr(UI.home, lang)}
         </Link>
       </div>

@@ -186,7 +186,7 @@ function QuickPanel({
           data-testid="shop-quick-needs-price"
           className="flex min-h-12 items-center gap-2 rounded-2xl border border-amber-400 bg-amber-50 px-3 py-2 text-sm font-semibold text-amber-900"
         >
-          <Icon name="triangle-alert" size={18} className="shrink-0" />
+          <Icon name="triangle-alert" size={20} className="shrink-0" />
           <span className="min-w-0 flex-1">{tr(QUICK.needsPrice, lang).replace("{n}", String(needsPrice))}</span>
           <span className="shrink-0 font-bold underline">{tr(QUICK.setPrices, lang)}</span>
         </Link>
@@ -203,7 +203,7 @@ function QuickPanel({
           {walletBalance ? (
             <Link href="/shop/wallet" className="flex min-h-14 flex-col justify-center rounded-2xl border border-[var(--gk-line)] bg-white px-3 py-2" data-testid="shop-quick-wallet">
               <span className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-ink-600">
-                <Icon name="wallet" size={14} className="text-green-700" />
+                <Icon name="wallet" size={16} className="text-green-700" />
                 {tr(QUICK.wallet, lang)}
               </span>
               <span className="text-lg font-bold tabular-nums text-ink-900">{walletBalance}</span>

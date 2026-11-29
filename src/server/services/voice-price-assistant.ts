@@ -141,7 +141,8 @@ function toListing(r: ListingRow): VoiceListing {
     shopProductId: r.shop_product_id,
     productId: r.product_id,
     name: r.name,
-    label: `${r.name} · ${pack}`,
+    // docs/ux-audit-2026-11: the brand too, so "Bread · 1 piece" twice can be told apart.
+    label: `${r.brand && !r.name.toLowerCase().startsWith(r.brand.toLowerCase()) ? `${r.brand} ` : ""}${r.name} · ${pack}`,
     imageUrl: r.image_url,
     unit: r.unit,
     kind: r.kind,
@@ -239,6 +240,9 @@ export async function searchShopListings(shopId: string, text: string, limit = 5
       return l;
     })
     .sort((a, b) => b.score - a.score || a.name.length - b.name.length)
+    // docs/ux-audit-2026-11: one choice per brand + name + pack + price (duplicate master rows looked like one product twice).
+    .filter((l, i, all) => all.findIndex((o) => o.label.toLowerCase() === l.label.toLowerCase() && o.pricePaise === l.pricePaise) === i)
+    .map((l, i, all) => (all.some((o, j) => j !== i && o.label.toLowerCase() === l.label.toLowerCase()) && l.pricePaise != null ? { ...l, label: `${l.label} · now ₹${(l.pricePaise / 100).toFixed(0)}` } : l))
     .slice(0, limit);
 }
 

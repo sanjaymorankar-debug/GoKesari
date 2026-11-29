@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { Icon, type IconName } from "@/components/board/icons";
 import { BrandWordmark } from "@/components/brand-wordmark";
 import { RegisterOptions } from "@/components/seller/register-options";
@@ -133,7 +134,7 @@ export default async function SellPage() {
             <div className="mt-7 flex flex-wrap gap-3">
               <Link href={start.href} className="inline-flex h-12 items-center gap-1.5 rounded-xl bg-kesari-600 px-6 text-base font-bold text-white shadow-lg hover:bg-kesari-700">
                 {start.label}
-                <Icon name="chevron-right" size={18} />
+                <Icon name="chevron-right" size={20} />
               </Link>
               <a href="#how-it-works" className="inline-flex h-12 items-center rounded-xl border-2 border-white/40 px-6 text-base font-bold text-white hover:bg-white/10">
                 See how it works
@@ -179,7 +180,7 @@ export default async function SellPage() {
           {BENEFITS.map((b) => (
             <li key={b.title} className="rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200">
               <span className="grid h-11 w-11 place-items-center rounded-xl bg-kesari-100 text-kesari-700">
-                <Icon name={b.icon} size={22} />
+                <Icon name={b.icon} size={24} />
               </span>
               <h2 className="mt-3 text-base font-bold">{b.title}</h2>
               <p className="mt-1 text-sm text-ink-600">{b.text}</p>
@@ -267,14 +268,14 @@ export default async function SellPage() {
                 One registration, a few steps. Keep your mobile number handy{referralRequired ? " and the referral code from your GoKesari distributor" : ""}.
               </p>
               <div className="mt-8">
-                <RegisterOptions referralRequired={referralRequired} signedIn={user !== null} />
+                <RegisterOptions sevenSteps={(await uxAuditFlags()).onboardingSevenSteps} referralRequired={referralRequired} signedIn={user !== null} />
               </div>
               <div className="mt-8 rounded-xl bg-white p-5 ring-1 ring-slate-200">
                 <h3 className="font-bold">Keep these ready</h3>
                 <ul className="mt-3 grid gap-2 text-sm text-ink-700 sm:grid-cols-2 lg:grid-cols-4">
                   {["Mobile number for OTP", "Shop name and full address", "GST or PAN, Shop Act or Udyam", "Bank account for payouts"].map((x) => (
                     <li key={x} className="flex items-center gap-2">
-                      <Icon name="circle-check" size={18} className="shrink-0 text-leaf-600" />
+                      <Icon name="circle-check" size={20} className="shrink-0 text-leaf-600" />
                       {x}
                     </li>
                   ))}
@@ -293,7 +294,7 @@ export default async function SellPage() {
             <details key={f.q} className="group px-5">
               <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 py-3 text-base font-semibold [&::-webkit-details-marker]:hidden">
                 {f.q}
-                <Icon name="chevron-down" size={18} className="shrink-0 text-kesari-700 transition-transform group-open:rotate-180" />
+                <Icon name="chevron-down" size={20} className="shrink-0 text-kesari-700 transition-transform group-open:rotate-180" />
               </summary>
               <p className="pb-4 text-sm leading-relaxed text-ink-700">{f.a}</p>
             </details>
