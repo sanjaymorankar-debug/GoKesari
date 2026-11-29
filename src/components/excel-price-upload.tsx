@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import { Alert, Badge, Button, Card, Money } from "@/components/ui";
 
@@ -14,6 +14,16 @@ interface PreviewRow {
   pricePaise: number | null;
   previousPricePaise: number | null;
   differencePaise: number | null;
+  /** Per-channel values (29-Nov-2026); absent on an older stored preview. */
+  onlinePricePaise?: number | null;
+  offlinePricePaise?: number | null;
+  previousOfflinePricePaise?: number | null;
+  offlineDifferencePaise?: number | null;
+  quantity?: number | null;
+  previousQuantity?: number | null;
+  quantityDifference?: number | null;
+  note?: string | null;
+  matchedShopProductId?: string | null;
   status:
     | "VALID"
     | "NO_CHANGE"
@@ -43,7 +53,7 @@ interface Preview {
 const STATUS_LABEL: Record<PreviewRow["status"], string> = {
   VALID: "Update",
   NO_CHANGE: "No change",
-  INVALID_PRICE: "Invalid price",
+  INVALID_PRICE: "Invalid value",
   DUPLICATE: "Duplicate",
   NOT_FOUND: "Not found",
   MISSING_FIELD: "Missing field",
@@ -74,11 +84,13 @@ export function ExcelPriceUpload({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [skipped, setSkipped] = useState<{ rowNumber: number; reason: string }[]>([]);
 
   async function upload(file: File): Promise<void> {
     setBusy(true);
     setError(null);
     setNotice(null);
+    setSkipped([]);
 
     try {
       const form = new FormData();
@@ -117,9 +129,13 @@ export function ExcelPriceUpload({
         throw new Error(payload?.error?.message ?? "That did not work.");
       }
       const parts: string[] = [];
-      if (payload.applied) parts.push(`${payload.applied} price(s) updated`);
+      if (payload.applied) parts.push(`${payload.applied} product(s) updated`);
       if (payload.created) parts.push(`${payload.created} product(s) added`);
       if (payload.pending) parts.push(`${payload.pending} change(s) sent for approval`);
+      if (payload.quantityNotApplied) {
+        parts.push(`${payload.quantityNotApplied} quantity change(s) left for the owner`);
+      }
+      setSkipped(Array.isArray(payload.skipped) ? payload.skipped : []);
       setNotice(
         parts.length > 0
           ? `${parts.join(", ")}.${payload.wentLive ? " Now live." : ""}`
@@ -160,6 +176,17 @@ export function ExcelPriceUpload({
 
       {error ? <Alert tone="danger" title="Could not process">{error}</Alert> : null}
       {notice ? <Alert tone="success" title="Done">{notice}</Alert> : null}
+      {skipped.length > 0 ? (
+        <Alert tone="warning" title={`${skipped.length} row(s) not saved`}>
+          <ul className="list-disc pl-5">
+            {skipped.map((s) => (
+              <li key={s.rowNumber}>
+                Row {s.rowNumber}: {s.reason}
+              </li>
+            ))}
+          </ul>
+        </Alert>
+      ) : null}
 
       {!preview ? (
         <Card className="p-4">
@@ -207,71 +234,70 @@ export function ExcelPriceUpload({
             ) : null}
           </div>
 
-          <div className="max-h-96 overflow-auto rounded-lg border border-cream-200">
-            <table className="w-full text-left text-sm">
-              <thead className="sticky top-0 bg-cream-100 text-xs uppercase text-ink-500">
+          {/* Scrolls both ways: a visible scrollbar left-right on narrow screens, and down for long sheets. */}
+          <div
+            className="max-h-[28rem] overflow-x-scroll overflow-y-auto rounded-lg border border-cream-200 [scrollbar-gutter:stable]"
+            role="region"
+            aria-label="Upload preview (scroll left or right to see every column)"
+            tabIndex={0}
+          >
+            <table className="w-full min-w-[60rem] text-left text-sm">
+              <thead className="sticky top-0 z-10 bg-cream-100 text-xs uppercase text-ink-500">
                 <tr>
-                  <th className="px-3 py-2">Row</th>
-                  <th className="px-3 py-2">Product</th>
-                  <th className="px-3 py-2">Existing</th>
-                  <th className="px-3 py-2">Uploaded</th>
-                  <th className="px-3 py-2">Difference</th>
-                  <th className="px-3 py-2">Action</th>
+                  <th rowSpan={2} className="px-3 py-2 align-bottom">Row</th>
+                  <th rowSpan={2} className="sticky left-0 bg-cream-100 px-3 py-2 align-bottom">Product</th>
+                  <th colSpan={3} className="border-l border-cream-200 px-3 pt-2 text-center">Online price</th>
+                  <th colSpan={3} className="border-l border-cream-200 px-3 pt-2 text-center">Offline price</th>
+                  <th colSpan={3} className="border-l border-cream-200 px-3 pt-2 text-center">Quantity</th>
+                  <th rowSpan={2} className="border-l border-cream-200 px-3 py-2 align-bottom">Action</th>
+                </tr>
+                <tr>
+                  <SubHeads />
+                  <SubHeads />
+                  <SubHeads />
                 </tr>
               </thead>
               <tbody className="divide-y divide-cream-200">
-                {preview.rows.map((row) => (
-                  <tr key={row.rowNumber}>
-                    <td className="px-3 py-2 text-ink-500">{row.rowNumber}</td>
-                    <td className="px-3 py-2">
-                      <span className="font-medium text-ink-900">
-                        {row.productName || row.productCode || "—"}
-                      </span>
-                      <span className="ml-1 text-xs text-ink-500">
-                        {row.productCode}
-                      </span>
-                      {row.errorMessage ? (
-                        <p className="text-xs text-red-700">{row.errorMessage}</p>
-                      ) : null}
-                    </td>
-                    <td className="px-3 py-2">
-                      {row.previousPricePaise != null ? (
-                        <Money paise={row.previousPricePaise} />
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td className="px-3 py-2">
-                      {row.pricePaise != null ? (
-                        <Money paise={row.pricePaise} />
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td className="px-3 py-2">
-                      {row.differencePaise != null && row.differencePaise !== 0 ? (
-                        <span
-                          className={
-                            row.differencePaise > 0
-                              ? "text-kesari-600"
-                              : "text-green-700"
-                          }
-                        >
-                          {row.differencePaise > 0 ? "+" : ""}
-                          <Money paise={row.differencePaise} />
+                {preview.rows.map((row) => {
+                  // A new or attached product has the sheet's one price; a listing shows its online price.
+                  const online = row.matchedShopProductId ? (row.onlinePricePaise ?? null) : row.pricePaise;
+                  return (
+                    <tr key={row.rowNumber} className={row.status === "NO_CHANGE" ? "text-ink-500" : undefined}>
+                      <td className="px-3 py-2 text-ink-500">{row.rowNumber}</td>
+                      <td className="sticky left-0 min-w-[16rem] bg-white px-3 py-2">
+                        <span className="font-medium text-ink-900">
+                          {row.productName || row.productCode || "—"}
                         </span>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td className="px-3 py-2">
-                      <Badge>{STATUS_LABEL[row.status]}</Badge>
-                    </td>
-                  </tr>
-                ))}
+                        <span className="ml-1 text-xs text-ink-500">{row.productCode}</span>
+                        {row.note ? <p className="text-xs text-ink-500">{row.note}</p> : null}
+                        {row.errorMessage ? (
+                          <p className="text-xs text-red-700">{row.errorMessage}</p>
+                        ) : null}
+                      </td>
+                      <MoneyCells before={row.previousPricePaise} after={online ?? null} diff={row.differencePaise} />
+                      <MoneyCells
+                        before={row.previousOfflinePricePaise ?? null}
+                        after={row.offlinePricePaise ?? null}
+                        diff={row.offlineDifferencePaise ?? null}
+                      />
+                      <QtyCells
+                        before={row.previousQuantity ?? null}
+                        after={row.quantity ?? null}
+                        diff={row.quantityDifference ?? null}
+                      />
+                      <td className="border-l border-cream-200 px-3 py-2">
+                        <Badge>{STATUS_LABEL[row.status]}</Badge>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
+          <p className="mt-1 text-xs text-ink-500">
+            Each value is compared with what the shop has now. A blank cell or the same
+            value means no change; a row with no change at all is skipped.
+          </p>
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Button disabled={busy || preview.counts.valid === 0} onClick={confirm}>
@@ -290,11 +316,57 @@ export function ExcelPriceUpload({
           </div>
 
           <p className="mt-2 text-xs text-ink-500">
-            Only rows marked &ldquo;Update&rdquo; are applied. Invalid, duplicate
-            and unknown rows are skipped and never overwrite existing prices.
+            Only rows marked &ldquo;Update&rdquo; or &ldquo;New&rdquo; are applied, and only the
+            values that changed. Unchanged, invalid, duplicate and unknown rows are skipped
+            and never overwrite existing prices.
           </p>
         </Card>
       )}
     </section>
+  );
+}
+
+function SubHeads() {
+  return (
+    <>
+      <th className="border-l border-cream-200 px-3 pb-2 font-normal">Existing</th>
+      <th className="px-3 pb-2 font-normal">Uploaded</th>
+      <th className="px-3 pb-2 font-normal">Difference</th>
+    </>
+  );
+}
+
+function Diff({ value, render }: { value: number | null; render: (v: number) => ReactNode }) {
+  if (value == null || value === 0) return <>—</>;
+  return (
+    <span className={value > 0 ? "text-kesari-600" : "text-green-700"}>
+      {value > 0 ? "+" : ""}
+      {render(value)}
+    </span>
+  );
+}
+
+function MoneyCells({ before, after, diff }: { before: number | null; after: number | null; diff: number | null }) {
+  return (
+    <>
+      <td className="border-l border-cream-200 px-3 py-2">{before != null ? <Money paise={before} /> : "—"}</td>
+      <td className="px-3 py-2">{after != null ? <Money paise={after} /> : "—"}</td>
+      <td className="px-3 py-2">
+        <Diff value={diff} render={(v) => <Money paise={v} />} />
+      </td>
+    </>
+  );
+}
+
+function QtyCells({ before, after, diff }: { before: number | null; after: number | null; diff: number | null }) {
+  const fmt = (v: number) => <span className="tabular-nums">{v.toLocaleString("en-IN")}</span>;
+  return (
+    <>
+      <td className="border-l border-cream-200 px-3 py-2">{before != null ? fmt(before) : "—"}</td>
+      <td className="px-3 py-2">{after != null ? fmt(after) : "—"}</td>
+      <td className="px-3 py-2">
+        <Diff value={diff} render={fmt} />
+      </td>
+    </>
   );
 }

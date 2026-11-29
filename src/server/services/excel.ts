@@ -20,6 +20,7 @@ import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import { conflict, notFound, validationFailed } from "@/lib/errors";
 import { MAX_PRICE_PAISE, MIN_PRICE_PAISE } from "@/lib/price-rules";
+import { roundStock, stockQuantityProblem, type ProductKind } from "@/lib/stock-quantity";
 import { db, type DbClient } from "@/server/db";
 import {
   excelUploadItems,
@@ -34,7 +35,13 @@ import {
 } from "@/server/db/schema";
 import { AUDIT_ACTIONS, recordAudit } from "./audit";
 import { appliesImmediately, submitPriceRequests } from "./price-requests";
-import { createShopProduct, createProductForShop, findSimilarProducts, updateShopProduct } from "./catalogue";
+import {
+  createShopProduct,
+  createProductForShop,
+  findSimilarProducts,
+  normaliseProductName,
+  updateShopProduct,
+} from "./catalogue";
 import { ensureGeneralCategory, shopCarriesProductCategory } from "./product-categories";
 import { getRule } from "./settings";
 
@@ -77,6 +84,10 @@ const COLUMN_ALIASES: Record<string, string> = {
   specifications: "specifications",
   specification: "specifications",
   stock: "stock",
+  quantity: "stock",
+  qty: "stock",
+  "stock quantity": "stock",
+  "online stock": "stock",
   active: "active",
 };
 
@@ -88,6 +99,7 @@ export const TEMPLATE_COLUMNS = [
   "Price",
   "Online Price",
   "Offline Price",
+  "Quantity",
 ] as const;
 
 /** GOODS uploads additionally accept these — a new product needs a category. */
@@ -102,6 +114,7 @@ export const GOODS_TEMPLATE_COLUMNS = [
   "Price",
   "Online Price",
   "Offline Price",
+  "Quantity",
 ] as const;
 
 function normaliseHeader(raw: string): string | null {
@@ -155,6 +168,101 @@ function priceProblem(row: { pricePaise: number | null; priceBlank: boolean }): 
   return null;
 }
 
+/** One of the shop's own listings, as validateUpload loads them. */
+interface Listing {
+  shopProductId: string;
+  productId: string;
+  code: string;
+  name: string;
+  unit: string;
+  kind: ProductKind;
+  onlinePricePaise: number | null;
+  offlinePricePaise: number | null;
+  onlineStock: number;
+}
+
+/**
+ * The verdict for a row that matched one of the shop's listings. Each of
+ * online price, offline price and quantity is compared on its own: a blank
+ * cell or an equal value is "no change", and the row is an Update only when
+ * at least one of them differs (29-Nov-2026: unchanged rows are skipped and
+ * every change shows its difference).
+ */
+function listingVerdict(
+  row: ParsedRow,
+  listing: Listing,
+): Pick<
+  PreviewRow,
+  | "status"
+  | "errorMessage"
+  | "matchedShopProductId"
+  | "previousPricePaise"
+  | "differencePaise"
+  | "previousOfflinePricePaise"
+  | "offlineDifferencePaise"
+  | "previousQuantity"
+  | "quantityDifference"
+> {
+  const base = {
+    matchedShopProductId: listing.shopProductId,
+    previousPricePaise: listing.onlinePricePaise,
+    previousOfflinePricePaise: listing.offlinePricePaise,
+    previousQuantity: listing.onlineStock,
+    differencePaise: null as number | null,
+    offlineDifferencePaise: null as number | null,
+    quantityDifference: null as number | null,
+  };
+
+  const problems: string[] = [];
+  if (!row.onlineBlank) {
+    const p = priceProblem({ pricePaise: row.onlinePricePaise, priceBlank: false });
+    if (p) problems.push(`Online price: ${p}`);
+  }
+  if (!row.offlineBlank) {
+    const p = priceProblem({ pricePaise: row.offlinePricePaise, priceBlank: false });
+    if (p) problems.push(`Offline price: ${p}`);
+  }
+  if (!row.quantityBlank) {
+    const p =
+      row.quantity == null || Number.isNaN(row.quantity)
+        ? "Quantity is not a number."
+        : stockQuantityProblem(row.quantity, listing.kind, "Quantity");
+    if (p) problems.push(p);
+  }
+  if (problems.length > 0) {
+    return { ...base, status: "INVALID_PRICE", errorMessage: problems.join(" ") };
+  }
+
+  const onlineNew = row.onlineBlank ? null : row.onlinePricePaise;
+  const offlineNew = row.offlineBlank ? null : row.offlinePricePaise;
+  const quantityNew = row.quantityBlank || row.quantity == null ? null : roundStock(row.quantity);
+
+  const diff = (next: number | null, previous: number | null) =>
+    next == null || previous == null ? null : next - previous;
+  const verdict = {
+    ...base,
+    differencePaise: diff(onlineNew, listing.onlinePricePaise),
+    offlineDifferencePaise: diff(offlineNew, listing.offlinePricePaise),
+    quantityDifference: quantityNew == null ? null : roundStock(quantityNew - listing.onlineStock),
+  };
+  const changed =
+    (onlineNew != null && onlineNew !== listing.onlinePricePaise) ||
+    (offlineNew != null && offlineNew !== listing.offlinePricePaise) ||
+    (quantityNew != null && quantityNew !== listing.onlineStock);
+  return { ...verdict, status: changed ? "VALID" : "NO_CHANGE", errorMessage: null };
+}
+
+/** Per-channel values kept with an upload row (in raw_data, under this key) for apply. */
+const PARSED_KEY = "__parsed";
+interface StoredParsed {
+  onlinePricePaise: number | null;
+  offlinePricePaise: number | null;
+  quantity: number | null;
+  previousOfflinePricePaise: number | null;
+  previousQuantity: number | null;
+  note: string | null;
+}
+
 export interface ParsedRow {
   rowNumber: number;
   productCode: string;
@@ -163,6 +271,19 @@ export interface ParsedRow {
   pricePaise: number | null;
   /** The price cell is empty: "no change" for a product the shop lists (TC-CAT-033). */
   priceBlank: boolean;
+  /**
+   * Per-channel values for a product the shop already lists (29-Nov-2026):
+   * "Online Price" (or, without it, "Price") sets the online price, "Offline
+   * Price" the in-shop price and "Quantity" the online stock. A blank cell
+   * leaves that value as it is.
+   */
+  onlinePricePaise: number | null;
+  onlineBlank: boolean;
+  offlinePricePaise: number | null;
+  offlineBlank: boolean;
+  /** Units; NaN when the cell holds something that is not a number. */
+  quantity: number | null;
+  quantityBlank: boolean;
   /** GOODS uploads only. */
   category: string;
   subCategory: string;
@@ -182,6 +303,12 @@ export interface PreviewRow extends ParsedRow {
   possibleDuplicateName: string | null;
   previousPricePaise: number | null;
   differencePaise: number | null;
+  previousOfflinePricePaise: number | null;
+  offlineDifferencePaise: number | null;
+  previousQuantity: number | null;
+  quantityDifference: number | null;
+  /** Neutral information shown under the row, e.g. "matched by name". */
+  note: string | null;
 }
 
 export interface UploadPreview {
@@ -268,10 +395,23 @@ async function parseWorkbook(
 
     // The first price column with something in it; a blank cell reads as "" (not
     // null) after sanitiseCell, so `??` alone never reached Online / Offline Price.
-    const priceCell = [raw.price, raw.onlinePrice, raw.offlinePrice].find(
-      (v) => v != null && String(v) !== "",
-    );
+    const filled = (v: unknown) => v != null && String(v) !== "";
+    const priceCell = [raw.onlinePrice, raw.price, raw.offlinePrice].find(filled);
+    const onlineCell = filled(raw.onlinePrice) ? raw.onlinePrice : filled(raw.price) ? raw.price : undefined;
+    const offlineCell = filled(raw.offlinePrice) ? raw.offlinePrice : undefined;
+    const quantityCell = filled(raw.stock) ? String(raw.stock).replace(/[,\s]/g, "") : undefined;
     rows.push({
+      onlinePricePaise: parseRupeesToPaise(onlineCell),
+      onlineBlank: onlineCell === undefined,
+      offlinePricePaise: parseRupeesToPaise(offlineCell),
+      offlineBlank: offlineCell === undefined,
+      quantity:
+        quantityCell === undefined
+          ? null
+          : /^\d+(\.\d+)?$/.test(quantityCell)
+            ? Number(quantityCell)
+            : Number.NaN,
+      quantityBlank: quantityCell === undefined,
       rowNumber,
       productCode: String(raw.productCode ?? "").trim(),
       productName: String(raw.productName ?? "").trim(),
@@ -314,31 +454,35 @@ export async function validateUpload(
     .limit(1);
   if (!shop) throw notFound("Shop");
 
-  // Resolve every referenced product code against THIS shop's catalogue in one
-  // query — a code that belongs to another shop must read as NOT_FOUND, which
-  // is also what stops a sheet reaching across shops.
-  const codes = parsed.map((r) => r.productCode).filter(Boolean);
-  const catalogue = codes.length
-    ? await db
-        .select({
-          shopProductId: shopProducts.id,
-          code: products.code,
-          name: products.name,
-          unit: products.unit,
-          onlinePricePaise: shopProducts.onlinePricePaise,
-        })
-        .from(shopProducts)
-        .innerJoin(products, eq(products.id, shopProducts.productId))
-        .where(
-          and(
-            eq(shopProducts.shopId, input.shopId),
-            inArray(products.code, codes),
-            isNull(shopProducts.deletedAt),
-          ),
-        )
-    : [];
+  // THIS shop's own listings, loaded once — a code that belongs to another shop
+  // must read as NOT_FOUND, which is also what stops a sheet reaching across
+  // shops. Matched by Product ID first, then (29-Nov-2026) by exact product
+  // name: a sheet whose IDs were typed by hand still updates the shop's own
+  // listing instead of trying to add the same product a second time.
+  const catalogue = await db
+    .select({
+      shopProductId: shopProducts.id,
+      productId: products.id,
+      code: products.code,
+      name: products.name,
+      unit: products.unit,
+      kind: products.kind,
+      onlinePricePaise: shopProducts.onlinePricePaise,
+      offlinePricePaise: shopProducts.offlinePricePaise,
+      onlineStock: shopProducts.onlineStock,
+    })
+    .from(shopProducts)
+    .innerJoin(products, eq(products.id, shopProducts.productId))
+    .where(and(eq(shopProducts.shopId, input.shopId), isNull(shopProducts.deletedAt)));
 
   const byCode = new Map(catalogue.map((c) => [c.code, c]));
+  const byProductId = new Map(catalogue.map((c) => [c.productId, c]));
+  const byName = new Map<string, Listing | null>();
+  for (const c of catalogue) {
+    const key = normaliseProductName(c.name);
+    // Two listings with the same name are ambiguous: neither is matched by name.
+    byName.set(key, byName.has(key) ? null : c);
+  }
   const isGoods = input.uploadType === "GOODS";
 
   const seenCodes = new Set<string>();
@@ -353,6 +497,11 @@ export async function validateUpload(
         possibleDuplicateName: null as string | null,
         previousPricePaise: null as number | null,
         differencePaise: null as number | null,
+        previousOfflinePricePaise: null as number | null,
+        offlineDifferencePaise: null as number | null,
+        previousQuantity: null as number | null,
+        quantityDifference: null as number | null,
+        note: null as string | null,
       };
 
       // A GOODS row for a brand-new product legitimately has no code yet —
@@ -379,50 +528,23 @@ export async function validateUpload(
         seenCodes.add(row.productCode);
       }
 
-      const match = row.productCode ? byCode.get(row.productCode) : undefined;
+      const codeMatch = row.productCode ? byCode.get(row.productCode) : undefined;
+      const nameMatch =
+        !codeMatch && row.productName ? byName.get(normaliseProductName(row.productName)) ?? undefined : undefined;
+      const match = codeMatch ?? nameMatch;
 
-      // Found in THIS shop's own catalogue — a price update, exactly as PRICES
-      // mode has always handled it. Identical for both modes.
+      // Found in THIS shop's own catalogue — an update of its online price,
+      // offline price and quantity. Identical for both modes.
       if (match) {
-        // TC-CAT-033: an empty price cell changes nothing — a loose product the
-        // template leaves blank stays unpriced, a priced one keeps its price.
-        if (row.priceBlank) {
-          return {
-            ...base,
-            matchedShopProductId: match.shopProductId,
-            previousPricePaise: match.onlinePricePaise,
-            status: "NO_CHANGE",
-            errorMessage: null,
-          };
-        }
-        const problem = priceProblem(row);
-        if (problem || row.pricePaise == null) {
-          return {
-            ...base,
-            matchedShopProductId: match.shopProductId,
-            previousPricePaise: match.onlinePricePaise,
-            status: "INVALID_PRICE",
-            errorMessage: problem,
-          };
-        }
-        const previous = match.onlinePricePaise;
-        if (previous === row.pricePaise) {
-          return {
-            ...base,
-            matchedShopProductId: match.shopProductId,
-            previousPricePaise: previous,
-            differencePaise: 0,
-            status: "NO_CHANGE",
-            errorMessage: null,
-          };
-        }
         return {
           ...base,
-          matchedShopProductId: match.shopProductId,
-          previousPricePaise: previous,
-          differencePaise: previous == null ? null : row.pricePaise - previous,
-          status: "VALID",
-          errorMessage: null,
+          ...listingVerdict(row, match),
+          note:
+            nameMatch && row.productCode
+              ? `Product ID ${row.productCode} is not in this shop; matched by name to ${match.code}.`
+              : nameMatch
+                ? `Matched by name to ${match.code}.`
+                : null,
         };
       }
 
@@ -526,6 +648,11 @@ export async function validateUpload(
       }
 
       const { exact, similar } = await findSimilarProducts(row.productName, category.id);
+      const carried = exact ? byProductId.get(exact.id) : undefined;
+      if (carried) {
+        // Already one of this shop's listings: update it, never attach it twice.
+        return { ...base, ...listingVerdict(row, carried), note: `Matched by name to ${carried.code}.` };
+      }
       if (exact) {
         return {
           ...base,
@@ -606,11 +733,27 @@ export async function validateUpload(
         rows.map((r) => ({
           uploadId: upload.id,
           rowNumber: r.rowNumber,
-          rawData: r.raw,
+          rawData: {
+            ...r.raw,
+            [PARSED_KEY]: {
+              onlinePricePaise: r.onlineBlank ? null : r.onlinePricePaise,
+              offlinePricePaise: r.offlineBlank ? null : r.offlinePricePaise,
+              quantity: r.quantityBlank || r.quantity == null || Number.isNaN(r.quantity) ? null : roundStock(r.quantity),
+              previousOfflinePricePaise: r.previousOfflinePricePaise,
+              previousQuantity: r.previousQuantity,
+              note: r.note,
+            } satisfies StoredParsed,
+          },
           productCode: r.productCode || null,
           productName: r.productName || null,
           unit: r.unit || null,
-          parsedPricePaise: r.pricePaise,
+          // A listing update stores the online price it sets (null = left as it
+          // is); a new or attached product keeps the sheet's one price.
+          parsedPricePaise: r.matchedShopProductId
+            ? r.onlineBlank
+              ? null
+              : r.onlinePricePaise
+            : r.pricePaise,
           previousPricePaise: r.previousPricePaise,
           matchedShopProductId: r.matchedShopProductId,
           matchedProductId: r.matchedProductId,
@@ -658,6 +801,10 @@ export async function applyUpload(
   pending: number;
   created: number;
   wentLive: boolean;
+  /** Rows the catalogue refused at apply time; every other row was saved. */
+  skipped: { rowNumber: number; reason: string }[];
+  /** Operator uploads: rows whose quantity was left for the owner to update. */
+  quantityNotApplied: number;
 }> {
   return db.transaction(async (tx) => {
     const [upload] = await tx
@@ -688,9 +835,7 @@ export async function applyUpload(
         ),
       );
 
-    const priceUpdateItems = items.filter(
-      (i) => i.matchedShopProductId && i.parsedPricePaise != null,
-    );
+    const priceUpdateItems = items.filter((i) => i.matchedShopProductId);
     // GOODS mode only: matched the central catalogue but this shop doesn't
     // carry it yet, or matched nothing and needs to be created outright.
     const attachItems = items.filter(
@@ -709,37 +854,89 @@ export async function applyUpload(
       role: actor.role as "SHOP_OWNER" | "OPERATOR" | "ADMIN",
     };
 
-    // 1. Price updates on products the shop already carries — unchanged from
-    //    before this feature: same function, same approval rule.
-    const priceChanges = priceUpdateItems.map((i) => ({
-      shopProductId: i.matchedShopProductId as string,
-      priceType: "ONLINE" as const,
-      proposedPricePaise: i.parsedPricePaise as number,
-    }));
-    if (priceChanges.length > 0) {
+    // 1. Updates on products the shop already carries: online price, offline
+    //    price and quantity, each only when it differs. Same function and same
+    //    approval rule as a manual edit. Each row runs in its own savepoint, so
+    //    one row the catalogue refuses (e.g. a price above the MRP) is reported
+    //    and skipped instead of undoing every other row.
+    const skipped: { rowNumber: number; reason: string }[] = [];
+    const priceChanges: {
+      shopProductId: string;
+      priceType: "ONLINE" | "OFFLINE";
+      proposedPricePaise: number;
+    }[] = [];
+    let quantityNotApplied = 0;
+    const currentRows = priceUpdateItems.length
+      ? await tx
+          .select({
+            id: shopProducts.id,
+            onlinePricePaise: shopProducts.onlinePricePaise,
+            offlinePricePaise: shopProducts.offlinePricePaise,
+            onlineStock: shopProducts.onlineStock,
+          })
+          .from(shopProducts)
+          .where(inArray(shopProducts.id, priceUpdateItems.map((i) => i.matchedShopProductId as string)))
+      : [];
+    const currentById = new Map(currentRows.map((c) => [c.id, c]));
+    for (const item of priceUpdateItems) {
+      const shopProductId = item.matchedShopProductId as string;
+      const current = currentById.get(shopProductId);
+      if (!current) {
+        skipped.push({ rowNumber: item.rowNumber, reason: "The product is no longer in this shop." });
+        continue;
+      }
+      const stored = storedParsed(item);
+      const online = item.parsedPricePaise;
+      const offline = stored.offlinePricePaise;
+      const quantity = stored.quantity;
+      const patch: { onlinePricePaise?: number; offlinePricePaise?: number; onlineStock?: number } = {};
+      if (online != null && online !== current.onlinePricePaise) patch.onlinePricePaise = online;
+      if (offline != null && offline !== current.offlinePricePaise) patch.offlinePricePaise = offline;
+      if (quantity != null && quantity !== current.onlineStock) patch.onlineStock = quantity;
+      if (Object.keys(patch).length === 0) continue;
+
       if (wentLive) {
-        for (const change of priceChanges) {
-          await updateShopProduct(
-            change.shopProductId,
-            { onlinePricePaise: change.proposedPricePaise },
-            actorForWrites,
-            tx,
-          );
+        try {
+          await tx.transaction(async (sp) => {
+            await updateShopProduct(shopProductId, patch, actorForWrites, sp);
+            if (patch.onlineStock !== undefined) {
+              await sp
+                .update(shopProducts)
+                .set({ stockPending: false })
+                .where(eq(shopProducts.id, shopProductId));
+            }
+          });
           applied += 1;
+        } catch (caught) {
+          skipped.push({
+            rowNumber: item.rowNumber,
+            reason: caught instanceof Error ? caught.message : "Could not be saved.",
+          });
         }
       } else {
-        const { requests } = await submitPriceRequests(
-          {
-            shopId: upload.shopId,
-            changes: priceChanges,
-            note: `Excel upload: ${upload.fileName}`,
-            excelUploadId: upload.id,
-          },
-          actor,
-          tx,
-        );
-        pending += requests.length;
+        // An operator proposes prices for the owner to approve; stock is not a
+        // price request, so a quantity in an operator's sheet is not applied.
+        if (patch.onlinePricePaise !== undefined) {
+          priceChanges.push({ shopProductId, priceType: "ONLINE", proposedPricePaise: patch.onlinePricePaise });
+        }
+        if (patch.offlinePricePaise !== undefined) {
+          priceChanges.push({ shopProductId, priceType: "OFFLINE", proposedPricePaise: patch.offlinePricePaise });
+        }
+        if (patch.onlineStock !== undefined) quantityNotApplied += 1;
       }
+    }
+    if (priceChanges.length > 0) {
+      const { requests } = await submitPriceRequests(
+        {
+          shopId: upload.shopId,
+          changes: priceChanges,
+          note: `Excel upload: ${upload.fileName}`,
+          excelUploadId: upload.id,
+        },
+        actor,
+        tx,
+      );
+      pending += requests.length;
     }
 
     // 2. Attach a product that exists centrally but not yet in this shop.
@@ -844,13 +1041,26 @@ export async function applyUpload(
         action: AUDIT_ACTIONS.EXCEL_APPLIED,
         entityType: "excel_upload",
         entityId: uploadId,
-        newValue: { applied, pending, created, wentLive },
+        newValue: { applied, pending, created, wentLive, skipped, quantityNotApplied },
       },
       tx,
     );
 
-    return { applied, pending, created, wentLive };
+    return { applied, pending, created, wentLive, skipped, quantityNotApplied };
   });
+}
+
+function storedParsed(item: { rawData: unknown }): StoredParsed {
+  const raw = (item.rawData ?? {}) as Record<string, unknown>;
+  const stored = (raw[PARSED_KEY] ?? {}) as Partial<StoredParsed>;
+  return {
+    onlinePricePaise: stored.onlinePricePaise ?? null,
+    offlinePricePaise: stored.offlinePricePaise ?? null,
+    quantity: stored.quantity ?? null,
+    previousOfflinePricePaise: stored.previousOfflinePricePaise ?? null,
+    previousQuantity: stored.previousQuantity ?? null,
+    note: stored.note ?? null,
+  };
 }
 
 export async function cancelUpload(
@@ -901,6 +1111,7 @@ export async function getUploadPreview(uploadId: string): Promise<UploadPreview>
     fileName: upload.fileName,
     rows: items.map((i) => {
       const raw = (i.rawData ?? {}) as Record<string, unknown>;
+      const stored = storedParsed(i);
       return {
         rowNumber: i.rowNumber,
         productCode: i.productCode ?? "",
@@ -912,6 +1123,23 @@ export async function getUploadPreview(uploadId: string): Promise<UploadPreview>
         specifications: String(raw.specifications ?? ""),
         pricePaise: i.parsedPricePaise,
         priceBlank: [raw.price, raw.onlinePrice, raw.offlinePrice].every((v) => v == null || String(v) === ""),
+        onlinePricePaise: stored.onlinePricePaise,
+        onlineBlank: stored.onlinePricePaise == null,
+        offlinePricePaise: stored.offlinePricePaise,
+        offlineBlank: stored.offlinePricePaise == null,
+        quantity: stored.quantity,
+        quantityBlank: stored.quantity == null,
+        previousOfflinePricePaise: stored.previousOfflinePricePaise,
+        offlineDifferencePaise:
+          stored.offlinePricePaise != null && stored.previousOfflinePricePaise != null
+            ? stored.offlinePricePaise - stored.previousOfflinePricePaise
+            : null,
+        previousQuantity: stored.previousQuantity,
+        quantityDifference:
+          stored.quantity != null && stored.previousQuantity != null
+            ? roundStock(stored.quantity - stored.previousQuantity)
+            : null,
+        note: stored.note,
         raw,
         status: i.status,
         errorMessage: i.errorMessage,
@@ -950,6 +1178,24 @@ export async function listUploadsForShop(
     .limit(limit);
 }
 
+const CHANNEL_COLUMNS = [
+  { header: "Online Price", key: "onlinePrice", width: 13 },
+  { header: "Offline Price", key: "offlinePrice", width: 13 },
+  { header: "Quantity", key: "quantity", width: 10 },
+];
+
+function channelValues(row: {
+  onlinePricePaise: number | null;
+  offlinePricePaise: number | null;
+  onlineStock: number;
+}): { onlinePrice: number | string; offlinePrice: number | string; quantity: number } {
+  return {
+    onlinePrice: row.onlinePricePaise != null ? row.onlinePricePaise / 100 : "",
+    offlinePrice: row.offlinePricePaise != null ? row.offlinePricePaise / 100 : "",
+    quantity: row.onlineStock,
+  };
+}
+
 /**
  * Builds the downloadable template (§9), pre-filled with the shop's current
  * catalogue so the operator edits real prices instead of typing product ids.
@@ -967,6 +1213,7 @@ export async function buildTemplate(
       category: productCategories.name,
       onlinePricePaise: shopProducts.onlinePricePaise,
       offlinePricePaise: shopProducts.offlinePricePaise,
+      onlineStock: shopProducts.onlineStock,
     })
     .from(shopProducts)
     .innerJoin(products, eq(products.id, shopProducts.productId))
@@ -985,7 +1232,7 @@ export async function buildTemplate(
       { header: "Category", key: "category", width: 18 },
       { header: "Sub Category", key: "subCategory", width: 16 },
       { header: "Unit", key: "unit", width: 10 },
-      { header: "Price", key: "price", width: 12 },
+      ...CHANNEL_COLUMNS,
     ];
     sheet.getRow(1).font = { bold: true };
     for (const row of rows) {
@@ -994,18 +1241,18 @@ export async function buildTemplate(
         name: row.name,
         category: row.category,
         unit: row.unit,
-        price: row.onlinePricePaise != null ? row.onlinePricePaise / 100 : "",
+        ...channelValues(row),
       });
     }
     // One blank starter row for a genuinely new product — Product ID stays
     // empty; the sheet is matched by name + category instead.
-    sheet.addRow({ code: "", name: "", category: "", unit: "", price: "" });
+    sheet.addRow({ code: "", name: "", category: "", unit: "" });
   } else {
     sheet.columns = [
       { header: "Product ID", key: "code", width: 14 },
       { header: "Product Name", key: "name", width: 32 },
       { header: "Unit", key: "unit", width: 10 },
-      { header: "Price", key: "price", width: 12 },
+      ...CHANNEL_COLUMNS,
     ];
     sheet.getRow(1).font = { bold: true };
     for (const row of rows) {
@@ -1013,7 +1260,7 @@ export async function buildTemplate(
         code: row.code,
         name: row.name,
         unit: row.unit,
-        price: row.onlinePricePaise != null ? row.onlinePricePaise / 100 : "",
+        ...channelValues(row),
       });
     }
   }
@@ -1021,17 +1268,19 @@ export async function buildTemplate(
   const notes = workbook.addWorksheet("How to use");
   if (uploadType === "GOODS") {
     notes.addRows([
-      ["Required columns", "Product Name, Unit, Price (Category defaults to General)"],
+      ["Required columns", "Product Name, Unit, Online Price (Category defaults to General)"],
       ["Product ID", "Leave blank for a new product — it will be assigned automatically"],
-      ["Optional columns", "Description, Specifications, Sub Category"],
+      ["Optional columns", "Description, Specifications, Sub Category, Offline Price, Quantity"],
+      ["Online Price / Offline Price / Quantity", "For a product the shop already has, each one is updated only when it differs; an empty cell leaves it as it is. Rows with no change are skipped"],
       ["Category", "Must match an existing category name exactly (case-insensitive). Leave blank for General"],
       ["Price format", "Rupees, e.g. 72 or 72.50 — do not include the ₹ sign"],
-      ["Note", "A Product ID that already exists updates that product's price instead of creating a new one"],
+      ["Note", "A Product ID (or exact product name) that already exists in the shop updates that product instead of creating a new one"],
     ]);
   } else {
     notes.addRows([
-      ["Required columns", "Product ID, Price"],
-      ["Optional columns", "Product Name, Unit, Category, Online Price, Offline Price"],
+      ["Required columns", "Product ID, and at least one of Online Price, Offline Price (or Price)"],
+      ["Optional columns", "Product Name, Unit, Category, Quantity"],
+      ["Online Price / Offline Price / Quantity", "Each one is updated only when it differs; rows with no change are skipped. \"Price\" is read as the online price when there is no Online Price column"],
       ["Price format", "Rupees, e.g. 72 or 72.50 — do not include the ₹ sign"],
       ["Do not", "change or delete the Product ID column"],
       ["Empty price", "Leaves that product's price as it is — a loose product stays unpriced. 0 is not accepted as a price"],
