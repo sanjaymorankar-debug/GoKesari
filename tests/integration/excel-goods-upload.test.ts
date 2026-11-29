@@ -295,3 +295,100 @@ describe("PRICES upload is unaffected by the GOODS extension", () => {
     expect(preview.rows[0].status).toBe("MISSING_FIELD");
   });
 });
+
+describe("Online price, offline price and quantity in one upload (29-Nov-2026)", () => {
+  beforeEach(resetDatabase);
+
+  async function shopWithListing() {
+    const owner = await createUser({ role: "SHOP_OWNER" });
+    const shop = await createShop(owner.id, { shopType: "DAIRY" });
+    const category = await createCategory({ department: "DAIRY", name: "Puja" });
+    const product = await createProduct(category.id, { name: "Sarvottam Kevada Agarbatti 100g", unit: "pack", unitSizeMilli: 1000 });
+    const listing = await createShopProduct(shop.id, product.id, {
+      onlinePricePaise: 6500,
+      offlinePricePaise: null,
+      onlineStock: 0,
+    });
+    return { owner, shop, product, listing };
+  }
+
+  const HEADERS = ["Product ID", "Product Name", "Unit", "Price", "Online Price", "Offline Price", "Quantity"];
+
+  it("matches a hand-typed Product ID by exact name and updates the shop's own listing, not a second copy", async () => {
+    const { owner, shop, product, listing } = await shopWithListing();
+    const buffer = await buildWorkbook(HEADERS, [
+      ["SRV-AGB-001", "Sarvottam Kevada Agarbatti 100g", "Pack", "65", "65", "60", "100"],
+    ]);
+
+    const preview = await validateUpload(
+      { shopId: shop.id, fileName: "goods.xlsx", buffer, uploadType: "GOODS" },
+      OWNER(owner.id),
+    );
+    const row = preview.rows[0];
+    expect(row.status).toBe("VALID");
+    expect(row.matchedShopProductId).toBe(listing.id);
+    expect(row.note).toContain(product.code);
+    expect(row.previousPricePaise).toBe(6500);
+    expect(row.differencePaise).toBe(0);
+    expect(row.previousOfflinePricePaise).toBeNull();
+    expect(row.offlinePricePaise).toBe(6000);
+    expect(row.previousQuantity).toBe(0);
+    expect(row.quantityDifference).toBe(100);
+
+    const result = await applyUpload(preview.uploadId, OWNER(owner.id));
+    expect(result).toMatchObject({ applied: 1, created: 0, skipped: [] });
+
+    const listings = await db.select().from(shopProducts).where(eq(shopProducts.shopId, shop.id));
+    expect(listings).toHaveLength(1);
+    expect(listings[0]).toMatchObject({
+      onlinePricePaise: 6500,
+      offlinePricePaise: 6000,
+      onlineStock: 100,
+      stockPending: false,
+    });
+  });
+
+  it("skips a row whose online price, offline price and quantity are all unchanged", async () => {
+    const { owner, shop, product } = await shopWithListing();
+    const first = await buildWorkbook(HEADERS, [[product.code, "", "", "", "65", "60", "100"]]);
+    const p1 = await validateUpload({ shopId: shop.id, fileName: "a.xlsx", buffer: first, uploadType: "PRICES" }, OWNER(owner.id));
+    await applyUpload(p1.uploadId, OWNER(owner.id));
+
+    const again = await validateUpload({ shopId: shop.id, fileName: "b.xlsx", buffer: first, uploadType: "PRICES" }, OWNER(owner.id));
+    expect(again.rows[0].status).toBe("NO_CHANGE");
+    expect(again.counts).toMatchObject({ valid: 0, unchanged: 1 });
+  });
+
+  it("shows the difference for each changed value and saves only those", async () => {
+    const { owner, shop, product, listing } = await shopWithListing();
+    const buffer = await buildWorkbook(
+      ["Product ID", "Online Price", "Offline Price", "Quantity"],
+      [[product.code, "70", "", "40"]],
+    );
+    const preview = await validateUpload({ shopId: shop.id, fileName: "c.xlsx", buffer, uploadType: "PRICES" }, OWNER(owner.id));
+    expect(preview.rows[0]).toMatchObject({ status: "VALID", differencePaise: 500, offlineDifferencePaise: null, quantityDifference: 40 });
+
+    await applyUpload(preview.uploadId, OWNER(owner.id));
+    const [after] = await db.select().from(shopProducts).where(eq(shopProducts.id, listing.id));
+    expect(after).toMatchObject({ onlinePricePaise: 7000, offlinePricePaise: null, onlineStock: 40 });
+  });
+
+  it("refuses a fractional quantity for a packaged product at preview time", async () => {
+    const { owner, shop, product } = await shopWithListing();
+    const buffer = await buildWorkbook(["Product ID", "Online Price", "Quantity"], [[product.code, "65", "2.5"]]);
+    const preview = await validateUpload({ shopId: shop.id, fileName: "d.xlsx", buffer, uploadType: "PRICES" }, OWNER(owner.id));
+    expect(preview.rows[0].status).toBe("INVALID_PRICE");
+    expect(preview.rows[0].errorMessage).toMatch(/whole number/);
+  });
+
+  it("sends an operator's online and offline prices for approval and leaves quantity alone", async () => {
+    const { shop, product, listing } = await shopWithListing();
+    const operator = await createUser({ role: "OPERATOR" });
+    const buffer = await buildWorkbook(["Product ID", "Online Price", "Offline Price", "Quantity"], [[product.code, "70", "60", "10"]]);
+    const preview = await validateUpload({ shopId: shop.id, fileName: "e.xlsx", buffer, uploadType: "PRICES" }, OPERATOR(operator.id));
+    const result = await applyUpload(preview.uploadId, OPERATOR(operator.id));
+    expect(result).toMatchObject({ applied: 0, pending: 2, quantityNotApplied: 1 });
+    const [after] = await db.select().from(shopProducts).where(eq(shopProducts.id, listing.id));
+    expect(after).toMatchObject({ onlinePricePaise: 6500, offlinePricePaise: null, onlineStock: 0 });
+  });
+});
