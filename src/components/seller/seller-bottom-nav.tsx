@@ -131,7 +131,7 @@ export function SellerBottomNav({ lang, counts, pathname, onMore, moreOpen }: { 
                   )}
                 >
                   <span className={clsx("relative grid h-8 w-12 place-items-center rounded-full", here && "bg-kesari-100")}>
-                    <Icon name={t.icon} size={22} />
+                    <Icon name={t.icon} size={24} />
                     {badge > 0 ? (
                       <span
                         className={clsx(
@@ -160,7 +160,7 @@ export function SellerBottomNav({ lang, counts, pathname, onMore, moreOpen }: { 
               className="flex h-16 w-full flex-col items-center justify-center gap-0.5 text-xs font-semibold text-ink-700"
             >
               <span className="grid h-8 w-12 place-items-center rounded-full">
-                <Icon name="menu" size={22} />
+                <Icon name="menu" size={24} />
               </span>
               <span>{tr(SELLER_TABS_TEXT.more, lang)}</span>
             </button>

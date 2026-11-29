@@ -163,6 +163,7 @@ export default async function ShopsPage({
       </div>
 
       <ShopFilters
+        oneRow={ux.compactShopList}
         types={types}
         showOpenNow={narrows(scope.filter((s) => s.open).length)}
         showDeliversToMe={narrows(scope.filter((s) => s.delivers).length)}
@@ -173,6 +174,7 @@ export default async function ShopsPage({
       <ShopGrid
         shops={shops}
         hoursNotSet={ux.hoursNotSet}
+        phoneList={ux.compactShopList}
         toolbar={shops.length > 1 ? <ShopSortSelect value={sort} hasLocation={Boolean(location)} /> : null}
         viewToggle={shops.length > 0}
         inviteArea={nearOnly && !filtered && shops.length < INVITE_BELOW ? (area ?? true) : null}

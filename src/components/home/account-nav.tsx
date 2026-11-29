@@ -155,7 +155,7 @@ export function AccountDropdown({ lang, user, roles, balancePaise, extraLinks, p
           <span className="text-xs text-ink-600">{tr(HOME.account, lang)}</span>
           <span className="max-w-[8rem] truncate text-sm font-semibold text-ink-900">{user.name ?? user.email}</span>
         </span>
-        <Icon name="chevron-down" size={14} className={clsx("hidden text-kesari-700 transition-transform lg:block", open && "rotate-180")} />
+        <Icon name="chevron-down" size={16} className={clsx("hidden text-kesari-700 transition-transform lg:block", open && "rotate-180")} />
       </button>
       {open ? (
         <div
@@ -190,7 +190,7 @@ export function AccountDropdown({ lang, user, roles, balancePaise, extraLinks, p
             {groups.map((g) => (
               <section key={g.key} data-testid="account-group" data-key={g.key}>
                 <h3 className="flex items-center gap-1.5 px-1 pb-0.5 text-xs font-bold uppercase tracking-wide text-ink-600">
-                  <Icon name={g.icon} size={14} className="text-kesari-700" />
+                  <Icon name={g.icon} size={16} className="text-kesari-700" />
                   {g.label}
                 </h3>
                 <ul>
@@ -302,7 +302,7 @@ export function AccountDrawer({ lang, user, roles, balancePaise, extraLinks, par
                 <span className="text-base font-bold text-ink-900">GoKesari</span>
               )}
               <button type="button" onClick={() => setOpen(false)} aria-label={tr(HOME.closeMenu, lang)} className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-ink-700 hover:bg-cream-100">
-                <Icon name="x" size={22} />
+                <Icon name="x" size={24} />
               </button>
             </div>
 
@@ -311,7 +311,7 @@ export function AccountDrawer({ lang, user, roles, balancePaise, extraLinks, par
                 {balancePaise !== null ? (
                   <Link href="/wallet" className="flex min-h-11 items-center justify-between rounded-xl bg-kesari-50 px-3 text-sm font-bold text-kesari-800">
                     <span className="flex items-center gap-2">
-                      <Icon name="wallet" size={18} />
+                      <Icon name="wallet" size={20} />
                       {tr(UI.walletBalance, lang)}
                     </span>
                     <span className="tabular-nums">{formatRupees(balancePaise)}</span>
@@ -325,7 +325,7 @@ export function AccountDrawer({ lang, user, roles, balancePaise, extraLinks, par
                 ) : null}
                 {board ? (
                   <Link href={board.href} className="flex min-h-11 items-center gap-2 rounded-xl px-3 text-sm font-bold text-kesari-800 hover:bg-kesari-50">
-                    <Icon name="layout-grid" size={18} />
+                    <Icon name="layout-grid" size={20} />
                     {board.label}
                   </Link>
                 ) : null}
@@ -344,7 +344,7 @@ export function AccountDrawer({ lang, user, roles, balancePaise, extraLinks, par
                 {explore.map((l) => (
                   <li key={l.href}>
                     <Link href={l.href} aria-current={pathname === l.href ? "page" : undefined} className="flex min-h-11 items-center gap-3 rounded-xl px-2 text-sm font-semibold text-ink-900 hover:bg-cream-100">
-                      <Icon name={l.icon} size={18} className="text-kesari-700" />
+                      <Icon name={l.icon} size={20} className="text-kesari-700" />
                       {l.label}
                     </Link>
                   </li>
@@ -357,7 +357,7 @@ export function AccountDrawer({ lang, user, roles, balancePaise, extraLinks, par
                 {groups.map((g) => (
                   <details key={g.key} className="group" data-testid="drawer-group" data-key={g.key}>
                     <summary className="flex min-h-12 cursor-pointer list-none items-center gap-3 rounded-xl px-2 text-sm font-bold text-ink-900 hover:bg-cream-100 [&::-webkit-details-marker]:hidden">
-                      <Icon name={g.icon} size={18} className="text-kesari-700" />
+                      <Icon name={g.icon} size={20} className="text-kesari-700" />
                       <span className="flex-1">{g.label}</span>
                       <Icon name="chevron-down" size={16} className="text-ink-600 transition-transform group-open:rotate-180" />
                     </summary>
@@ -374,7 +374,7 @@ export function AccountDrawer({ lang, user, roles, balancePaise, extraLinks, par
                 ))}
                 {extraLinks.map((l) => (
                   <Link key={l.href} href={l.href} className="flex min-h-11 items-center gap-3 rounded-xl px-2 text-sm font-semibold text-ink-900 hover:bg-cream-100">
-                    <Icon name="gift" size={18} className="text-kesari-700" />
+                    <Icon name="gift" size={20} className="text-kesari-700" />
                     {EXTRA_LINK_LABELS[l.href] ? tr(EXTRA_LINK_LABELS[l.href], lang) : l.label}
                   </Link>
                 ))}
@@ -383,15 +383,15 @@ export function AccountDrawer({ lang, user, roles, balancePaise, extraLinks, par
 
             <nav aria-label={tr(HOME.footerMakeMoney, lang)} className="border-b border-cream-200 px-3 py-2">
               <Link href="/sell" className="flex min-h-11 items-center gap-3 rounded-xl px-2 text-sm font-semibold text-ink-900 hover:bg-cream-100">
-                <Icon name="store" size={18} className="text-kesari-700" />
+                <Icon name="store" size={20} className="text-kesari-700" />
                 {tr(HOME.sellOnGoKesari, lang)}
               </Link>
               <Link href="/delivery-partner/apply" className="flex min-h-11 items-center gap-3 rounded-xl px-2 text-sm font-semibold text-ink-900 hover:bg-cream-100">
-                <Icon name="bike" size={18} className="text-kesari-700" />
+                <Icon name="bike" size={20} className="text-kesari-700" />
                 {tr(HOME.becomeDeliveryPartner, lang)}
               </Link>
               <Link href="/contact" className="flex min-h-11 items-center gap-3 rounded-xl px-2 text-sm font-semibold text-ink-900 hover:bg-cream-100">
-                <Icon name="circle-help" size={18} className="text-kesari-700" />
+                <Icon name="circle-help" size={20} className="text-kesari-700" />
                 {tr(HOME.help, lang)}
               </Link>
             </nav>

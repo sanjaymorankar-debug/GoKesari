@@ -34,7 +34,7 @@ export function ShopTypeModules({ role, lang = "en" }: { role: UserRole; lang?: 
                 <span className="block text-base font-semibold leading-tight text-ink-900">{tr(item.label, lang)}</span>
                 <span className="mt-0.5 block text-xs leading-snug text-ink-700">{tr(item.note, lang)}</span>
               </span>
-              <Icon name="chevron-right" size={18} className="shrink-0 text-ink-700" />
+              <Icon name="chevron-right" size={20} className="shrink-0 text-ink-700" />
             </Link>
           </li>
         ))}

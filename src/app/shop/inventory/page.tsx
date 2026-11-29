@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 
+import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { SubmenuStrip } from "@/components/board/submenu-strip";
 import { ShopInventoryManager } from "@/components/shop-inventory-manager";
 import { PageHeader } from "@/components/ui";
@@ -35,6 +36,14 @@ export default async function ShopInventoryPage() {
   return (
     <div className="mx-auto max-w-5xl">
       <PageHeader title={tr(T.title, lang)} description={tr(T.description, lang).replace("{shop}", shop.name)} />
+      {/* docs/ux-audit-2026-11: prices are changed in My products (rule uxAudit2026.oneProductsScreen). */}
+      {(await uxAuditFlags()).oneProductsScreen ? (
+        <p className="mb-4 rounded-[14px] border border-[#F1E4D6] bg-[#FFF8F1] px-3 py-2 text-sm text-[#1C1917]" data-testid="prices-moved">
+          Prices, MRP and in-stock are changed in one place now:{" "}
+          <a href="/shop/my-products" className="font-bold text-[#C2410C] underline">My products</a>.
+        </p>
+      ) : null}
+
       <SubmenuStrip board="shop" menuKey="inventory" role={user.role} lang={lang} current="stock" counts={{ shopLowStock: alerts.length }} />
       <ShopInventoryManager
         shopId={shop.id}

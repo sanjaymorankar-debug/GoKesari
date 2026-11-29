@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
 
+import { FirstProductsCard } from "@/components/ux-audit/first-products-card";
+import { buyableItemCounts } from "@/server/ux-audit/visibility";
 import { HiddenItemsPrompt } from "@/components/ux-audit/hidden-items-prompt";
 import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { hiddenItemCounts } from "@/server/ux-audit/hidden-items";
@@ -74,7 +76,7 @@ export default async function ShopDashboardPage() {
         <h1 className="text-2xl font-bold tracking-tight text-ink-900 sm:text-3xl">{tr(WELCOME.title, welcomeLang)}</h1>
         <p className="mt-1 max-w-2xl text-ink-600">{tr(WELCOME.text, welcomeLang)}</p>
         <div className="mt-6">
-          <RegisterOptions referralRequired={referralRequired} signedIn lang={welcomeLang} />
+          <RegisterOptions sevenSteps={(await uxAuditFlags()).onboardingSevenSteps} referralRequired={referralRequired} signedIn lang={welcomeLang} />
         </div>
       </div>
     );
@@ -135,7 +137,10 @@ export default async function ShopDashboardPage() {
   const docs = legalStatus.enabled ? legalStatus.documents : [];
   // "Share" and "Public page" link to /shops/<slug>, which serves approved shops only; without a slug they are hidden.
   const publicSlug = shop.status === "APPROVED" ? shop.slug : "";
-  const hidden = (await uxAuditFlags()).stockSwitch ? await hiddenItemCounts(shop.id).catch(() => null) : null;
+  const ux = await uxAuditFlags();
+  const hidden = ux.stockSwitch ? await hiddenItemCounts(shop.id).catch(() => null) : null;
+  // docs/ux-audit-2026-11 (step 6): how far the shop is from being listed to customers.
+  const buyable = ux.onboardingSevenSteps && shop.status === "APPROVED" ? ((await buyableItemCounts([shop.id]).catch(() => null))?.get(shop.id) ?? 0) : null;
 
   return (
     <>
@@ -143,6 +148,7 @@ export default async function ShopDashboardPage() {
       {/* 0210: the Shop Registration card (status, dates, days left, amount due, Pay / Renew). */}
       <RegistrationCard view={registration} />
       {/* docs/ux-audit-2026-11 (B): items customers cannot see, and the one-tap fix (rule uxAudit2026.stockSwitch). */}
+      {buyable != null ? <FirstProductsCard have={buyable} need={ux.minVisibleItems} /> : null}
       {hidden ? <HiddenItemsPrompt shopId={shop.id} stockZero={hidden.stockZero} needsPrice={hidden.needsPrice} canUndo={hidden.canUndo} /> : null}
       {/* Touch screens: the approved Tile Board, every menu on one screen. */}
       <div className="lg:hidden">

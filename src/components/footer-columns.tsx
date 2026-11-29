@@ -49,7 +49,7 @@ export function FooterColumns({ columns }: { columns: FooterColumn[] }) {
                 aria-controls={`footer-${column.key}-links`}
                 tabIndex={wide ? -1 : undefined}
                 onClick={() => toggle(column.key)}
-                className="flex min-h-12 w-full items-center justify-between text-left lg:pointer-events-none lg:min-h-0 lg:pb-2"
+                className="flex min-h-12 w-full items-center justify-between text-left lg:pointer-events-none lg:min-h-11 lg:pb-2"
               >
                 {column.title}
                 <Icon name="chevron-down" size={16} className={clsx("text-ink-600 transition-transform lg:hidden", expanded && "rotate-180")} />
@@ -58,7 +58,7 @@ export function FooterColumns({ columns }: { columns: FooterColumn[] }) {
             <ul id={`footer-${column.key}-links`} className={clsx("pb-2 lg:block lg:pb-0", expanded ? "block" : "hidden")}>
               {column.links.map((link) => (
                 <li key={link.href}>
-                  <Link href={link.href} className="flex min-h-11 items-center text-sm text-ink-700 hover:text-ink-900 hover:underline lg:min-h-8">
+                  <Link href={link.href} className="flex min-h-11 items-center text-sm text-ink-700 hover:text-ink-900 hover:underline">
                     {link.label}
                   </Link>
                 </li>

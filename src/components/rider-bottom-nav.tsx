@@ -85,7 +85,7 @@ export function RiderBottomNav({ lang, approved }: { lang: Lang; approved: boole
                   className={clsx("flex h-16 flex-col items-center justify-center gap-0.5 text-xs font-semibold", here ? "text-kesari-800" : "text-ink-700")}
                 >
                   <span className={clsx("grid h-8 w-12 place-items-center rounded-full", here && "bg-kesari-100")}>
-                    <Icon name={t.icon} size={22} />
+                    <Icon name={t.icon} size={24} />
                   </span>
                   <span className="max-w-full truncate px-0.5">{tr(TEXT[t.key], lang)}</span>
                 </Link>

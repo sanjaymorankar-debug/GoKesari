@@ -92,7 +92,7 @@ function ShopChips({ lang, counts, priceComparison }: { lang: Lang; counts: Coun
                 <Icon name="scale" size={16} />
                 {chip.label}
                 <span className="ml-0.5 inline-flex items-center gap-0.5 rounded-full bg-white px-2 py-0.5 text-[0.6875rem] font-extrabold uppercase tracking-wide text-indigo-800" data-testid="smart-tool-badge">
-                  <Icon name="sparkles" size={11} />
+                  <Icon name="sparkles" size={16} />
                   {tr(HOME.smartTool, lang)}
                 </span>
               </Link>
@@ -130,7 +130,7 @@ function JoinCards({ lang }: { lang: Lang }) {
       {cards.map((c) => (
         <Link key={c.href} href={c.href} data-testid={c.testId} className={`flex items-center gap-4 rounded-2xl border p-4 hover:shadow-md ${c.tone}`}>
           <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-white text-kesari-700 shadow-sm">
-            <Icon name={c.icon} size={28} />
+            <Icon name={c.icon} size={32} />
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-base font-extrabold text-ink-900">{c.title}</span>
@@ -183,7 +183,7 @@ export function HomePage({ lang, header, data }: { lang: Lang; header: AccountNa
             <span className="min-w-0 flex-1 truncate">
               {tr(UI.applyInvite, lang)} · {data.referralCode}
             </span>
-            <Icon name="chevron-right" size={18} className="text-kesari-700" />
+            <Icon name="chevron-right" size={20} className="text-kesari-700" />
           </Link>
         ) : null}
 
@@ -244,8 +244,8 @@ export function HomePage({ lang, header, data }: { lang: Lang; header: AccountNa
                   data-key={c.key}
                   className="flex h-full min-h-[5.5rem] flex-col items-center justify-center gap-1.5 rounded-2xl border border-[var(--gk-line)] bg-white px-1 py-2 text-center hover:border-kesari-300 hover:shadow-sm lg:min-h-[7rem]"
                 >
-                  <span aria-hidden className={`grid h-11 w-11 place-items-center rounded-xl text-2xl lg:h-14 lg:w-14 lg:text-3xl ${c.bg}`}>
-                    {c.emoji}
+                  <span aria-hidden className={`grid h-16 w-16 place-items-center rounded-xl text-[#9A3412] ${c.bg}`}>
+                    {c.icon ? <Icon name={c.icon as IconName} size={32} /> : c.emoji}
                   </span>
                   <span className="line-clamp-2 text-[0.8125rem] font-semibold leading-tight text-ink-900 lg:text-sm">
                     <span className="sm:hidden">{c.short?.[lang] ?? tr(c.label, lang)}</span>

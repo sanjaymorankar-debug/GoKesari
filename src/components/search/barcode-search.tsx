@@ -47,7 +47,7 @@ export function BarcodeSearchButton({ lang }: { lang: Lang }) {
         title={tr(BBF.scanBarcode, lang)}
         data-testid="barcode-search"
         onClick={() => setOpen(true)}
-        className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-kesari-700 hover:bg-kesari-50"
+        className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-kesari-700 hover:bg-kesari-50"
       >
         <Icon name="scan-barcode" size={20} />
       </button>
@@ -95,8 +95,8 @@ function BarcodeSearchSheet({ lang, onClose }: { lang: Lang; onClose: () => void
           <h2 id="barcode-search-title" className="text-base font-bold text-ink-900">
             {tr(BBF.scanTitle, lang)}
           </h2>
-          <button type="button" aria-label={tr(BBF.close, lang)} onClick={onClose} className="grid h-10 w-10 place-items-center rounded-lg text-ink-600 hover:bg-cream-100">
-            <Icon name="x" size={18} />
+          <button type="button" aria-label={tr(BBF.close, lang)} onClick={onClose} className="grid h-11 w-11 place-items-center rounded-lg text-ink-600 hover:bg-cream-100">
+            <Icon name="x" size={20} />
           </button>
         </div>
 

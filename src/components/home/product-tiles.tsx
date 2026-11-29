@@ -92,7 +92,7 @@ export function ProductTiles({ lang, items, signedIn, testId }: { lang: Lang; it
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={item.imageUrl} alt={item.name} width={160} height={160} loading="lazy" decoding="async" className="h-full w-full bg-white object-contain p-1" />
                   ) : (
-                    <Icon name="package" size={36} />
+                    <Icon name="package" size={32} />
                   )}
                 </span>
                 <span className="line-clamp-2 min-h-[2.5rem] text-sm font-bold leading-tight text-ink-900">{item.name}</span>
@@ -122,7 +122,7 @@ export function ProductTiles({ lang, items, signedIn, testId }: { lang: Lang; it
                   data-testid="compare-n-prices"
                   className="mt-2 inline-flex min-h-9 items-center gap-1 self-start rounded-full bg-indigo-50 px-2.5 text-xs font-bold text-indigo-800 hover:bg-indigo-100"
                 >
-                  <Icon name="scale" size={14} />
+                  <Icon name="scale" size={16} />
                   {fill(tr(HOME.comparePricesN, lang), { n: item.compareCount })}
                 </Link>
               ) : null}

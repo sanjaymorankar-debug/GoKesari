@@ -59,7 +59,7 @@ export default async function ShopHealthHub() {
           <li key={t.key}>
             <Link href={t.href} className="flex min-h-28 flex-col gap-2 rounded-2xl border-2 border-[var(--gk-line)] bg-white p-3 hover:border-kesari-400" data-testid={`shop-health-tile-${t.key}`}>
               <span className={clsx("inline-flex h-10 w-10 items-center justify-center rounded-xl", TONE_CHIP[t.tone])}>
-                <Icon name={t.icon} size={22} />
+                <Icon name={t.icon} size={24} />
               </span>
               <span className="text-base font-extrabold leading-tight text-ink-900">{t.label}</span>
               <span className="text-xs text-ink-600">{t.hint}</span>

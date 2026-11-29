@@ -111,7 +111,7 @@ export function DealerBoard({
             data-testid={`dealer-tile-${t.key}`}
           >
             <span className="flex items-center gap-2 text-sm font-semibold text-ink-700">
-              <Icon name={t.icon} size={18} />
+              <Icon name={t.icon} size={20} />
               {t.label}
             </span>
             <span className="text-2xl font-bold text-ink-900">{t.value}</span>

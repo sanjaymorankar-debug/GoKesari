@@ -76,7 +76,10 @@ export function ShopGrid({
   empty,
   rail = false,
   hoursNotSet = false,
+  phoneList = false,
 }: {
+  /** docs/ux-audit-2026-11: compact rows on phones. */
+  phoneList?: boolean;
   /** docs/ux-audit-2026-11 (A10): a shop without opening hours says "Hours not set", not "Open". */
   hoursNotSet?: boolean;
   shops: GridShop[];
@@ -131,6 +134,7 @@ export function ShopGrid({
       toolbar={toolbar}
       inviteArea={inviteArea ?? null}
       rail={rail}
+      phoneList={phoneList}
     />
   );
 }

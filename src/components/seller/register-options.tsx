@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { SELLER_STEPS, SELLER_STEPS_TAGLINE } from "@/lib/seller/onboarding-steps";
 import { Icon } from "@/components/board/icons";
 import { L, tr, type Lang } from "@/lib/board/i18n";
 
@@ -28,13 +29,16 @@ export function RegisterOptions({
   referralRequired,
   signedIn,
   lang = "en",
+  sevenSteps = false,
 }: {
+  /** docs/ux-audit-2026-11: the one 7-step list (rule uxAudit2026.onboardingSevenSteps). */
+  sevenSteps?: boolean;
   referralRequired: boolean;
   signedIn: boolean;
   /** Module 6: the board language (English by default). */
   lang?: Lang;
 }) {
-  const steps = [
+  const steps = sevenSteps ? SELLER_STEPS.map((st) => tr(st.label, lang)) : [
     ...(signedIn ? [] : [tr(T.signIn, lang)]),
     referralRequired ? tr(T.referral, lang) : tr(T.referralOptional, lang),
     tr(T.identity, lang),
@@ -46,11 +50,11 @@ export function RegisterOptions({
     <div className="flex flex-col rounded-2xl border border-kesari-300 bg-white p-5 shadow-sm ring-1 ring-kesari-300 md:max-w-xl" data-testid="register-options">
       <div className="flex items-start gap-3">
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-kesari-700 text-white">
-          <Icon name="zap" size={22} />
+          <Icon name="zap" size={24} />
         </span>
         <div className="min-w-0">
           <h3 className="text-lg font-bold text-ink-900">{tr(T.title, lang)}</h3>
-          <p className="text-sm font-semibold text-kesari-800">{tr(T.live, lang)}</p>
+          <p className="text-sm font-semibold text-kesari-800">{tr(sevenSteps ? SELLER_STEPS_TAGLINE : T.live, lang)}</p>
         </div>
       </div>
       <ol className="mt-3 flex flex-col gap-1.5 text-sm text-ink-700" data-testid="register-steps">
@@ -67,7 +71,7 @@ export function RegisterOptions({
         data-testid="register-start"
       >
         {signedIn ? tr(T.registerMine, lang) : tr(T.signInToRegister, lang)}
-        <Icon name="chevron-right" size={18} />
+        <Icon name="chevron-right" size={20} />
       </Link>
     </div>
   );

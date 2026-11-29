@@ -151,7 +151,7 @@ export function NotificationBell({
           if (!open) void load();
         }}
       >
-        <Icon name="bell" size={22} />
+        <Icon name="bell" size={24} />
         {count ? (
           <span
             className={clsx(

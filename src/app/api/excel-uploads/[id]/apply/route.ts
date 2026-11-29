@@ -24,18 +24,20 @@ async function authorise(uploadId: string) {
 }
 
 export const POST = route(
-  async (_request: NextRequest, context: RouteContext<{ id: string }>) => {
+  async (request: NextRequest, context: RouteContext<{ id: string }>) => {
     // Signed in first: a guest gets 401 before the body or the record is read (TC-SEC-001).
     await requireUser();
     const { id } = await context.params;
     const { user } = await authorise(id);
-    return ok(await applyUpload(id, user));
+    // docs/ux-audit-2026-11: { stockMode: "ADD" } adds the Quantity column to the stock instead of setting it.
+    const body = (await request.json().catch(() => null)) as { stockMode?: unknown } | null;
+    return ok(await applyUpload(id, user, { stockMode: body?.stockMode === "ADD" ? "ADD" : "SET" }));
   },
 );
 
 /** Discards a validated upload the operator decided not to confirm. */
 export const DELETE = route(
-  async (_request: NextRequest, context: RouteContext<{ id: string }>) => {
+  async (request: NextRequest, context: RouteContext<{ id: string }>) => {
     // Signed in first: a guest gets 401 before the body or the record is read (TC-SEC-001).
     await requireUser();
     const { id } = await context.params;

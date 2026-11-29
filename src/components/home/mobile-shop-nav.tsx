@@ -105,7 +105,7 @@ export function MobileShopNav({
               data-testid="floating-cart"
               className="mx-auto flex h-14 max-w-xl items-center gap-3 rounded-2xl bg-kesari-700 px-4 text-white shadow-lg shadow-kesari-700/30 hover:bg-kesari-800"
             >
-              <Icon name="shopping-cart" size={22} className="shrink-0" />
+              <Icon name="shopping-cart" size={24} className="shrink-0" />
               <span className="min-w-0 flex-1 truncate text-base font-bold">
                 {tr(UI.viewCart, lang)} · <span className="tabular-nums">{cartCount}</span> {cartCount === 1 ? tr(UI.item, lang) : tr(UI.items, lang)}
                 {cartTotalPaise !== null ? <span className="tabular-nums"> · {formatRupees(cartTotalPaise)}</span> : null}

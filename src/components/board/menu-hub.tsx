@@ -36,7 +36,7 @@ export function MenuHub({
         className="mb-3 inline-flex h-11 items-center gap-1.5 rounded-xl px-2 text-sm font-semibold text-kesari-800 hover:bg-kesari-50"
         data-testid="back-to-board"
       >
-        <Icon name="arrow-left" size={18} />
+        <Icon name="arrow-left" size={20} />
         {backLabel ?? tr(UI.backToBoard, lang)}
       </Link>
       <h1 className="mb-4 flex items-center gap-3 text-2xl font-bold text-ink-900">

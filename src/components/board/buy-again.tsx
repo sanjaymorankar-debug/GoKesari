@@ -70,7 +70,7 @@ export function BuyAgainList({
                 // eslint-disable-next-line @next/next/no-img-element
                 <img src={item.imageUrl} alt="" width={48} height={48} className="h-full w-full object-cover" loading="lazy" />
               ) : (
-                <Icon name="package" size={22} />
+                <Icon name="package" size={24} />
               )}
             </span>
             <span className="min-w-0 flex-1 leading-tight">

@@ -1,4 +1,6 @@
 import { uxAuditFlags } from "@/server/ux-audit/flags";
+import { Icon } from "@/components/board/icons";
+import { shopHoursLabel } from "@/lib/shop-hours";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 
@@ -137,6 +139,48 @@ export default async function ShopPage({
             {/* Shown before the cart refuses a smaller order (TC-DISC-013). */}
             {shop.minOrderPaise > 0 ? ` · Minimum order ₹${(shop.minOrderPaise / 100).toFixed(0)}` : null}
           </p>
+          {/* docs/ux-audit-2026-11 (C3): three info tiles and the contact buttons (rule uxAudit2026.shopPageActions). */}
+          {ux.shopPageActions ? (
+            <div className="mt-3 space-y-3" data-testid="shop-actions">
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="rounded-[14px] border border-[#F1E4D6] bg-white p-2">
+                  <p className="text-xs text-[#57534E]">Hours</p>
+                  <p className="text-sm font-bold text-[#1C1917]">{shopHoursLabel(shop)}</p>
+                </div>
+                <div className="rounded-[14px] border border-[#F1E4D6] bg-white p-2">
+                  <p className="text-xs text-[#57534E]">{shop.deliveryAvailable ? "Delivery" : "Pickup"}</p>
+                  <p className="text-sm font-bold text-[#1C1917]">{shop.preparationTimeMinutes ? `Ready in ~${shop.preparationTimeMinutes} min` : shop.deliveryAvailable ? "Same day" : "At the shop"}</p>
+                </div>
+                <div className="rounded-[14px] border border-[#F1E4D6] bg-white p-2">
+                  <p className="text-xs text-[#57534E]">Pay</p>
+                  <p className="text-sm font-bold text-[#1C1917]">UPI · Card{shop.codEnabled && shop.deliveryAvailable ? " · Cash" : ""}</p>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <a href={shop.contactPhone ? `tel:${shop.contactPhone}` : `/shops/${shop.slug}/contact`} className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-[#F1E4D6] bg-white text-sm font-bold text-[#1C1917]" data-testid="shop-call">
+                  <Icon name="phone" size={20} /> Call
+                </a>
+                {shop.whatsappNumber ? (
+                  <a href={`https://wa.me/${shop.whatsappNumber.replace(/[^0-9]/g, "")}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-[#F1E4D6] bg-white text-sm font-bold text-[#166534]" data-testid="shop-whatsapp">
+                    <Icon name="message-circle" size={20} /> WhatsApp
+                  </a>
+                ) : (
+                  <a href={`/shops/${shop.slug}/contact`} className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-[#F1E4D6] bg-white text-sm font-bold text-[#1C1917]">
+                    <Icon name="message-circle" size={20} /> Message
+                  </a>
+                )}
+                <a
+                  href={shop.latitude && shop.longitude ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${shop.latitude},${shop.longitude}`)}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([shop.name, shop.addressLine1, shop.city, shop.pincode].filter(Boolean).join(", "))}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl bg-[#C2410C] text-sm font-bold text-white"
+                  data-testid="shop-directions"
+                >
+                  <Icon name="navigation" size={20} /> Directions
+                </a>
+              </div>
+            </div>
+          ) : null}
           {/* Products first: address, hours, owner and reviews open on request (they used to fill the first screen). */}
           <details className="mt-2" data-testid="shop-info">
             <summary className="flex min-h-11 cursor-pointer items-center gap-1 text-sm font-semibold text-kesari-800">
