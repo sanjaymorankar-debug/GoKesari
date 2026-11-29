@@ -1,0 +1,81 @@
+{
+  "at": "2026-11-29T15:52:45.161Z",
+  "base": "https://gokesari.com",
+  "results": [
+    {
+      "check": "search \"milk\"",
+      "pass": false,
+      "detail": "0 suggestions / nearby shops"
+    },
+    {
+      "check": "search \"dal\"",
+      "pass": false,
+      "detail": "0 suggestions / nearby shops"
+    },
+    {
+      "check": "search \"sweets\"",
+      "pass": false,
+      "detail": "0 suggestions / nearby shops"
+    },
+    {
+      "check": "search \"तूर डाळ\"",
+      "pass": false,
+      "detail": "0 suggestions / nearby shops"
+    },
+    {
+      "check": "search \"More shops are joining\"",
+      "pass": false,
+      "detail": "0 suggestions / nearby shops"
+    },
+    {
+      "check": "tile dairy → /shops?type=DAIRY",
+      "pass": false,
+      "detail": "empty page"
+    },
+    {
+      "check": "tile bakery → /shops?type=BAKERY",
+      "pass": false,
+      "detail": "empty page"
+    },
+    {
+      "check": "tile grocery → /shops?type=GROCERY_KIRANA",
+      "pass": false,
+      "detail": "empty page"
+    },
+    {
+      "check": "tile fruitsVeg → /shops?type=FRUIT_VEGETABLE",
+      "pass": false,
+      "detail": "empty page"
+    },
+    {
+      "check": "tile sweets → /shops?type=SWEET_SHOP",
+      "pass": false,
+      "detail": "empty page"
+    },
+    {
+      "check": "tile pharmacy → /shops?type=PHARMACY",
+      "pass": false,
+      "detail": "empty page"
+    },
+    {
+      "check": "tile household → /shops?type=SUPERMARKET",
+      "pass": false,
+      "detail": "empty page"
+    },
+    {
+      "check": "tile puja → /puja",
+      "pass": true,
+      "detail": "has content"
+    },
+    {
+      "check": "tile all → /categories",
+      "pass": true,
+      "detail": "has content"
+    },
+    {
+      "check": "shops listed near Pune",
+      "pass": true,
+      "detail": "0"
+    }
+  ]
+}

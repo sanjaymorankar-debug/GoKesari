@@ -1,0 +1,131 @@
+{
+  "phone-375:customer": {
+    "at": "2026-11-29T15:52:28.551Z",
+    "findings": [],
+    "skipped": []
+  },
+  "phone-375:seller": {
+    "at": "2026-11-29T15:52:28.596Z",
+    "findings": [],
+    "skipped": [
+      "/shop",
+      "/shop/my-products",
+      "/shop/orders",
+      "/shop/inventory",
+      "/shop/voice-price",
+      "/shop/photo-listing"
+    ]
+  },
+  "tablet-768:customer": {
+    "at": "2026-11-29T15:52:35.482Z",
+    "findings": [],
+    "skipped": []
+  },
+  "tablet-768:seller": {
+    "at": "2026-11-29T15:52:35.531Z",
+    "findings": [],
+    "skipped": [
+      "/shop",
+      "/shop/my-products",
+      "/shop/orders",
+      "/shop/inventory",
+      "/shop/voice-price",
+      "/shop/photo-listing"
+    ]
+  },
+  "desktop-1366:customer": {
+    "at": "2026-11-29T15:52:42.390Z",
+    "findings": [
+      {
+        "kind": "tap-target",
+        "page": "/",
+        "what": "button[product-tile-add] \"Add\"",
+        "width": 64,
+        "height": 40
+      },
+      {
+        "kind": "tap-target",
+        "page": "/",
+        "what": "button[product-tile-add] \"Add\"",
+        "width": 64,
+        "height": 40
+      },
+      {
+        "kind": "tap-target",
+        "page": "/",
+        "what": "button[product-tile-add] \"Add\"",
+        "width": 64,
+        "height": 40
+      },
+      {
+        "kind": "tap-target",
+        "page": "/",
+        "what": "button[product-tile-add] \"Add\"",
+        "width": 64,
+        "height": 40
+      },
+      {
+        "kind": "tap-target",
+        "page": "/",
+        "what": "button[product-tile-add] \"Add\"",
+        "width": 64,
+        "height": 40
+      },
+      {
+        "kind": "tap-target",
+        "page": "/",
+        "what": "button[product-tile-add] \"Add\"",
+        "width": 64,
+        "height": 40
+      },
+      {
+        "kind": "tap-target",
+        "page": "/",
+        "what": "button[product-tile-add] \"Add\"",
+        "width": 64,
+        "height": 40
+      },
+      {
+        "kind": "tap-target",
+        "page": "/",
+        "what": "button[product-tile-add] \"Add\"",
+        "width": 64,
+        "height": 40
+      },
+      {
+        "kind": "tap-target",
+        "page": "/shops",
+        "what": "button \"Choose your location\"",
+        "width": 139,
+        "height": 20
+      },
+      {
+        "kind": "tap-target",
+        "page": "/shops",
+        "what": "select \"Shop type\"",
+        "width": 255,
+        "height": 37
+      },
+      {
+        "kind": "tap-target",
+        "page": "/shops",
+        "what": "select \"Name A–Z Top rated\"",
+        "width": 149,
+        "height": 37
+      }
+    ],
+    "skipped": []
+  },
+  "desktop-1366:seller": {
+    "at": "2026-11-29T15:52:42.444Z",
+    "findings": [],
+    "skipped": [
+      "/shop",
+      "/shop/my-products",
+      "/shop/orders",
+      "/shop/inventory",
+      "/shop/voice-price",
+      "/shop/photo-listing"
+    ]
+  }
+}

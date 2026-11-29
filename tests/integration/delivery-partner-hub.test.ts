@@ -22,7 +22,17 @@ import {
   deliveryProviders,
   deliveryZones,
 } from "@/server/db/hdms-schema";
-import { featureFlags, orders, platformSettings, shopDeliveryStaff, shops, type FeatureFlagKey } from "@/server/db/schema";
+import {
+  deliveryOfferBroadcasts,
+  deliveryOrders,
+  featureFlags,
+  orders,
+  platformSettings,
+  riderSearches,
+  shopDeliveryStaff,
+  shops,
+  type FeatureFlagKey,
+} from "@/server/db/schema";
 import { updateProvider } from "@/server/delivery/admin";
 import { allocateOrder } from "@/server/delivery/allocation";
 import { resetConnectorCaches, setConnectorTestHooks } from "@/server/delivery/connector/engine";
@@ -265,6 +275,36 @@ describe("the shop's delivery options", () => {
     const [set] = await db.select().from(deliveryOptionSets).where(eq(deliveryOptionSets.orderId, order.id));
     expect(set.autoPicked).toBe(true);
     expect(set.outcome).toBe("PARTNER");
+  });
+
+  it("stays closed while a rider search already runs (broadcast offer or retries), so two riders are never sent", async () => {
+    await seedMasters();
+    await compareOn();
+    fakePartner({ price: 45 });
+    await addApprovedPartner();
+    const { shop, order } = await readyOrder();
+    // An order made ready before the list was on: the first rider let the offer lapse, now it is broadcast.
+    const riderUser = await createUser({ role: "DELIVERY_PARTNER" });
+    const rider = await createDeliveryPartner(riderUser.id, { isOnline: true, latitude: BANER.lat, longitude: BANER.lng });
+    const [job] = await db.insert(deliveryOrders).values({ orderId: order.id, deliveryPartnerId: rider.id, status: "REJECTED" }).returning();
+    const [cast] = await db
+      .insert(deliveryOfferBroadcasts)
+      .values({ orderId: order.id, deliveryOrderId: job.id, radiusM: 2000, nextStepAt: new Date(Date.now() + 60_000) })
+      .returning();
+    const view = await getDeliveryOptions(order.id);
+    expect(view.options).toHaveLength(0);
+    expect(view.reason).toBe("A GoKesari rider is being asked.");
+    await expect(chooseDeliveryOption(order.id, "PARTNER:PARTNER_X", { id: shop.ownerId, role: "SHOP_OWNER" })).rejects.toThrow();
+    expect(await db.select().from(deliveryBookings).where(eq(deliveryBookings.orderId, order.id))).toHaveLength(0);
+
+    // Automatic retries running: still closed. Once the search stops, the shop may choose another way.
+    await db.update(deliveryOfferBroadcasts).set({ status: "EXPIRED", closedAt: new Date() }).where(eq(deliveryOfferBroadcasts.id, cast.id));
+    await db.insert(riderSearches).values({ orderId: order.id, status: "SEARCHING", attempts: 2, maxAttempts: 5 });
+    expect((await getDeliveryOptions(order.id)).reason).toBe("A GoKesari rider search is running for this order.");
+    await db.update(riderSearches).set({ status: "STOPPED", stopReason: "RETRY_LIMIT" }).where(eq(riderSearches.orderId, order.id));
+    const open = await getDeliveryOptions(order.id, { refresh: true });
+    expect(open.reason).toBeNull();
+    expect(open.options.map((o) => o.key)).toContain("PARTNER:PARTNER_X");
   });
 
   it("is off (and dispatch unchanged) while the flag is off", async () => {

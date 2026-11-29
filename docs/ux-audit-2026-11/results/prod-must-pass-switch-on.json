@@ -1,0 +1,46 @@
+{
+  "at": "2026-11-29T16:05:04.132Z",
+  "base": "https://gokesari.com",
+  "results": [
+    {
+      "check": "search \"milk\"",
+      "pass": true,
+      "detail": "5 suggestions / nearby shops"
+    },
+    {
+      "check": "search \"dal\"",
+      "pass": true,
+      "detail": "5 suggestions / nearby shops"
+    },
+    {
+      "check": "search \"sweets\"",
+      "pass": true,
+      "detail": "5 suggestions / nearby shops"
+    },
+    {
+      "check": "search \"तूर डाळ\"",
+      "pass": true,
+      "detail": "5 suggestions / nearby shops"
+    },
+    {
+      "check": "search \"More shops are joining\"",
+      "pass": true,
+      "detail": "5 suggestions / nearby shops"
+    },
+    {
+      "check": "tile puja → /puja",
+      "pass": true,
+      "detail": "has content"
+    },
+    {
+      "check": "tile all → /categories",
+      "pass": true,
+      "detail": "has content"
+    },
+    {
+      "check": "shops listed near Pune",
+      "pass": true,
+      "detail": "0"
+    }
+  ]
+}
