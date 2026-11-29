@@ -54,6 +54,7 @@ import { haversineMeters, parsePoint, ROAD_FACTOR } from "./geo";
 import { priceDelivery, pricingRuleFor } from "./pricing";
 import { adapterForProvider, callProvider, circuitAllows } from "./providers/registry";
 import { ProviderError, type BookRequest, type DeliveryParty, type QuoteRequest, type QuoteResult } from "./providers/types";
+import { availableStaffWhere, getStaffDutyRule } from "./staff-duty";
 import { zoneForPoint, zoneIsOpen } from "./zones";
 
 export type AllocationTrigger = "NO_INTERNAL_RIDER" | "MANUAL_ADMIN" | "MANUAL_SHOP" | "REALLOCATE";
@@ -275,7 +276,8 @@ export async function allocateOrder(orderId: string, trigger: AllocationTrigger,
       const staff = await db
         .select({ id: shopDeliveryStaff.id, name: shopDeliveryStaff.name })
         .from(shopDeliveryStaff)
-        .where(and(eq(shopDeliveryStaff.shopId, shop.id), eq(shopDeliveryStaff.isActive, true), eq(shopDeliveryStaff.isAvailable, true)));
+        // docs/shop-staff-duty-2026-11: with rule shopStaffDuty on, only staff with a fresh location count.
+        .where(availableStaffWhere(shop.id, await getStaffDutyRule()));
       const usable = staff.length > 0 && shop.deliveryChoice === "OWN_STAFF";
       candidates.push({ channel, providerCode: null, serviceable: usable, feePaise: null, etaMinutes: null, reliabilityX100: null, score: null, reason: usable ? null : staff.length ? "Shop uses GoKesari riders." : "No available shop rider." });
       if (usable) {

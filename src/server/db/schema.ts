@@ -7603,6 +7603,18 @@ export const shopDeliveryStaff = pgTable(
     idDocumentLast4: text("id_document_last4"),
     idDocumentImageId: uuid("id_document_image_id"),
     kycStatus: text("kyc_status").$type<"NOT_SUBMITTED" | "SUBMITTED" | "VERIFIED" | "REJECTED">().notNull().default("NOT_SUBMITTED"),
+    /**
+     * docs/shop-staff-duty-2026-11 (0237, rule shopStaffDuty): the staff member's own On duty switch.
+     * Last phone location and its time (going on duty needs one; with the rule on, allocation counts
+     * only staff whose location is fresh, and the cron takes stale staff off duty), when this duty
+     * started, who changed it last, and the account that signed in with this mobile.
+     */
+    lastLatitude: doublePrecision("last_latitude"),
+    lastLongitude: doublePrecision("last_longitude"),
+    lastLocationAt: timestamp("last_location_at", { withTimezone: true }),
+    onDutySince: timestamp("on_duty_since", { withTimezone: true }),
+    dutyChangedBy: text("duty_changed_by").$type<"STAFF" | "OWNER" | "AUTO">(),
+    linkedUserId: uuid("linked_user_id").references(() => users.id, { onDelete: "set null" }),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

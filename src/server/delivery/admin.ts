@@ -27,6 +27,7 @@ import { orders, shopDeliveryStaff, shops } from "@/server/db/schema";
 import { encryptCredentials, isCredentialEncryptionConfigured } from "@/server/integrations/credentials";
 
 import { webhookUrlFor } from "./partner-setup";
+import { getStaffDutyRule } from "./staff-duty";
 import { adapterForProvider } from "./providers/registry";
 import { PARTNER_NOTES } from "./providers/partners";
 
@@ -239,11 +240,20 @@ export async function updateShopRiderProfile(shopId: string, staffId: string, in
   if (!staff) throw notFound("Delivery person");
   const digits = input.idDocumentNumber?.replace(/\s/g, "") ?? null;
   if (digits != null && digits.length < 4) throw validationFailed("Enter the full ID number (only its last 4 characters are kept).");
+  // docs/shop-staff-duty-2026-11: with rule shopStaffDuty on, only the person can go on duty (it needs
+  // their phone's location); the shop can still take them off duty.
+  if (input.isAvailable === true && !staff.isAvailable && (await getStaffDutyRule()).enabled) {
+    throw validationFailed(`${staff.name} goes on duty from their own phone: they sign in with ${staff.phoneE164} and open My duty (/delivery-staff/duty).`);
+  }
+  const duty =
+    input.isAvailable === undefined || input.isAvailable === staff.isAvailable
+      ? {}
+      : { isAvailable: input.isAvailable, onDutySince: input.isAvailable ? new Date() : null, dutyChangedBy: "OWNER" as const };
   const submitting = input.idDocumentType != null && (digits != null || input.idDocumentImageId != null);
   const [row] = await db
     .update(shopDeliveryStaff)
     .set({
-      ...(input.isAvailable !== undefined ? { isAvailable: input.isAvailable } : {}),
+      ...duty,
       ...(input.vehicleType !== undefined ? { vehicleType: input.vehicleType?.slice(0, 40) ?? null } : {}),
       ...(input.idDocumentType !== undefined ? { idDocumentType: input.idDocumentType } : {}),
       ...(digits != null ? { idDocumentLast4: digits.slice(-4).toUpperCase() } : {}),
