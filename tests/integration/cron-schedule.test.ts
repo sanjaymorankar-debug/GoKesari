@@ -69,6 +69,8 @@ describe("schedule", () => {
         "onboarding-v2-fee-ledger",
         // 0232 (28 Nov 2026): support escalations — franchisee → operator (7 days) → admin (10 days) (hourly).
         "support-escalations",
+        // docs/ux-audit-2026-11: "Notify me" — a shop now listed or an item back in stock (hourly).
+        "notify-me-sweep",
       ].sort(),
     );
   });
