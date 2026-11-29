@@ -427,7 +427,7 @@ function OrderRow({
       ) : null}
 
       {/* docs/delivery-partner-hub-2026-11: every way to deliver, compared by price (renders nothing while its flag is off). */}
-      {order.status === "READY" && deliveryAvailable && riderPlan && !riderActive ? (
+      {order.status === "READY" && deliveryAvailable && riderPlan && !riderActive && !["OFFERED", "ASSIGNED", "SEARCHING"].includes(order.riderSearch?.state ?? "") ? (
         <DeliveryOptionsPanel orderId={order.id} lang={lang} onChanged={onChanged} />
       ) : null}
       {/* The shop follows its delivery on the live map (riders) or the courier's status, like the customer. */}

@@ -202,6 +202,12 @@ async function blockedReason(orderId: string): Promise<string | null> {
     .from(deliveryOrders)
     .where(and(eq(deliveryOrders.orderId, orderId), sql`${deliveryOrders.status} IN ('OFFERED','ACCEPTED','PICKED_UP')`));
   if (job) return job.status === "OFFERED" ? "A GoKesari rider is being asked." : "A GoKesari rider has this order.";
+  // A rider search already running (an offer broadcast to every rider nearby, or automatic retries — e.g. an
+  // order made ready before the list was switched on): booking another way now could send two riders.
+  const { getRiderSearchStatus } = await import("@/server/services/delivery-assignment");
+  const search = await getRiderSearchStatus(orderId);
+  if (search.state === "OFFERED" || search.state === "ASSIGNED") return "A GoKesari rider is being asked.";
+  if (search.state === "SEARCHING" && search.attempts > 0) return "A GoKesari rider search is running for this order.";
   return null;
 }
 
