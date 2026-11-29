@@ -10,7 +10,9 @@ import {
   ZoneForm,
   ZoneSuspend,
 } from "@/components/delivery-admin";
+import { AddPartnerForm } from "@/components/delivery-partner-setup";
 import { Alert, Badge, Card, PageHeader } from "@/components/ui";
+import { listPartnerSetups, listPresets } from "@/server/delivery/partner-setup";
 import { getCurrentUser } from "@/server/authz/guards";
 import { canConfigureDelivery, canSeeDelivery, canSeeDeliveryFinance } from "@/server/delivery/access";
 import {
@@ -53,6 +55,7 @@ export default async function DeliverySectionPage({ params }: { params: Promise<
       <PageHeader title={meta.label} />
       <DeliveryNav current={section} />
       {section === "providers" ? <Providers canEdit={canEdit} /> : null}
+      {section === "partner-setup" ? <PartnerSetupList canEdit={canEdit} /> : null}
       {section === "zones" ? <Zones canEdit={canEdit} /> : null}
       {section === "pricing" ? <Pricing canEdit={canEdit} /> : null}
       {section === "allocation" ? <Allocation /> : null}
@@ -91,7 +94,11 @@ async function Providers({ canEdit }: { canEdit: boolean }) {
   return (
     <div className="space-y-3">
       <Alert tone="info">
-        Shadowfax, Pidge, Porter and Borzo do not publish their delivery APIs openly. Each stays <b>not integrated</b> (cannot be switched on, webhooks refused) until its API document, sandbox and agreement arrive and its adapter is built. The sandbox simulator lets staging test the whole flow; it never runs on gokesari.com.
+        Shadowfax, Pidge, Porter and Borzo do not publish their delivery APIs openly. Each stays <b>not integrated</b> (cannot be switched on, webhooks refused) until its API is set up. Any partner can now be set up without code under{" "}
+        <Link href="/admin/delivery/partner-setup" className="underline">
+          Partner API setup
+        </Link>{" "}
+        (approved by a second admin). The sandbox simulator lets staging test the whole flow; it never runs on gokesari.com.
       </Alert>
       {providers.map((p) => (
         <Card key={p.code} className="space-y-2 p-4">
@@ -104,10 +111,48 @@ async function Providers({ canEdit }: { canEdit: boolean }) {
           </div>
           {p.note ? <p className="text-sm text-ink-600">{p.note}</p> : null}
           <p className="text-xs text-ink-500">
-            Webhook URL: <code>/api/webhooks/delivery/{p.code.toLowerCase()}</code> · last success {istTime(p.lastSuccessAt)}
+            Webhook URL: <code>{p.webhookUrl ?? `/api/webhooks/delivery/${p.code.toLowerCase()}`}</code> · last success {istTime(p.lastSuccessAt)}
             {p.lastError ? ` · last error ${istTime(p.lastErrorAt)}: ${p.lastError}` : ""}
           </p>
           <ProviderForm p={p} canEdit={canEdit} />
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+/** docs/delivery-partner-hub-2026-11: partners and their API setup; add a partner without code. */
+async function PartnerSetupList({ canEdit }: { canEdit: boolean }) {
+  const [partners, presets] = await Promise.all([listPartnerSetups(), Promise.resolve(listPresets())]);
+  return (
+    <div className="space-y-3">
+      <Alert tone="info">
+        Add a delivery partner by entering its API here (or starting from a ready-made setup such as Shiprocket). A second admin approves each setup before it is used. Then enter its credentials, test it in the test console,
+        and switch it on under Delivery providers &amp; API. Every switched-on partner is compared with GoKesari riders and the shop&apos;s own riders on each ready order.
+      </Alert>
+      {canEdit ? (
+        <Card className="space-y-2 p-4">
+          <h2 className="text-base font-semibold">Add a partner</h2>
+          <AddPartnerForm presets={presets} />
+        </Card>
+      ) : null}
+      {partners.map((p) => (
+        <Card key={p.code} className="flex flex-wrap items-center gap-2 p-4">
+          <h2 className="text-base font-semibold">{p.name}</h2>
+          <code className="text-xs">{p.code}</code>
+          <Badge tone="neutral">{p.kind === "COURIER" ? "courier" : "hyperlocal"}</Badge>
+          <Badge tone={p.connector ? "success" : "neutral"}>{p.connector ? `setup v${p.connectorVersion}` : "built-in / no setup"}</Badge>
+          {p.pendingConnector ? <Badge tone="info">waiting for approval</Badge> : null}
+          <Badge tone={p.enabled ? "success" : "neutral"}>{p.enabled ? "on" : "off"}</Badge>
+          {canEdit && (p.custom || p.connector || p.pendingConnector) ? (
+            <Link href={`/admin/delivery/setup/${p.code}`} className="ml-auto text-sm font-medium text-kesari-700 underline">
+              Open setup
+            </Link>
+          ) : canEdit && !["MOCK", "PICO"].includes(p.code) ? (
+            <Link href={`/admin/delivery/setup/${p.code}`} className="ml-auto text-sm text-kesari-700 underline">
+              Set up its API
+            </Link>
+          ) : null}
         </Card>
       ))}
     </div>

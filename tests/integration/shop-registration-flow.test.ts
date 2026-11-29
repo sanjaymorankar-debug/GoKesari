@@ -373,6 +373,21 @@ describe("DF-08 (owner, 21-Nov-2026 night): GST/PAN and FSSAI are must-have; the
     expect(await shopRow(shopId)).toMatchObject({ status: "PENDING_APPROVAL" });
   });
 
+  it("with the new onboarding on (onboarding_v2), a food shop begun on the original form pays first; FSSAI follows (owner, 29-Nov-2026)", async () => {
+    const { setFeatureFlag } = await import("@/server/services/feature-flags");
+    // Begun on the original form; the new onboarding is switched on afterwards (Ekta Foods, 26 → 29-Nov).
+    const submitted = await dairyAtDocuments();
+    const shopId = submitted.shop!.id;
+    await expect(startRegistrationFeeCheckout(shopId, owner)).rejects.toMatchObject({ code: "CONFLICT", details: { reason: "FSSAI_REQUIRED" } });
+    await setFeatureFlag("onboarding_v2", { enabled: true, districtCodes: null }, "licences later (test)", admin);
+    await promiseShopDocuments(shopId, owner, "SIGNUP_WIZARD");
+    const checkout = await startRegistrationFeeCheckout(shopId, owner);
+    expect(checkout.amountPaise).toBeGreaterThan(0);
+    // Go-live still needs the licence on file, or an admin's "Approve without documents".
+    expect(await fssaiBlocksRegistration({ id: shopId, shopType: "DAIRY" })).not.toBeNull();
+    expect(await shopRow(shopId)).toMatchObject({ status: "PENDING_APPROVAL" });
+  });
+
   it("with FSSAI verified, the Shop Act is promised on the screen; the shop pays and goes live with the promise on record", async () => {
     const submitted = await dairyAtDocuments({ fssai: "11521998000123" });
     const shopId = submitted.shop!.id;

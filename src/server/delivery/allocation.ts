@@ -20,6 +20,7 @@ import { db } from "@/server/db";
 import {
   deliveryAllocationRuns,
   deliveryBookings,
+  deliveryPartnerPickups,
   deliveryProviders,
   deliveryQuotes,
   productDeliveryAttributes,
@@ -27,6 +28,8 @@ import {
   type DeliveryBooking,
   type DeliveryChannel,
   type DeliveryProvider,
+  type DeliveryProviderCoverage,
+  type DeliveryProviderKind,
   type DeliveryZone,
 } from "@/server/db/hdms-schema";
 import {
@@ -49,8 +52,8 @@ import { getRule } from "@/server/services/settings";
 import { applyBookingUpdate } from "./bookings";
 import { haversineMeters, parsePoint, ROAD_FACTOR } from "./geo";
 import { priceDelivery, pricingRuleFor } from "./pricing";
-import { callProvider, circuitAllows } from "./providers/registry";
-import { ProviderError, type BookRequest, type DeliveryParty, type QuoteResult } from "./providers/types";
+import { adapterForProvider, callProvider, circuitAllows } from "./providers/registry";
+import { ProviderError, type BookRequest, type DeliveryParty, type QuoteRequest, type QuoteResult } from "./providers/types";
 import { zoneForPoint, zoneIsOpen } from "./zones";
 
 export type AllocationTrigger = "NO_INTERNAL_RIDER" | "MANUAL_ADMIN" | "MANUAL_SHOP" | "REALLOCATE";
@@ -67,6 +70,9 @@ export interface DeliveryRequirements {
 export interface Candidate {
   channel: DeliveryChannel;
   providerCode: string | null;
+  /** docs/delivery-partner-hub-2026-11: one of the partner's services (a courier company), if it offers several. */
+  serviceId?: string | null;
+  serviceName?: string | null;
   serviceable: boolean;
   feePaise: number | null;
   etaMinutes: number | null;
@@ -112,12 +118,15 @@ export function partnerRejection(
   req: DeliveryRequirements,
   distanceM: number,
   minReliabilityPercent: number,
+  kind: DeliveryProviderKind = "HYPERLOCAL",
 ): string | null {
   if (!quote.serviceable) return quote.reason ?? "Not serviceable.";
   const caps = provider.capabilities ?? {};
   if (req.refrigeration && !caps.refrigerated) return "Needs refrigerated delivery.";
+  // docs/delivery-partner-hub-2026-11: perishable goods never go by courier (hours to days).
+  if (kind === "COURIER" && req.perishable) return "Perishable items cannot go by courier.";
   if (caps.maxWeightKg != null && req.weightGrams > caps.maxWeightKg * 1000) return `Heavier than ${caps.maxWeightKg} kg.`;
-  if (caps.maxDistanceKm != null && distanceM > caps.maxDistanceKm * 1000) return `Farther than ${caps.maxDistanceKm} km.`;
+  if (kind !== "COURIER" && caps.maxDistanceKm != null && distanceM > caps.maxDistanceKm * 1000) return `Farther than ${caps.maxDistanceKm} km.`;
   if (provider.reliabilityX100 < minReliabilityPercent * 100) return "Reliability below the minimum.";
   if (req.maxDeliveryMinutes != null && quote.etaMinutes != null && quote.etaMinutes > req.maxDeliveryMinutes) {
     return `ETA ${quote.etaMinutes} min is over the ${req.maxDeliveryMinutes} min the items allow.`;
@@ -217,6 +226,8 @@ interface AllocateOptions {
   excludeProviders?: string[];
   /** Only partners (the GoKesari rider search already failed). */
   externalOnly?: boolean;
+  /** docs/delivery-partner-hub-2026-11: the option the shop chose; tried first, the rest stay as fallback. */
+  preferred?: { providerCode: string; serviceId: string | null };
 }
 
 /** Runs one allocation for an order. Never throws for business outcomes; returns what happened. */
@@ -297,7 +308,49 @@ export async function allocateOrder(orderId: string, trigger: AllocationTrigger,
 type OrderRow = typeof orders.$inferSelect;
 type ShopRow = typeof shops.$inferSelect;
 
-async function allocateExternal(
+export interface PartnerQuoteSet {
+  /** Why no partner could be asked at all (zone suspended, none enabled…), or null. */
+  failure: string | null;
+  providers: DeliveryProvider[];
+  quoteReq: QuoteRequest;
+  /** One per partner service (a courier company) or per partner; ranked ones carry a score. */
+  candidates: Candidate[];
+  ranked: Candidate[];
+  zone: DeliveryZone | null;
+}
+
+/** Is this partner offered for this order by its coverage (PIN codes, COD, value, IST hours)? Pure. */
+export function coverageRejection(
+  coverage: DeliveryProviderCoverage | null | undefined,
+  input: { dropPincode: string | null; cod: boolean; orderValuePaise: number; at: Date },
+): string | null {
+  const c = coverage ?? {};
+  const pin = (input.dropPincode ?? "").trim();
+  if (c.pincodePrefixes?.length && !c.pincodePrefixes.some((p) => pin.startsWith(p))) return "Does not serve this PIN code.";
+  if (c.excludedPincodePrefixes?.some((p) => p && pin.startsWith(p))) return "Does not serve this PIN code.";
+  if (input.cod && c.codAllowed === false) return "Does not carry cash on delivery.";
+  if (c.maxOrderValuePaise != null && input.orderValuePaise > c.maxOrderValuePaise) return "Order value above the partner's limit.";
+  const ist = new Date(input.at.getTime() + 330 * 60_000);
+  if (c.days?.length && !c.days.includes(ist.getUTCDay())) return "Not working today.";
+  if (c.openFrom && c.openTo) {
+    const now = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+    const [fh, fm] = c.openFrom.split(":").map(Number);
+    const [th, tm] = c.openTo.split(":").map(Number);
+    const from = fh * 60 + fm;
+    const to = th * 60 + tm;
+    const open = from <= to ? now >= from && now < to : now >= from || now < to;
+    if (!open) return `Works ${c.openFrom}–${c.openTo} only.`;
+  }
+  return null;
+}
+
+/** Fallback ETA for a courier service that gave none (3 days). */
+const COURIER_DEFAULT_ETA_MIN = 3 * 24 * 60;
+
+export const candidateKey = (c: Pick<Candidate, "providerCode" | "serviceId">) => `${c.providerCode}${c.serviceId ? `#${c.serviceId}` : ""}`;
+
+/** Asks every usable partner for a price, in parallel, and ranks the answers. Never books anything. */
+export async function gatherPartnerQuotes(
   order: OrderRow,
   shop: ShopRow,
   shopPoint: { lat: number; lng: number },
@@ -305,17 +358,20 @@ async function allocateExternal(
   distanceM: number,
   req: DeliveryRequirements,
   zone: DeliveryZone | null,
-  options: AllocateOptions,
-  candidates: Candidate[],
-): Promise<AllocationResult> {
+  options: Pick<AllocateOptions, "excludeProviders"> = {},
+): Promise<PartnerQuoteSet> {
   const rules = await getRule("deliveryAllocation");
-  const fail = (detail: string): AllocationResult => ({ outcome: "NO_CANDIDATE", channel: "EXTERNAL", providerCode: null, booking: null, detail, candidates });
-  if (!zone) return fail("The shop is outside every delivery zone.");
-  if (!zoneIsOpen(zone)) return fail(`Zone ${zone.name} is suspended${zone.suspendedReason ? `: ${zone.suspendedReason}` : ""}.`);
-  if (distanceM > Number(zone.maxDeliveryKm) * 1000) return fail(`Delivery is ${(distanceM / 1000).toFixed(1)} km; zone ${zone.name} allows ${Number(zone.maxDeliveryKm)} km.`);
+  // Hyperlocal partners need an open zone within its distance; courier partners go PIN code to PIN code.
+  const zoneFailure = !zone
+    ? "The shop is outside every delivery zone."
+    : !zoneIsOpen(zone)
+      ? `Zone ${zone.name} is suspended${zone.suspendedReason ? `: ${zone.suspendedReason}` : ""}.`
+      : distanceM > Number(zone.maxDeliveryKm) * 1000
+        ? `Delivery is ${(distanceM / 1000).toFixed(1)} km; zone ${zone.name} allows ${Number(zone.maxDeliveryKm)} km.`
+        : null;
 
   const isProduction = deployedSiteKind() === "production";
-  const providers = (await db.select().from(deliveryProviders).where(eq(deliveryProviders.enabled, true))).filter(
+  const enabled = (await db.select().from(deliveryProviders).where(eq(deliveryProviders.enabled, true))).filter(
     (p) =>
       !(options.excludeProviders ?? []).includes(p.code) &&
       p.capabilities?.integrated !== false &&
@@ -323,17 +379,24 @@ async function allocateExternal(
       !(isProduction && (p.capabilities?.sandboxOnly || p.environment === "SANDBOX")) &&
       !(!isProduction && p.environment === "PRODUCTION"),
   );
-  if (providers.length === 0) return fail("No delivery partner is enabled for this environment.");
+  const providers = enabled.filter((p) => p.kind === "COURIER" || !zoneFailure);
 
-  const [customer] = await db.select({ name: users.name, phone: users.phone }).from(users).where(eq(users.id, order.userId));
+  const [customer] = await db.select({ name: users.name, phone: users.phone, email: users.email }).from(users).where(eq(users.id, order.userId));
   const addr = order.addressId ? (await db.select().from(addresses).where(eq(addresses.id, order.addressId)))[0] : undefined;
   const snap = order.deliveryAddressSnapshot!;
+  const lines = await db
+    .select({ name: orderItems.productNameSnapshot, productId: orderItems.shopProductId, qty: orderItems.quantityMilli, total: orderItems.lineTotalPaise, hsn: orderItems.hsnCode })
+    .from(orderItems)
+    .where(eq(orderItems.orderId, order.id));
   const pickup: DeliveryParty = {
     name: shop.name,
     phone: shop.phone,
     address: [shop.addressLine1, shop.addressLine2, shop.city].filter(Boolean).join(", "),
     pincode: shop.pincode,
     point: shopPoint,
+    city: shop.city,
+    state: shop.state ?? null,
+    email: shop.email ?? null,
   };
   const drop: DeliveryParty = {
     name: addr?.recipientName ?? customer?.name ?? "Customer",
@@ -341,8 +404,11 @@ async function allocateExternal(
     address: [snap.line1, snap.line2, snap.area, snap.landmark, snap.city].filter(Boolean).join(", "),
     pincode: snap.pincode ?? null,
     point: dropPoint,
+    city: snap.city ?? null,
+    state: (snap as { state?: string | null }).state ?? null,
+    email: customer?.email ?? null,
   };
-  const quoteReq = {
+  const quoteReq: QuoteRequest = {
     pickup,
     drop,
     distanceM,
@@ -354,12 +420,18 @@ async function allocateExternal(
       requiresRefrigeration: req.refrigeration,
       fragile: req.fragile,
       itemCount: req.itemCount,
+      items: lines.map((l) => {
+        const units = Math.max(1, Math.round(l.qty / 1000));
+        return { name: l.name, sku: l.productId ? l.productId.slice(0, 8) : null, units, pricePaise: Math.round(Number(l.total) / units), hsn: l.hsn ?? null };
+      }),
     },
   };
 
-  // Quote every enabled partner in parallel within the quote budget.
+  const now = new Date();
   const quoted = await Promise.all(
     providers.map(async (p) => {
+      const covered = coverageRejection(p.coverage, { dropPincode: drop.pincode, cod: quoteReq.shipment.codPaise > 0, orderValuePaise: order.totalPaise, at: now });
+      if (covered) return { p, quote: { serviceable: false, reason: covered } as QuoteResult };
       if (!circuitAllows(p, rules.circuitCooldownSeconds)) {
         return { p, quote: { serviceable: false, reason: "Paused after repeated failures (circuit open)." } as QuoteResult };
       }
@@ -372,49 +444,131 @@ async function allocateExternal(
       }
     }),
   );
-  const partnerCandidates: Candidate[] = quoted.map(({ p, quote }) => {
-    const reason = partnerRejection(p, quote, req, distanceM, rules.minReliabilityPercent);
-    return {
-      channel: "EXTERNAL",
-      providerCode: p.code,
-      serviceable: reason == null,
-      feePaise: quote.feePaise ?? null,
-      etaMinutes: quote.etaMinutes ?? null,
-      reliabilityX100: p.reliabilityX100,
-      reason,
-      score: null,
-    };
-  });
-  const ranked = rankCandidates(partnerCandidates, { fee: rules.weightFee, eta: rules.weightEta, reliability: rules.weightReliability });
-  for (const c of partnerCandidates) {
-    const r = ranked.find((x) => x.providerCode === c.providerCode);
-    candidates.push(r ?? c);
+  const candidates: Candidate[] = [];
+  for (const { p, quote } of quoted) {
+    const etaFallback = p.kind === "COURIER" ? COURIER_DEFAULT_ETA_MIN : null;
+    const services = quote.serviceable && quote.services?.length ? quote.services : null;
+    if (services) {
+      for (const s of services) {
+        const sq: QuoteResult = { serviceable: true, feePaise: s.feePaise, etaMinutes: s.etaMinutes ?? undefined };
+        const reason = partnerRejection(p, sq, req, distanceM, rules.minReliabilityPercent, p.kind);
+        candidates.push({
+          channel: "EXTERNAL",
+          providerCode: p.code,
+          serviceId: s.serviceId,
+          serviceName: s.serviceName,
+          serviceable: reason == null,
+          feePaise: s.feePaise,
+          etaMinutes: s.etaMinutes ?? etaFallback,
+          reliabilityX100: p.reliabilityX100,
+          reason,
+          score: null,
+        });
+      }
+    } else {
+      const reason = partnerRejection(p, quote, req, distanceM, rules.minReliabilityPercent, p.kind);
+      candidates.push({
+        channel: "EXTERNAL",
+        providerCode: p.code,
+        serviceId: null,
+        serviceName: null,
+        serviceable: reason == null,
+        feePaise: quote.feePaise ?? null,
+        etaMinutes: quote.etaMinutes ?? (quote.serviceable ? etaFallback : null),
+        reliabilityX100: p.reliabilityX100,
+        reason,
+        score: null,
+      });
+    }
+  }
+  const ranked = rankCandidates(candidates, { fee: rules.weightFee, eta: rules.weightEta, reliability: rules.weightReliability });
+  const scored = candidates.map((c) => ranked.find((r) => candidateKey(r) === candidateKey(c)) ?? c);
+  const failure =
+    providers.length === 0
+      ? enabled.length > 0 && zoneFailure
+        ? zoneFailure
+        : "No delivery partner is enabled for this environment."
+      : null;
+  return { failure, providers, quoteReq, candidates: scored, ranked, zone };
+}
+
+async function allocateExternal(
+  order: OrderRow,
+  shop: ShopRow,
+  shopPoint: { lat: number; lng: number },
+  dropPoint: { lat: number; lng: number },
+  distanceM: number,
+  req: DeliveryRequirements,
+  zone: DeliveryZone | null,
+  options: AllocateOptions,
+  candidates: Candidate[],
+): Promise<AllocationResult> {
+  const fail = (detail: string): AllocationResult => ({ outcome: "NO_CANDIDATE", channel: "EXTERNAL", providerCode: null, booking: null, detail, candidates });
+  const set = await gatherPartnerQuotes(order, shop, shopPoint, dropPoint, distanceM, req, zone, options);
+  if (set.failure) return fail(set.failure);
+  candidates.push(...set.candidates);
+  let ranked = set.ranked;
+  if (options.preferred) {
+    const want = candidateKey({ providerCode: options.preferred.providerCode, serviceId: options.preferred.serviceId });
+    const first = ranked.find((c) => candidateKey(c) === want);
+    if (first) ranked = [first, ...ranked.filter((c) => c !== first)];
   }
   if (ranked.length === 0) return fail("No delivery partner can take this order right now.");
+  return bookRanked(order, shop, distanceM, req, set, ranked, options, candidates);
+}
 
+/** Books the first candidate that accepts; each failure moves to the next (never the same booking twice). */
+async function bookRanked(
+  order: OrderRow,
+  shop: ShopRow,
+  distanceM: number,
+  req: DeliveryRequirements,
+  set: PartnerQuoteSet,
+  ranked: Candidate[],
+  options: AllocateOptions,
+  candidates: Candidate[],
+): Promise<AllocationResult> {
   // Customer/shop/GoKesari split of the delivery cost, from the pricing rule (kept on the booking).
-  const rule = await pricingRuleFor(zone.id);
+  const rule = await pricingRuleFor(set.zone?.id ?? null);
   const tried: string[] = [];
   for (const choice of ranked) {
-    const provider = providers.find((p) => p.code === choice.providerCode)!;
+    const provider = set.providers.find((p) => p.code === choice.providerCode)!;
+    const adapter = adapterForProvider(provider);
+    const label = choice.serviceName ? `${provider.name} (${choice.serviceName})` : provider.name;
     const pricing = rule
       ? priceDelivery(rule, { distanceM, weightGrams: req.weightGrams, basketPaise: order.subtotalPaise, express: order.deliveryWindow === "EXPRESS_30", at: new Date() })
       : null;
-    const booking = await createBookingRow(order, provider, zone, distanceM, choice, pricing, options.actorId ?? null);
+    const booking = await createBookingRow(order, provider, set.zone, distanceM, choice, pricing, options.actorId ?? null);
     if (!booking) {
       return { outcome: "SKIPPED", channel: "EXTERNAL", providerCode: null, booking: null, detail: "The order already has a live delivery (duplicate prevented).", candidates };
     }
     try {
-      const bookReq: BookRequest = { ...quoteReq, idempotencyKey: booking.idempotencyKey };
-      const res = await callProvider(provider, { operation: "book", bookingId: booking.id, retries: 2 }, (a, ctx) => a.book(ctx, bookReq));
+      const bookReq: BookRequest = {
+        ...set.quoteReq,
+        idempotencyKey: booking.idempotencyKey,
+        serviceId: choice.serviceId ?? null,
+        serviceName: choice.serviceName ?? null,
+        attempt: booking.attempt,
+        shopId: shop.id,
+        shopCode: shop.id.replace(/-/g, "").slice(0, 8).toUpperCase(),
+      };
+      if (adapter?.registerPickup) bookReq.pickupLocationName = await ensurePickupRegistered(provider, shop.id, bookReq, booking.row.id);
+      const res = await callProvider(provider, { operation: "book", bookingId: booking.row.id, retries: adapter?.bookRetrySafe === false ? 0 : 2 }, (a, ctx) => a.book(ctx, bookReq));
       await db
         .update(deliveryBookings)
-        .set({ externalRef: res.externalRef, trackingUrl: res.trackingUrl ?? null, quotedFeePaise: res.feePaise ?? choice.feePaise, updatedAt: new Date() })
-        .where(eq(deliveryBookings.id, booking.id));
-      const applied = await applyBookingUpdate(booking.id, {
+        .set({
+          externalRef: res.externalRef,
+          trackingUrl: res.trackingUrl ?? null,
+          quotedFeePaise: res.feePaise ?? choice.feePaise,
+          externalData: res.externalData ?? null,
+          labelUrl: res.labelUrl ?? null,
+          updatedAt: new Date(),
+        })
+        .where(eq(deliveryBookings.id, booking.row.id));
+      const applied = await applyBookingUpdate(booking.row.id, {
         status: res.status === "CREATED" ? "SEARCHING" : res.status,
         source: "SYSTEM",
-        note: `Booked with ${provider.name} (score ${choice.score}).`,
+        note: `Booked with ${label} (score ${choice.score}).`,
         etaMinutes: res.etaMinutes ?? choice.etaMinutes,
       });
       return {
@@ -422,28 +576,43 @@ async function allocateExternal(
         channel: "EXTERNAL",
         providerCode: provider.code,
         booking: applied.booking,
-        detail: `Booked with ${provider.name}${tried.length ? ` after ${tried.join(", ")} failed` : ""}.`,
+        detail: `Booked with ${label}${tried.length ? ` after ${tried.join(", ")} failed` : ""}.`,
         candidates,
       };
     } catch (error) {
       const msg = error instanceof Error ? error.message : "Booking failed.";
-      tried.push(provider.name);
-      await applyBookingUpdate(booking.id, { status: "FAILED", source: "SYSTEM", note: `Booking failed: ${msg}`, failureReason: msg }).catch(() => undefined);
+      tried.push(label);
+      await applyBookingUpdate(booking.row.id, { status: "FAILED", source: "SYSTEM", note: `Booking failed: ${msg}`, failureReason: msg }).catch(() => undefined);
     }
   }
   return { outcome: "ERROR", channel: "EXTERNAL", providerCode: null, booking: null, detail: `Every partner refused the booking (${tried.join(", ")}).`, candidates };
+}
+
+/** Registers the shop with the partner as a pickup point the first time; returns the name the partner knows. */
+async function ensurePickupRegistered(provider: DeliveryProvider, shopId: string, bookReq: BookRequest, bookingId: string): Promise<string> {
+  const [known] = await db
+    .select({ name: deliveryPartnerPickups.externalName })
+    .from(deliveryPartnerPickups)
+    .where(and(eq(deliveryPartnerPickups.providerCode, provider.code), eq(deliveryPartnerPickups.shopId, shopId)));
+  if (known) return known.name;
+  const r = await callProvider(provider, { operation: "register_pickup", bookingId, retries: 1 }, (a, ctx) => a.registerPickup!(ctx, bookReq));
+  await db
+    .insert(deliveryPartnerPickups)
+    .values({ providerCode: provider.code, shopId, externalName: r.externalName, externalId: r.externalId })
+    .onConflictDoNothing();
+  return r.externalName;
 }
 
 /** Creates the booking row under the order's row lock; null when a live delivery already exists. */
 async function createBookingRow(
   order: OrderRow,
   provider: DeliveryProvider,
-  zone: DeliveryZone,
+  zone: DeliveryZone | null,
   distanceM: number,
   choice: Candidate,
   pricing: ReturnType<typeof priceDelivery> | null,
   actorId: string | null,
-): Promise<DeliveryBooking | null> {
+): Promise<{ row: DeliveryBooking; idempotencyKey: string; attempt: number } | null> {
   return db.transaction(async (tx) => {
     const [locked] = await tx.select({ status: orders.status }).from(orders).where(eq(orders.id, order.id)).for("update");
     if (!locked || locked.status !== "READY") return null;
@@ -457,7 +626,9 @@ async function createBookingRow(
       .from(deliveryBookings)
       .where(and(eq(deliveryBookings.orderId, order.id), notInArray(deliveryBookings.status, [...TERMINAL_BOOKING_STATUSES])));
     if (live) return null;
-    const n = (await tx.select({ id: deliveryBookings.id }).from(deliveryBookings).where(eq(deliveryBookings.orderId, order.id))).length + 1;
+    const earlier = await tx.select({ id: deliveryBookings.id, providerCode: deliveryBookings.providerCode }).from(deliveryBookings).where(eq(deliveryBookings.orderId, order.id));
+    const n = earlier.length + 1;
+    const attempt = earlier.filter((b) => b.providerCode === provider.code).length + 1;
     const [row] = await tx
       .insert(deliveryBookings)
       .values({
@@ -465,18 +636,20 @@ async function createBookingRow(
         shopId: order.shopId,
         channel: "EXTERNAL",
         providerCode: provider.code,
-        zoneId: zone.id,
+        zoneId: zone?.id ?? null,
         status: "CREATED",
         idempotencyKey: `gk:${order.id}:${provider.code}:${n}`,
         distanceM,
         quotedFeePaise: choice.feePaise,
+        serviceId: choice.serviceId ?? null,
+        serviceName: choice.serviceName ?? null,
         // The rule's split of the delivery fee (customer / shop / GoKesari); what the partner charges GoKesari is quoted_fee_paise.
         pricing,
         createdBy: actorId,
       })
       .onConflictDoNothing()
       .returning();
-    return row ?? null;
+    return row ? { row, idempotencyKey: row.idempotencyKey, attempt } : null;
   });
 }
 

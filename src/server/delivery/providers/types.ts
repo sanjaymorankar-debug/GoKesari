@@ -15,6 +15,19 @@ export interface DeliveryParty {
   address: string;
   pincode: string | null;
   point: GeoPoint;
+  /* delivery-partner-hub-2026-11: courier partners need these too. */
+  city?: string | null;
+  state?: string | null;
+  email?: string | null;
+}
+
+/** One item of the parcel (courier partners list them on the shipment). */
+export interface ShipmentItem {
+  name: string;
+  sku: string | null;
+  units: number;
+  pricePaise: number;
+  hsn: string | null;
 }
 
 export interface ShipmentSpec {
@@ -26,6 +39,7 @@ export interface ShipmentSpec {
   requiresRefrigeration: boolean;
   fragile: boolean;
   itemCount: number;
+  items?: ShipmentItem[];
 }
 
 export interface QuoteRequest {
@@ -41,6 +55,15 @@ export interface QuoteResult {
   /** Minutes until the parcel reaches the customer, including pickup. */
   etaMinutes?: number;
   reason?: string;
+  /** Several services from one partner (e.g. each courier company Shiprocket offers); each is compared on its own. */
+  services?: ServiceQuote[];
+}
+
+export interface ServiceQuote {
+  serviceId: string;
+  serviceName: string;
+  feePaise: number;
+  etaMinutes: number | null;
 }
 
 export interface BookRequest extends QuoteRequest {
@@ -48,6 +71,16 @@ export interface BookRequest extends QuoteRequest {
   idempotencyKey: string;
   /** The customer's delivery code, if the provider can check it at the door. */
   deliveryOtp?: string | null;
+  /* delivery-partner-hub-2026-11 */
+  /** The partner's service chosen from the quote (a courier company). */
+  serviceId?: string | null;
+  serviceName?: string | null;
+  /** 1 for the first booking of this order with this partner, 2 after a cancel… (a fresh partner order id). */
+  attempt?: number;
+  shopId?: string;
+  shopCode?: string;
+  /** The name the partner knows the shop's pickup point by (registered once). */
+  pickupLocationName?: string | null;
 }
 
 export interface BookResult {
@@ -56,6 +89,10 @@ export interface BookResult {
   feePaise?: number;
   etaMinutes?: number;
   trackingUrl?: string | null;
+  /* delivery-partner-hub-2026-11 */
+  /** Values later calls need (shipment id, AWB…), kept on the booking. */
+  externalData?: Record<string, unknown> | null;
+  labelUrl?: string | null;
 }
 
 export interface TrackResult {
@@ -88,6 +125,9 @@ export interface ProviderContext {
   baseUrl: string | null;
   credentials: Record<string, unknown>;
   timeoutMs: number;
+  /* delivery-partner-hub-2026-11: the approved API setup (universal connector partners). */
+  connector?: import("@/server/delivery/connector/config").ConnectorConfig | null;
+  connectorVersion?: number;
 }
 
 export interface DeliveryProviderAdapter {
@@ -96,11 +136,16 @@ export interface DeliveryProviderAdapter {
   integrated: boolean;
   quote(ctx: ProviderContext, req: QuoteRequest): Promise<QuoteResult>;
   book(ctx: ProviderContext, req: BookRequest): Promise<BookResult>;
-  track(ctx: ProviderContext, externalRef: string): Promise<TrackResult>;
-  cancel(ctx: ProviderContext, externalRef: string, reason: string): Promise<{ cancelled: boolean; feePaise?: number }>;
+  /** `data`: what the booking kept from the partner (BookResult.externalData). */
+  track(ctx: ProviderContext, externalRef: string, data?: Record<string, unknown> | null): Promise<TrackResult>;
+  cancel(ctx: ProviderContext, externalRef: string, reason: string, data?: Record<string, unknown> | null): Promise<{ cancelled: boolean; feePaise?: number }>;
+  /** False: a booking must not be repeated after a timeout (multi-step partner APIs). Absent = safe. */
+  bookRetrySafe?: boolean;
   /** Checks the webhook signature over the exact raw body. */
   verifyWebhook(rawBody: string, headers: Headers, secret: string | null): boolean;
   parseWebhook(rawBody: string): ProviderEvent[];
+  /** delivery-partner-hub-2026-11: registers the shop as a pickup point once (courier partners). */
+  registerPickup?(ctx: ProviderContext, req: BookRequest): Promise<{ externalName: string; externalId: string | null }>;
 }
 
 /** Thrown for a call that must not be retried (bad request, refused, not integrated). */

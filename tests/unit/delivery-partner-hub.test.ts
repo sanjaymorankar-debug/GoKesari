@@ -1,0 +1,357 @@
+/**
+ * Delivery partner hub (docs/delivery-partner-hub-2026-11): the universal connector (templates, reply
+ * reading, the Shiprocket setup against recorded replies), webhook checks, coverage and the "Best" policy.
+ * Pure / fetch-mocked: no database, no network.
+ */
+import { createHmac } from "node:crypto";
+
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { coverageRejection } from "@/server/delivery/allocation";
+import { parseConnectorConfig, type ConnectorConfig } from "@/server/delivery/connector/config";
+import {
+  buildContext,
+  buildRequest,
+  connectorAdapter,
+  connectorParseWebhook,
+  connectorVerifyWebhook,
+  resetConnectorCaches,
+} from "@/server/delivery/connector/engine";
+import { CONNECTOR_PRESETS, presetByKey } from "@/server/delivery/connector/presets";
+import { etaToMinutes, feeToPaise, getPath, mapStatus, parseTime, render } from "@/server/delivery/connector/template";
+import { rankOptions } from "@/server/delivery/options";
+import { newWebhookSlug } from "@/server/delivery/partner-setup";
+import type { BookRequest, ProviderContext } from "@/server/delivery/providers/types";
+import type { DeliveryOptionLine } from "@/server/db/hdms-schema";
+
+describe("templates", () => {
+  const ctx = { order: { number: "GK-1", weightKg: 0.5, cod: 1 }, drop: { email: "", pincode: "411038" }, const: { fallback: "x@y.z" }, items: [{ name: "Rice", units: 2 }, { name: "Dal", units: 1 }] };
+  it("keeps the value's type for a single placeholder and joins text otherwise", () => {
+    expect(render("{{order.weightKg}}", ctx)).toBe(0.5);
+    expect(render("id-{{order.number}}", ctx)).toBe("id-GK-1");
+    expect(render(["{{order.cod}}"], ctx)).toEqual([1]);
+  });
+  it("falls back with ?? to a path or quoted text", () => {
+    expect(render("{{drop.email ?? const.fallback}}", ctx)).toBe("x@y.z");
+    expect(render("{{missing ?? 'none'}}", ctx)).toBe("none");
+  });
+  it("repeats $each items", () => {
+    expect(render({ $each: "items", $item: { n: "{{item.name}}", q: "{{item.units}}" } }, ctx)).toEqual([
+      { n: "Rice", q: 2 },
+      { n: "Dal", q: 1 },
+    ]);
+  });
+  it("reads reply paths with dots and indexes", () => {
+    const reply = { data: { list: [{ rate: "55.5" }, { rate: 40 }] }, a: [[1, 2]] };
+    expect(getPath(reply, "data.list[1].rate")).toBe(40);
+    expect(getPath(reply, "data.list.0.rate")).toBe("55.5");
+    expect(getPath(reply, "a[0][1]")).toBe(2);
+    expect(getPath(reply, "data.nothing.x")).toBeUndefined();
+  });
+  it("converts fees, ETAs and partner times", () => {
+    expect(feeToPaise("1,234.5", "RUPEES")).toBe(123450);
+    expect(feeToPaise(990, "PAISE")).toBe(990);
+    expect(feeToPaise("abc", "RUPEES")).toBeNull();
+    expect(etaToMinutes("3", "DAYS")).toBe(4320);
+    expect(etaToMinutes(2, "HOURS")).toBe(120);
+    // Shiprocket's webhook time is IST "DD MM YYYY HH:mm:ss".
+    expect(parseTime("23 05 2023 11:43:52", "DD MM YYYY HH:mm:ss")?.toISOString()).toBe("2023-05-23T06:13:52.000Z");
+    expect(parseTime("2023-05-19 11:59:16", "ISO")?.toISOString()).toBe("2023-05-19T06:29:16.000Z");
+    expect(parseTime(1700000000, "EPOCH_S")?.getTime()).toBe(1700000000000);
+  });
+  it("maps statuses case- and space-insensitively, unknown = null", () => {
+    const table = [{ value: "PICKED UP", status: "PICKED_UP" as const }];
+    expect(mapStatus("picked_up", table)).toBe("PICKED_UP");
+    expect(mapStatus("Picked  Up", table)).toBe("PICKED_UP");
+    expect(mapStatus("LOST IN SPACE", table)).toBeNull();
+  });
+});
+
+describe("setup checks", () => {
+  it("every ready-made setup is valid", () => {
+    for (const p of CONNECTOR_PRESETS) {
+      const r = parseConnectorConfig(p.config);
+      expect(r.ok, `${p.key}: ${r.ok ? "" : r.errors.join("; ")}`).toBe(true);
+    }
+  });
+  it("refuses http, missing credential fields and broken shapes", () => {
+    const base = parseConnectorConfig(presetByKey("hyperlocal-template")!.config);
+    if (!base.ok) throw new Error("template invalid");
+    expect(parseConnectorConfig({ ...base.config, baseUrl: "http://api.example.com" }).ok).toBe(false);
+    expect(parseConnectorConfig({ ...base.config, credentialFields: [] }).ok).toBe(false);
+    expect(parseConnectorConfig({ ...base.config, statusMap: [] }).ok).toBe(false);
+    const bad = parseConnectorConfig({ ...base.config, operations: { ...base.config.operations, book: { steps: [] } } });
+    expect(bad.ok).toBe(false);
+  });
+  it("a call can only go to the partner's own address", () => {
+    const cfg = parseConnectorConfig(presetByKey("hyperlocal-template")!.config);
+    if (!cfg.ok) throw new Error("template invalid");
+    expect(() => buildRequest(cfg.config, { method: "GET", path: "https://evil.example/steal", bodyType: "JSON", extract: {} }, {})).toThrow(/base URL/);
+  });
+  it("webhook slugs never contain sr / kr (Shiprocket refuses them)", () => {
+    for (let i = 0; i < 200; i++) expect(newWebhookSlug()).not.toMatch(/sr|kr/);
+  });
+});
+
+/* ------------------------------------------------------- Shiprocket, mocked */
+
+const shiprocket = (() => {
+  const r = parseConnectorConfig(presetByKey("shiprocket")!.config);
+  if (!r.ok) throw new Error(r.errors.join("; "));
+  return r.config;
+})();
+
+interface Seen {
+  method: string;
+  url: string;
+  headers: Record<string, string>;
+  body: unknown;
+}
+
+function fakeShiprocket(overrides: Partial<Record<string, (seen: Seen) => { status: number; json: unknown }>> = {}) {
+  const seen: Seen[] = [];
+  const replies: Record<string, (s: Seen) => { status: number; json: unknown }> = {
+    "/v1/external/auth/login": () => ({ status: 200, json: { token: "tok-1" } }),
+    "/v1/external/courier/serviceability/": () => ({
+      status: 200,
+      json: {
+        data: {
+          available_courier_companies: [
+            { courier_company_id: 10, courier_name: "Delhivery Surface", rate: 62.5, estimated_delivery_days: "3" },
+            { courier_company_id: 1, courier_name: "Blue Dart", rate: "95", estimated_delivery_days: "2" },
+          ],
+        },
+      },
+    }),
+    "/v1/external/settings/company/addpickup": () => ({ status: 422, json: { message: "Address nick name already exists" } }),
+    "/v1/external/orders/create/adhoc": () => ({ status: 200, json: { order_id: 777, shipment_id: 888, status: "NEW" } }),
+    "/v1/external/courier/assign/awb": () => ({ status: 200, json: { response: { data: { awb_code: "AWB123", courier_name: "Delhivery Surface" } } } }),
+    "/v1/external/courier/generate/pickup": () => ({ status: 200, json: { response: { pickup_scheduled_date: "2026-11-30" } } }),
+    "/v1/external/courier/generate/label": () => ({ status: 200, json: { label_url: "https://cdn.example/label.pdf" } }),
+    "/v1/external/courier/track/awb/AWB123": () => ({ status: 200, json: { tracking_data: { shipment_track: [{ current_status: "In Transit" }], etd: "2026-12-02 18:00:00" } } }),
+    "/v1/external/orders/cancel/shipment/awbs": () => ({ status: 200, json: { message: "Cancelled" } }),
+    ...overrides,
+  };
+  const fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input));
+    const s: Seen = { method: init?.method ?? "GET", url: url.toString(), headers: (init?.headers ?? {}) as Record<string, string>, body: init?.body ? JSON.parse(String(init.body)) : null };
+    seen.push(s);
+    const handler = replies[url.pathname];
+    const r = handler ? handler(s) : { status: 404, json: { message: "no route" } };
+    return new Response(JSON.stringify(r.json), { status: r.status, headers: { "Content-Type": "application/json" } });
+  }) as typeof fetch;
+  return { seen, fetchFn };
+}
+
+const ctx: ProviderContext = { code: "SHIPROCKET", environment: "PRODUCTION", baseUrl: null, credentials: { email: "api@shop.in", password: "pw" }, timeoutMs: 5000 };
+
+const req: BookRequest = {
+  pickup: { name: "Kesari Store", phone: "+91 98220 12345", address: "12 MG Road, Pune", pincode: "411001", point: { lat: 18.52, lng: 73.85 }, city: "Pune", state: "Maharashtra", email: null },
+  drop: { name: "Asha", phone: "9822054321", address: "5 FC Road, Pune", pincode: "411004", point: { lat: 18.53, lng: 73.84 }, city: "Pune", state: "Maharashtra", email: null },
+  distanceM: 3200,
+  shipment: {
+    orderNumber: "GK-1001",
+    orderValuePaise: 54000,
+    weightGrams: 1200,
+    codPaise: 54000,
+    requiresRefrigeration: false,
+    fragile: false,
+    itemCount: 2,
+    items: [
+      { name: "Basmati 1kg", sku: "SKU1", units: 1, pricePaise: 34000, hsn: "1006" },
+      { name: "Toor dal", sku: "SKU2", units: 1, pricePaise: 20000, hsn: null },
+    ],
+  },
+  idempotencyKey: "gk:o:SHIPROCKET:1",
+  serviceId: "10",
+  serviceName: "Delhivery Surface",
+  attempt: 2,
+  shopId: "s1",
+  shopCode: "AB12CD34",
+};
+
+describe("Shiprocket through the universal connector", () => {
+  beforeEach(() => resetConnectorCaches());
+  const adapterWith = (fetchFn: typeof fetch) => connectorAdapter("SHIPROCKET", 1, shiprocket, { fetchFn, checkUrl: async () => undefined });
+
+  it("signs in once and lists each courier as its own priced service", async () => {
+    const { seen, fetchFn } = fakeShiprocket();
+    const a = adapterWith(fetchFn);
+    const q = await a.quote(ctx, req);
+    expect(q.serviceable).toBe(true);
+    expect(q.feePaise).toBe(6250);
+    expect(q.services).toEqual([
+      { serviceId: "10", serviceName: "Delhivery Surface", feePaise: 6250, etaMinutes: 4320 },
+      { serviceId: "1", serviceName: "Blue Dart", feePaise: 9500, etaMinutes: 2880 },
+    ]);
+    const login = seen.find((s) => s.url.endsWith("/auth/login"))!;
+    expect(login.body).toEqual({ email: "api@shop.in", password: "pw" });
+    const quote = new URL(seen.find((s) => s.url.includes("serviceability"))!.url);
+    expect(Object.fromEntries(quote.searchParams)).toEqual({ pickup_postcode: "411001", delivery_postcode: "411004", cod: "1", weight: "1.2", declared_value: "540" });
+    expect(seen.find((s) => s.url.includes("serviceability"))!.headers.Authorization).toBe("Bearer tok-1");
+    await a.quote(ctx, req);
+    expect(seen.filter((s) => s.url.endsWith("/auth/login"))).toHaveLength(1);
+  });
+
+  it("books in four steps and keeps the partner's ids", async () => {
+    const { seen, fetchFn } = fakeShiprocket();
+    const a = adapterWith(fetchFn);
+    expect(a.bookRetrySafe).toBe(false);
+    const pickup = await a.registerPickup!(ctx, req);
+    expect(pickup.externalName).toBe("GK-AB12CD34");
+    const b = await a.book(ctx, { ...req, pickupLocationName: pickup.externalName });
+    expect(b.externalRef).toBe("AWB123");
+    expect(b.labelUrl).toBe("https://cdn.example/label.pdf");
+    expect(b.trackingUrl).toBe("https://shiprocket.co/tracking/AWB123");
+    expect(b.externalData).toMatchObject({ shipmentId: 888, partnerOrderId: 777, awb: "AWB123" });
+    const create = seen.find((s) => s.url.endsWith("/orders/create/adhoc"))!.body as Record<string, unknown>;
+    expect(create.order_id).toBe("GK-1001-2");
+    expect(create.pickup_location).toBe("GK-AB12CD34");
+    expect(create.billing_phone).toBe("9822054321");
+    expect(create.billing_email).toBe("orders@gokesari.com");
+    expect(create.payment_method).toBe("COD");
+    expect(create.sub_total).toBe(540);
+    expect(create.order_items).toEqual([
+      { name: "Basmati 1kg", sku: "SKU1", units: 1, selling_price: 340, hsn: "1006" },
+      { name: "Toor dal", sku: "SKU2", units: 1, selling_price: 200, hsn: "" },
+    ]);
+    expect(seen.find((s) => s.url.endsWith("/courier/assign/awb"))!.body).toEqual({ shipment_id: 888, courier_id: "10" });
+    expect(seen.find((s) => s.url.endsWith("/generate/pickup"))!.body).toEqual({ shipment_id: [888] });
+  });
+
+  it("a later step failing is never repeated and names what exists", async () => {
+    const { fetchFn } = fakeShiprocket({ "/v1/external/courier/assign/awb": () => ({ status: 500, json: { message: "courier down" } }) });
+    const a = adapterWith(fetchFn);
+    await expect(a.book(ctx, req)).rejects.toMatchObject({ retryable: false, message: expect.stringContaining("shipmentId=888") });
+  });
+
+  it("tracks with the status table and cancels by AWB", async () => {
+    const { seen, fetchFn } = fakeShiprocket();
+    const a = adapterWith(fetchFn);
+    const t = await a.track(ctx, "AWB123", { shipmentId: 888 });
+    expect(t.status).toBe("IN_TRANSIT");
+    const c = await a.cancel(ctx, "AWB123", "Shop cancelled", null);
+    expect(c.cancelled).toBe(true);
+    expect(seen.find((s) => s.url.endsWith("/cancel/shipment/awbs"))!.body).toEqual({ awbs: ["AWB123"] });
+  });
+
+  it("an unknown status is reported, not guessed", async () => {
+    const { fetchFn } = fakeShiprocket({ "/v1/external/courier/track/awb/AWB123": () => ({ status: 200, json: { tracking_data: { shipment_track: [{ current_status: "TELEPORTED" }] } } }) });
+    await expect(adapterWith(fetchFn).track(ctx, "AWB123")).rejects.toThrow(/not in the status table/);
+  });
+
+  it("a 401 signs in again once", async () => {
+    let calls = 0;
+    const { seen, fetchFn } = fakeShiprocket({
+      "/v1/external/courier/serviceability/": () => (++calls === 1 ? { status: 401, json: { message: "expired" } } : { status: 200, json: { data: { available_courier_companies: [{ courier_company_id: 3, courier_name: "X", rate: 50 }] } } }),
+    });
+    const q = await adapterWith(fetchFn).quote(ctx, req);
+    expect(q.feePaise).toBe(5000);
+    expect(seen.filter((s) => s.url.endsWith("/auth/login"))).toHaveLength(2);
+  });
+
+  it("verifies the x-api-key token and reads the webhook sample", () => {
+    const raw = JSON.stringify({ awb: "19041424751540", current_status: "IN TRANSIT", current_timestamp: "23 05 2023 11:43:52", etd: "2023-05-23 15:40:19" });
+    expect(connectorVerifyWebhook(shiprocket, raw, new Headers({ "x-api-key": "s3cret" }), "s3cret")).toBe(true);
+    expect(connectorVerifyWebhook(shiprocket, raw, new Headers({ "x-api-key": "nope" }), "s3cret")).toBe(false);
+    expect(connectorVerifyWebhook(shiprocket, raw, new Headers(), "s3cret")).toBe(false);
+    const { events, unknownStatuses } = connectorParseWebhook(shiprocket, raw);
+    expect(unknownStatuses).toEqual([]);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ externalRef: "19041424751540", status: "IN_TRANSIT" });
+    expect(events[0].occurredAt.toISOString()).toBe("2023-05-23T06:13:52.000Z");
+    // Same event again → same id (applied once).
+    expect(connectorParseWebhook(shiprocket, raw).events[0].eventId).toBe(events[0].eventId);
+  });
+});
+
+describe("HMAC webhooks", () => {
+  const tpl = parseConnectorConfig(presetByKey("hyperlocal-template")!.config);
+  if (!tpl.ok) throw new Error("template invalid");
+  const cfg: ConnectorConfig = tpl.config;
+  it("checks HMAC-SHA256 of the raw body", () => {
+    const raw = JSON.stringify({ order_id: "T1", status: "assigned", event_id: "e1" });
+    const sig = createHmac("sha256", "k").update(raw).digest("hex");
+    expect(connectorVerifyWebhook(cfg, raw, new Headers({ "x-signature": sig }), "k")).toBe(true);
+    expect(connectorVerifyWebhook(cfg, `${raw} `, new Headers({ "x-signature": sig }), "k")).toBe(false);
+    expect(connectorParseWebhook(cfg, raw).events[0]).toMatchObject({ eventId: "e1", externalRef: "T1", status: "ASSIGNED" });
+  });
+  it("builds the context the templates read", () => {
+    const c = buildContext(cfg, { apiKey: "k" }, req) as Record<string, Record<string, unknown>>;
+    expect(c.order.reference).toBe("GK-1001-2");
+    expect(c.pickup.phone10).toBe("9822012345");
+    expect(c.order.paymentMethod).toBe("COD");
+  });
+});
+
+describe("coverage", () => {
+  const at = new Date("2026-11-29T06:30:00Z"); // Sunday 12:00 IST
+  it("PIN prefixes, exclusions, COD, value, hours and days", () => {
+    const base = { dropPincode: "411004", cod: false, orderValuePaise: 50000, at };
+    expect(coverageRejection({}, base)).toBeNull();
+    expect(coverageRejection({ pincodePrefixes: ["400"] }, base)).toMatch(/PIN/);
+    expect(coverageRejection({ pincodePrefixes: ["411"], excludedPincodePrefixes: ["411004"] }, base)).toMatch(/PIN/);
+    expect(coverageRejection({ codAllowed: false }, { ...base, cod: true })).toMatch(/cash/);
+    expect(coverageRejection({ maxOrderValuePaise: 40000 }, base)).toMatch(/value/);
+    expect(coverageRejection({ openFrom: "13:00", openTo: "22:00" }, base)).toMatch(/13:00/);
+    expect(coverageRejection({ openFrom: "22:00", openTo: "13:00" }, base)).toBeNull();
+    expect(coverageRejection({ days: [1, 2, 3, 4, 5, 6] }, base)).toMatch(/today/);
+  });
+});
+
+/* ------------------------------------------------------------ Best policy */
+
+const opt = (o: Partial<DeliveryOptionLine> & Pick<DeliveryOptionLine, "key" | "kind">): DeliveryOptionLine => ({
+  label: o.key,
+  providerCode: null,
+  providerKind: null,
+  serviceId: null,
+  serviceName: null,
+  available: true,
+  reason: null,
+  costPaise: null,
+  etaMinutes: null,
+  reliabilityPercent: null,
+  score: null,
+  best: false,
+  liveMap: true,
+  ...o,
+});
+
+describe("Best option policy", () => {
+  const policy: { mode: "BALANCED" | "CHEAPEST" | "FASTEST"; preferOwnRiders: boolean; ownRiderMarginPaise: number; ownRiderMarginPercent: number; preferShopRiders: boolean } = { mode: "BALANCED", preferOwnRiders: true, ownRiderMarginPaise: 1000, ownRiderMarginPercent: 20, preferShopRiders: true };
+  const w = { fee: 40, eta: 40, reliability: 20 };
+  const own = opt({ key: "GOKESARI_RIDER", kind: "GOKESARI_RIDER", costPaise: 3800, etaMinutes: 25, reliabilityPercent: 95 });
+  const shop = opt({ key: "SHOP_RIDER", kind: "SHOP_RIDER", etaMinutes: 30 });
+  const px = opt({ key: "PARTNER:X", kind: "PARTNER", costPaise: 4700, etaMinutes: 35, reliabilityPercent: 88 });
+  const best = (lines: DeliveryOptionLine[], p = policy, prefersStaff = false) => rankOptions(lines, p, w, prefersStaff).find((l) => l.best)?.key;
+
+  it("own rider wins unless a partner is cheaper by more than both margins", () => {
+    expect(best([own, px, shop])).toBe("GOKESARI_RIDER");
+    const cheap = opt({ ...px, key: "PARTNER:C", costPaise: 2500 }); // ₹13 and 34 % cheaper
+    expect(best([own, cheap])).toBe("PARTNER:C");
+    const slightly = opt({ ...px, key: "PARTNER:S", costPaise: 3300 }); // ₹5 cheaper: not enough
+    expect(best([own, slightly])).toBe("GOKESARI_RIDER");
+  });
+  it("the shop's own rider is Best when the shop delivers with its staff", () => {
+    expect(best([own, px, shop], policy, true)).toBe("SHOP_RIDER");
+    expect(best([own, px, { ...shop, available: false }], policy, true)).toBe("GOKESARI_RIDER");
+  });
+  it("CHEAPEST and FASTEST without the own-rider preference", () => {
+    const fast = opt({ key: "PARTNER:F", kind: "PARTNER", costPaise: 9000, etaMinutes: 12, reliabilityPercent: 90 });
+    const p2 = { ...policy, preferOwnRiders: false };
+    expect(best([own, px, fast], { ...p2, mode: "CHEAPEST" })).toBe("GOKESARI_RIDER");
+    expect(best([own, px, fast], { ...p2, mode: "FASTEST" })).toBe("PARTNER:F");
+  });
+  it("unavailable lines are never Best and sort last", () => {
+    const ranked = rankOptions([{ ...own, available: false }, px], policy, w, false);
+    expect(ranked[0].key).toBe("PARTNER:X");
+    expect(ranked[1].available).toBe(false);
+  });
+  it("courier ETA in days still ranks", () => {
+    const courier = opt({ key: "PARTNER:SR#10", kind: "PARTNER", providerKind: "COURIER", costPaise: 6250, etaMinutes: etaToMinutes("3", "DAYS"), reliabilityPercent: 90, liveMap: false });
+    expect(best([courier])).toBe("PARTNER:SR#10");
+  });
+});
+
+void ({} as ProviderContext);

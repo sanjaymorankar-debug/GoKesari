@@ -1653,6 +1653,13 @@
       "when": 1793273500000,
       "tag": "0235_data_fix_queue",
       "breakpoints": true
+    },
+    {
+      "idx": 236,
+      "version": "7",
+      "when": 1793277000000,
+      "tag": "0236_delivery_partner_hub",
+      "breakpoints": true
     }
   ]
 }
