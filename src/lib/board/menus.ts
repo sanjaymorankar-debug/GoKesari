@@ -109,16 +109,18 @@ export interface CategoryTile {
   bg: string;
   href: string;
   count?: CountKey;
+  /** docs/ux-audit-2026-11 (A6): the shop types this tile covers (rule uxAudit2026.homeCategoryCounts). */
+  types?: readonly string[];
 }
 
 export const CUSTOMER_CATEGORIES: readonly CategoryTile[] = [
-  { key: "dairy", label: L("Dairy", "डेयरी", "डेअरी"), emoji: "🥛", bg: "bg-sky-50", href: "/shops?type=DAIRY" },
-  { key: "bakery", label: L("Bakery", "बेकरी", "बेकरी"), emoji: "🍞", bg: "bg-amber-50", href: "/shops?type=BAKERY" },
-  { key: "grocery", label: L("Grocery", "किराना", "किराणा"), emoji: "🍚", bg: "bg-rose-50", href: "/shops?type=GROCERY_KIRANA" },
-  { key: "fruitsVeg", label: L("Fruits & Veg", "फल-सब्ज़ी", "फळे-भाज्या"), short: { en: "Fruit, Veg" }, emoji: "🥬", bg: "bg-emerald-50", href: "/shops?type=FRUIT_VEGETABLE" },
-  { key: "sweets", label: L("Sweets", "मिठाई", "मिठाई"), emoji: "🍬", bg: "bg-pink-50", href: "/shops?type=SWEET_SHOP" },
-  { key: "pharmacy", label: L("Pharmacy", "दवाइयाँ", "औषधे"), short: { en: "Medicine" }, emoji: "💊", bg: "bg-violet-50", href: "/shops?type=PHARMACY" },
-  { key: "household", label: L("Household", "घरेलू", "घरगुती"), short: { en: "Home" }, emoji: "🧴", bg: "bg-indigo-50", href: "/shops?type=SUPERMARKET" },
+  { key: "dairy", label: L("Dairy", "डेयरी", "डेअरी"), emoji: "🥛", bg: "bg-sky-50", href: "/shops?type=DAIRY", types: ["DAIRY"] },
+  { key: "bakery", label: L("Bakery", "बेकरी", "बेकरी"), emoji: "🍞", bg: "bg-amber-50", href: "/shops?type=BAKERY", types: ["BAKERY"] },
+  { key: "grocery", label: L("Grocery", "किराना", "किराणा"), emoji: "🍚", bg: "bg-rose-50", href: "/shops?type=GROCERY_KIRANA", types: ["GROCERY_KIRANA", "SUPERMARKET", "CONVENIENCE_STORE"] },
+  { key: "fruitsVeg", label: L("Fruits & Veg", "फल-सब्ज़ी", "फळे-भाज्या"), short: { en: "Fruit, Veg" }, emoji: "🥬", bg: "bg-emerald-50", href: "/shops?type=FRUIT_VEGETABLE", types: ["FRUIT_VEGETABLE"] },
+  { key: "sweets", label: L("Sweets", "मिठाई", "मिठाई"), emoji: "🍬", bg: "bg-pink-50", href: "/shops?type=SWEET_SHOP", types: ["SWEET_SHOP"] },
+  { key: "pharmacy", label: L("Pharmacy", "दवाइयाँ", "औषधे"), short: { en: "Medicine" }, emoji: "💊", bg: "bg-violet-50", href: "/shops?type=PHARMACY", types: ["PHARMACY", "MEDICAL_EQUIPMENT"] },
+  { key: "household", label: L("Household", "घरेलू", "घरगुती"), short: { en: "Home" }, emoji: "🧴", bg: "bg-indigo-50", href: "/shops?type=SUPERMARKET", types: ["SUPERMARKET", "CONVENIENCE_STORE", "GENERAL_TRADING", "HARDWARE_STORE"] },
   // docs/puja-samagri-2026-11: puja samagri and temple supplies — products, kits, festival items.
   { key: "puja", label: L("Puja Samagri", "पूजा सामग्री", "पूजा साहित्य"), short: { en: "Puja", hi: "पूजा", mr: "पूजा" }, emoji: "🪔", bg: "bg-orange-50", href: "/puja" },
   { key: "all", label: L("All", "सभी", "सर्व"), emoji: "🔎", bg: "bg-slate-100", href: "/categories", count: "shopCategories" },

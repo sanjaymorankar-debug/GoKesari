@@ -214,6 +214,8 @@ export const EVERY_MINUTE: readonly Job[] = [
 ];
 
 export const HOURLY: readonly Job[] = [
+  // docs/ux-audit-2026-11: "Notify me" — tell customers once a shop they asked about is listed or an item is back in stock.
+  { name: "notify-me-sweep", run: async () => (await import("@/server/ux-audit/notify-me")).sweepNotifyRequests() },
   // docs/dual-auth-2026-11: shop owners with one verified factor (e.g. mobile-only registrations) are reminded to
   // verify the missing one — in-app + SMS every dualAuth.reminderEveryDays days, 10:00–19:00 IST. Nothing while not in force.
   { name: "dual-auth-reminders", run: async () => (await import("@/server/dual-auth/reminders")).runSecondFactorReminders() },

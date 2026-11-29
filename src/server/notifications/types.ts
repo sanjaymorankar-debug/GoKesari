@@ -382,6 +382,10 @@ export const NOTIFICATION_TYPES = {
   /* >>> purchase lists (docs/purchase-lists-2026-10) */
   /** To the customer: a weekly / monthly list is due again — update the quantities and order. */
   PURCHASE_LIST_DUE: "list.due",
+  /** docs/ux-audit-2026-11: a shop the customer asked about now has products to order. */
+  NOTIFY_SHOP_READY: "list.shop_ready",
+  /** docs/ux-audit-2026-11: an item the customer asked about is back in stock. */
+  NOTIFY_ITEM_BACK: "list.item_back",
   /* <<< end purchase lists */
   //
   /* >>> dealer programme (docs/dealer-programme) */

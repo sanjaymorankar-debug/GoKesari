@@ -1,3 +1,4 @@
+import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 
@@ -61,7 +62,8 @@ export default async function ShopPage({
   // Paused by the owner, below its wallet minimum or missing a legal document: still shown, with a notice.
   const [{ ordersPaused: paused }] = await withWalletGate([shop]);
 
-  const [user, categories] = await Promise.all([getCurrentUser(), listStorefrontCategories(shop.id)]);
+  const ux = await uxAuditFlags();
+  const [user, categories] = await Promise.all([getCurrentUser(), listStorefrontCategories(shop.id, { includeOutOfStock: ux.showOutOfStock })]);
   // One category at a time, one page at a time, straight from the database: the
   // page used to load the first 100 products only, so a big shop's later
   // categories never appeared (TC-CAT-050).
@@ -71,7 +73,7 @@ export default async function ShopPage({
   const page = Math.min(pageCount, Math.max(1, Math.floor(Number(query.page) || 1)));
   const [listed, reviews, liveOffers, offerRows, cartLines, plans] = await Promise.all([
     activeEntry
-      ? listStorefrontProducts({ shopId: shop.id, categoryId: activeEntry.categoryId, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE })
+      ? listStorefrontProducts({ shopId: shop.id, categoryId: activeEntry.categoryId, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE, includeOutOfStock: ux.showOutOfStock })
       : [],
     listShopReviews(shop.id, 5),
     listLiveOffersForShop(shop.id),
@@ -105,9 +107,11 @@ export default async function ShopPage({
         <div className="h-28 bg-gradient-to-br from-kesari-100 via-cream-100 to-leaf-100" />
         <div className="p-6">
           <div className="mb-2 flex flex-wrap items-center gap-2">
-            <ClassificationBadge value={shop.classification} />
+            {ux.hideInternalLabels ? null : <ClassificationBadge value={shop.classification} />}
             <Badge>{shopTypeLabel(shop.shopType)}</Badge>
-            {open ? (
+            {ux.hoursNotSet && shop.openingHours.length === 0 ? (
+              <Badge>Hours not set</Badge>
+            ) : open ? (
               <Badge tone="success">Open now</Badge>
             ) : (
               <Badge tone="danger">Closed</Badge>

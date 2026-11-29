@@ -5,6 +5,7 @@
  * value is recomputed server-side; nothing about price or total is trusted from
  * the request.
  */
+import { uxAuditFlags } from "@/server/ux-audit/flags";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
@@ -84,11 +85,12 @@ export const POST = route(async (request: NextRequest) => {
     deliveryWindows: body.deliveryWindows,
     scheduledSlots: body.scheduledSlots,
     paymentMethod: body.paymentMethod,
-    pickupAtShop: body.pickupAtShop === true && !body.addressId && body.paymentMethod === "COD",
+    // docs/ux-audit-2026-11 (A3, rule uxAudit2026.checkoutPayments): pickup may be paid online too.
+    pickupAtShop: body.pickupAtShop === true && !body.addressId && (body.paymentMethod === "COD" || (body.paymentMethod === "ONLINE" && (await uxAuditFlags()).checkoutPayments)),
     acknowledgeClosedShopIds: body.acknowledgeClosedShopIds,
     couponCode: body.couponCode ?? null,
     buyerGstin: body.buyerGstin ?? null,
-    ...(v2 && !body.addressId && !(body.pickupAtShop === true && body.paymentMethod === "COD") && (body.orderType ?? "PERSONAL") === "PERSONAL"
+    ...(v2 && !body.addressId && body.pickupAtShop !== true && (body.orderType ?? "PERSONAL") === "PERSONAL"
       ? { addressAfterPayment: true, addressLaterLocation: await bestKnownLocation(user.id) }
       : {}),
   };

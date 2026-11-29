@@ -1,5 +1,8 @@
 import { redirect } from "next/navigation";
 
+import { HiddenItemsPrompt } from "@/components/ux-audit/hidden-items-prompt";
+import { uxAuditFlags } from "@/server/ux-audit/flags";
+import { hiddenItemCounts } from "@/server/ux-audit/hidden-items";
 import { HashRedirect } from "@/components/board/hash-redirect";
 import { ShopBoard } from "@/components/board/shop-board";
 import { RegisterOptions } from "@/components/seller/register-options";
@@ -132,12 +135,15 @@ export default async function ShopDashboardPage() {
   const docs = legalStatus.enabled ? legalStatus.documents : [];
   // "Share" and "Public page" link to /shops/<slug>, which serves approved shops only; without a slug they are hidden.
   const publicSlug = shop.status === "APPROVED" ? shop.slug : "";
+  const hidden = (await uxAuditFlags()).stockSwitch ? await hiddenItemCounts(shop.id).catch(() => null) : null;
 
   return (
     <>
       <HashRedirect map={OLD_SECTIONS} />
       {/* 0210: the Shop Registration card (status, dates, days left, amount due, Pay / Renew). */}
       <RegistrationCard view={registration} />
+      {/* docs/ux-audit-2026-11 (B): items customers cannot see, and the one-tap fix (rule uxAudit2026.stockSwitch). */}
+      {hidden ? <HiddenItemsPrompt shopId={shop.id} stockZero={hidden.stockZero} needsPrice={hidden.needsPrice} canUndo={hidden.canUndo} /> : null}
       {/* Touch screens: the approved Tile Board, every menu on one screen. */}
       <div className="lg:hidden">
         <ShopBoard lang={lang} user={user} header={header} shop={{ name: shop.name, slug: publicSlug }} data={board} alerts={boardAlerts} newOrders={homeNewOrders} today={today} />

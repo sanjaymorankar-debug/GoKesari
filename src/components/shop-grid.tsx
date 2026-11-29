@@ -75,7 +75,10 @@ export function ShopGrid({
   inviteArea,
   empty,
   rail = false,
+  hoursNotSet = false,
 }: {
+  /** docs/ux-audit-2026-11 (A10): a shop without opening hours says "Hours not set", not "Open". */
+  hoursNotSet?: boolean;
   shops: GridShop[];
   /** Offer quick filter chips (type, open now, delivers to me) over these shops. */
   filterChips?: boolean;
@@ -111,8 +114,8 @@ export function ShopGrid({
     ratingCount: shop.ratingCount,
     typeKey: shop.shopType,
     typeLabel: shopTypeLabel(shop.shopType),
-    open: isShopOpenNow(shop, now),
-    hoursLabel: shopHoursLabel(shop, now),
+    open: hoursNotSet && !shop.openingHours?.length ? false : isShopOpenNow(shop, now),
+    hoursLabel: hoursNotSet && !shop.openingHours?.length ? "Hours not set" : shopHoursLabel(shop, now),
     isNew: isNewShop(shop.createdAt, now),
     fulfilment: fulfilmentLine(shop),
     pickupOnly: !shop.deliveryAvailable,

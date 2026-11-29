@@ -14,6 +14,7 @@ import { ScanListTile } from "@/components/smart-list/scan-list-tile";
 
 import { Icon, type IconName } from "@/components/board/icons";
 import { ShopGrid, type GridShop } from "@/components/shop-grid";
+import { ComingSoonShops, type ComingSoonShop } from "@/components/ux-audit/coming-soon-shops";
 import { formatCount } from "@/lib/board/format";
 import { LANG_TAG, tr, UI, type Lang } from "@/lib/board/i18n";
 import { CUSTOMER_CATEGORIES, CUSTOMER_MENUS, type Counts } from "@/lib/board/menus";
@@ -33,6 +34,12 @@ export interface HomePageData {
   /** Shops near the visitor (or a few from the directory without a location). */
   shops: GridShop[];
   hasLocation: boolean;
+  /** docs/ux-audit-2026-11 (A1): nearby shops still setting up (below the visible-items threshold). */
+  comingSoon?: ComingSoonShop[];
+  /** docs/ux-audit-2026-11 (A6): visible shops per shop type nearby; set = show only tiles with shops, with a count. */
+  shopTypeCounts?: Record<string, number>;
+  /** docs/ux-audit-2026-11 (A10). */
+  hoursNotSet?: boolean;
   /** Real "Buy again" items (delivered orders); empty for guests and new customers. */
   buyAgain: ProductTile[];
   popular: { scope: "area" | "city" | "platform" | "catalogue"; items: ProductTile[] };
@@ -139,6 +146,19 @@ function JoinCards({ lang }: { lang: Lang }) {
   );
 }
 
+/**
+ * docs/ux-audit-2026-11 (A6): with per-type counts, only tiles with a visible shop nearby are shown,
+ * each with its count, and "All" stays last. Without counts: every tile, as before.
+ */
+function categoryTiles(counts: Record<string, number> | undefined) {
+  const tiles = CUSTOMER_CATEGORIES.map((tile) => {
+    if (!counts || !tile.types) return { tile, count: null as number | null, href: tile.href };
+    const count = tile.types.reduce((n, t) => n + (counts[t] ?? 0), 0);
+    return { tile, count, href: `/shops?type=${tile.types.join(",")}` };
+  });
+  return counts ? tiles.filter((t) => t.count == null ? !t.tile.types : t.count > 0) : tiles;
+}
+
 export function HomePage({ lang, header, data }: { lang: Lang; header: AccountNavProps & { unreadCount: number; cartCount: number; locationLabel: string | null; savedAddresses: { id: string; label: string }[]; barcodeScan?: boolean }; data: HomePageData }) {
   const signedIn = Boolean(header.user);
   const popularTitle =
@@ -184,10 +204,15 @@ export function HomePage({ lang, header, data }: { lang: Lang; header: AccountNa
             </p>
           ) : null}
           {data.shops.length > 0 ? (
-            <ShopGrid shops={data.shops} viewToggle={false} rail />
+            <ShopGrid shops={data.shops} viewToggle={false} rail hoursNotSet={data.hoursNotSet} />
           ) : (
             <p className="rounded-xl bg-white px-4 py-6 text-center text-sm text-ink-700">{tr(HOME.noShopsNearby, lang)}</p>
           )}
+          {data.comingSoon && data.comingSoon.length > 0 ? (
+            <div className="mt-3">
+              <ComingSoonShops shops={data.comingSoon} signedIn={signedIn} compact />
+            </div>
+          ) : null}
         </section>
 
         <HeroCarousel lang={lang} slides={data.banners} intervalSeconds={data.bannerSeconds} />
@@ -211,10 +236,10 @@ export function HomePage({ lang, header, data }: { lang: Lang; header: AccountNa
         <section aria-labelledby="home-categories">
           <SectionHeading id="home-categories" title={tr(HOME.shopByCategory, lang)} href="/categories" linkLabel={tr(HOME.allCategories, lang)} />
           <ul className="grid grid-cols-3 gap-2 sm:gap-3 lg:grid-cols-9">
-            {CUSTOMER_CATEGORIES.map((c) => (
+            {categoryTiles(data.shopTypeCounts).map(({ tile: c, count, href }) => (
               <li key={c.key}>
                 <Link
-                  href={c.href}
+                  href={href}
                   data-testid="home-category"
                   data-key={c.key}
                   className="flex h-full min-h-[5.5rem] flex-col items-center justify-center gap-1.5 rounded-2xl border border-[var(--gk-line)] bg-white px-1 py-2 text-center hover:border-kesari-300 hover:shadow-sm lg:min-h-[7rem]"
@@ -226,6 +251,11 @@ export function HomePage({ lang, header, data }: { lang: Lang; header: AccountNa
                     <span className="sm:hidden">{c.short?.[lang] ?? tr(c.label, lang)}</span>
                     <span className="max-sm:hidden">{tr(c.label, lang)}</span>
                   </span>
+                  {count != null ? (
+                    <span className="text-xs font-medium text-[#57534E]" data-testid="home-category-count">
+                      {count} shop{count === 1 ? "" : "s"}
+                    </span>
+                  ) : null}
                 </Link>
               </li>
             ))}

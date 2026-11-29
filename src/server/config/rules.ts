@@ -2752,6 +2752,41 @@ export const RULES = {
     },
   },
   /* <<< docs/flows-v3 wave 5 */
+  /* >>> docs/ux-audit-2026-11 (owner brief 29-Nov-2026): customer + seller UX audit fixes. All off = the site as before. */
+  uxAudit2026: {
+    description:
+      "UX audit fixes (docs/ux-audit-2026-11). shopVisibility: Shops near you, category pages and search list a shop only when it has at least minVisibleItems priced, in-stock items; the rest appear under \"Coming soon\" (the shop's own page and QR still work). showOutOfStock: out-of-stock items are shown greyed at the end of a shop's list instead of hidden. stockSwitch: products added without a quantity start in stock (quantity optional), and Seller Central home asks the owner to mark hidden (stock 0) items in stock and to price unpriced ones. checkoutPayments: pickup-only shops show the shop address with Directions instead of a delivery note, and checkout explains why cash on delivery is not offered. searchAllShops: search covers every shop near the customer by default (\"Delivers to me\" is a filter), matches shop types and Hindi / Marathi words and common spellings, and offers nearby shops of the matching type on no results. homeCategoryCounts: home category tiles show only shop types with a visible shop nearby, with a count; Grocery covers kirana, supermarket and convenience stores. hideUnavailableBanners: banners whose feature is off or has no shop behind it are hidden. hideInternalLabels: shop grade badges and the owner's personal name are not shown to customers. hoursNotSet: a shop without opening hours shows \"Hours not set\" instead of \"Open now\". noIdentityBeforeFirstOrder: a customer's first order needs only the verified mobile, not the Aadhaar / PAN check (the shop-owner check is unchanged). cartInBottomNav: the phone's bottom navigation is Home · Categories · Cart · Orders · Account (Cart in place of Compare).",
+    schema: z.object({
+      shopVisibility: z.boolean(),
+      minVisibleItems: int(1, 200),
+      showOutOfStock: z.boolean(),
+      stockSwitch: z.boolean(),
+      checkoutPayments: z.boolean(),
+      searchAllShops: z.boolean(),
+      homeCategoryCounts: z.boolean(),
+      hideUnavailableBanners: z.boolean(),
+      hideInternalLabels: z.boolean(),
+      hoursNotSet: z.boolean(),
+      noIdentityBeforeFirstOrder: z.boolean(),
+      cartInBottomNav: z.boolean(),
+    }),
+    // Owner rule 25-Nov-2026: switches ON on the test site, OFF on gokesari.com until the owner says.
+    defaults: {
+      shopVisibility: false,
+      minVisibleItems: 10,
+      showOutOfStock: false,
+      stockSwitch: false,
+      checkoutPayments: false,
+      searchAllShops: false,
+      homeCategoryCounts: false,
+      hideUnavailableBanners: false,
+      hideInternalLabels: false,
+      hoursNotSet: false,
+      noIdentityBeforeFirstOrder: false,
+      cartInBottomNav: false,
+    },
+  },
+  /* <<< docs/ux-audit-2026-11 */
 } as const satisfies Record<string, { description: string; schema: z.ZodType; defaults: unknown }>;
 
 export type RuleKey = keyof typeof RULES;

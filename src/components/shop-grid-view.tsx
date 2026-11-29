@@ -170,7 +170,7 @@ function ViewButton({ mode, view, setView }: { mode: ViewMode; view: ViewMode; s
       onClick={() => setView(mode)}
       aria-pressed={active}
       aria-label={mode === "grid" ? "Grid view" : "List view"}
-      className={`tap-target rounded-lg border px-3 py-1.5 text-sm font-medium [--tap-h:40px] ${
+      className={`tap-target rounded-lg border px-3 py-1.5 text-sm font-medium [--tap-h:44px] ${
         active
           ? "border-kesari-300 bg-kesari-50 text-kesari-700"
           : "border-cream-200 bg-white text-ink-600 hover:bg-cream-100"

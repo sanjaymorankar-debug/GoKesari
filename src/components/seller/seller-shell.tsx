@@ -188,7 +188,7 @@ export function SellerShell({ lang, user, roles, unreadCount, shop, shops, group
             {storeHref ? (
               <Link
                 href={storeHref}
-                className="hidden h-10 items-center gap-1.5 rounded-lg border border-white/25 px-3 text-sm font-semibold hover:bg-white/10 lg:flex"
+                className="hidden h-11 items-center gap-1.5 rounded-lg border border-white/25 px-3 text-sm font-semibold hover:bg-white/10 lg:flex"
                 data-testid="seller-visit-store"
               >
                 <Icon name="store" size={16} />
@@ -388,7 +388,7 @@ function SellerNav({
 
   return (
     <nav aria-label={tr(SELLER_TEXT.sellerMenu, lang)} className="flex flex-col gap-1 p-3" data-testid="seller-nav">
-      <label className="mb-1 flex h-10 items-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-2.5 focus-within:border-kesari-600 focus-within:bg-white">
+      <label className="mb-1 flex h-11 items-center gap-2 rounded-lg border border-slate-300 bg-slate-50 px-2.5 focus-within:border-kesari-600 focus-within:bg-white">
         <Icon name="search" size={16} className="shrink-0 text-ink-500" />
         <input
           type="search"
@@ -485,7 +485,7 @@ function MenuEntry({ lang, menu, counts, open, pathname }: { lang: Lang; menu: R
                   href={item.href}
                   aria-current={here ? "page" : undefined}
                   className={clsx(
-                    "flex min-h-10 items-center gap-2 rounded-md px-2.5 text-sm",
+                    "flex min-h-11 items-center gap-2 rounded-md px-2.5 text-sm",
                     here ? "font-semibold text-kesari-800" : "text-ink-600 hover:bg-slate-100 hover:text-ink-900",
                   )}
                 >

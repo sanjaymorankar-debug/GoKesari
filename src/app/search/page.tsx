@@ -21,6 +21,10 @@ import { isFeatureEnabled } from "@/server/services/feature-flags";
 import { BBF } from "@/lib/brand-barcode-favourites-i18n";
 import { tr } from "@/lib/board/i18n";
 import { HOME } from "@/lib/home-i18n";
+import { SHOP_TYPES, shopTypeLabel } from "@/lib/shop-types";
+import { listNearbyShops } from "@/server/services/serviceability";
+import { uxAuditFlags } from "@/server/ux-audit/flags";
+import { expandQuery, shopTypesForQuery } from "@/server/ux-audit/search-terms";
 
 export const metadata = { title: "Search" };
 export const dynamic = "force-dynamic";
@@ -33,12 +37,15 @@ export const dynamic = "force-dynamic";
 export default async function SearchPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; all?: string; view?: string; page?: string; brand?: string }>;
+  searchParams: Promise<{ q?: string; all?: string; view?: string; page?: string; brand?: string; deliver?: string }>;
 }) {
-  const { q, all, view, page: pageParam, brand: brandParam } = await searchParams;
+  const { q, all, view, page: pageParam, brand: brandParam, deliver } = await searchParams;
   const query = (q ?? "").trim();
   const user = await getCurrentUser();
-  const location = await getCustomerLocation(user?.id);
+  const [location, ux] = await Promise.all([getCustomerLocation(user?.id), uxAuditFlags()]);
+  // docs/ux-audit-2026-11 (A5): every shop near me by default; "Delivers to me" (?deliver=1) is a filter.
+  const wide = ux.searchAllShops;
+  const deliverOnly = wide ? deliver === "1" : true;
   const nearOnly = Boolean(location) && all !== "1";
 
   const lang = await getBoardLang();
@@ -64,7 +71,11 @@ export default async function SearchPage({
   if (!pageParam && !view) after(() => recordSearch(user?.id ?? null, query));
 
   const distances = location ? await serviceableShopIds(location) : undefined;
-  const shopIds = nearOnly && distances ? [...distances.keys()] : undefined;
+  const nearbyAll = wide && location && !deliverOnly ? await listNearbyShops(location).catch(() => []) : null;
+  if (nearbyAll && distances) for (const s of nearbyAll) if (!distances.has(s.id) && s.distanceKm != null) distances.set(s.id, s.distanceKm);
+  const shopIds = nearOnly && distances ? (nearbyAll ? nearbyAll.map((s) => s.id) : [...distances.keys()]) : undefined;
+  const variants = wide ? expandQuery(query) : [query];
+  const matchedTypes = wide ? shopTypesForQuery(query, SHOP_TYPES) : [];
   const [activeBrand, matchingBrands]: [PublicBrand | null, PublicBrand[]] = bbf
     ? await Promise.all([
         brandParam ? getPublicBrandBySlug(brandParam).catch(() => null) : Promise.resolve(null),
@@ -73,17 +84,26 @@ export default async function SearchPage({
     : [null, []];
   // With a brand chosen, the query may be the brand's own name: "amul" + brand Amul = every Amul product.
   const brandOwnsQuery = activeBrand != null && activeBrand.name.toLowerCase().includes(query.toLowerCase());
-  const [products, foundShops, cartLines] = await Promise.all([
-    listStorefrontProducts({
-      query: brandOwnsQuery ? undefined : query,
-      shopIds,
-      limit: 40,
-      ...(bbf ? { matchBrands: true } : {}),
-      ...(activeBrand ? { brandId: activeBrand.id } : {}),
-    }),
-    searchShops({ query, ids: shopIds, limit: 12 }),
+  const [productLists, shopLists, typeShops, cartLines] = await Promise.all([
+    Promise.all(
+      (brandOwnsQuery ? [query] : variants).map((v) =>
+        listStorefrontProducts({
+          query: brandOwnsQuery ? undefined : v,
+          shopIds,
+          limit: 40,
+          ...(bbf ? { matchBrands: true } : {}),
+          ...(activeBrand ? { brandId: activeBrand.id } : {}),
+        }),
+      ),
+    ),
+    Promise.all(variants.map((v) => searchShops({ query: v, ids: shopIds, limit: 12 }))),
+    // A word that names a kind of shop ("milk") also finds the shops of that type.
+    Promise.all(matchedTypes.slice(0, 4).map((t) => searchShops({ shopType: t as never, ids: shopIds, limit: 12 }))),
     user ? getCartLineQuantities(user.id) : null,
   ]);
+  const uniqueBy = <T,>(rows: T[], key: (r: T) => string) => [...new Map(rows.map((r) => [key(r), r])).values()];
+  const products = uniqueBy(productLists.flat(), (p) => p.shopProductId).slice(0, 40);
+  const foundShops = uniqueBy([...shopLists.flat(), ...typeShops.flat()], (s) => s.id).slice(0, 24);
   const byDistance = (a: string, b: string) =>
     (distances?.get(a) ?? Number.POSITIVE_INFINITY) - (distances?.get(b) ?? Number.POSITIVE_INFINITY);
   const shops = foundShops
@@ -93,7 +113,7 @@ export default async function SearchPage({
   const tab = view === "shops" && shops.length > 0 ? "shops" : products.length > 0 ? "products" : "shops";
   const productPage = paginate(products, tab === "products" ? pageParam : 1, 6);
   const shopPage = paginate(shops, tab === "shops" ? pageParam : 1, 6);
-  const base = `/search?q=${encodeURIComponent(query)}${all === "1" ? "&all=1" : ""}${activeBrand ? `&brand=${encodeURIComponent(activeBrand.slug)}` : ""}`;
+  const base = `/search?q=${encodeURIComponent(query)}${all === "1" ? "&all=1" : ""}${wide && deliver === "1" ? "&deliver=1" : ""}${activeBrand ? `&brand=${encodeURIComponent(activeBrand.slug)}` : ""}`;
   const unfiltered = `/search?q=${encodeURIComponent(query)}${all === "1" ? "&all=1" : ""}`;
   // "Compare N prices" on cards sold by two or more shops near the customer (F4).
   const compareCounts = distances ? await nearbyOfferCounts(productPage.rows.map((p) => p.productId), [...distances.keys()]) : undefined;
@@ -105,7 +125,25 @@ export default async function SearchPage({
         description={`${products.length} product${products.length === 1 ? "" : "s"} · ${shops.length} shop${shops.length === 1 ? "" : "s"}`}
       />
 
-      {location ? (
+      {location && wide ? (
+        <nav aria-label="Filters" className="mb-4 flex gap-2 overflow-x-auto pb-1" data-testid="search-chips">
+          {[
+            { key: "all", label: "All near me", href: `/search?q=${encodeURIComponent(query)}`, on: nearOnly && !deliverOnly },
+            { key: "deliver", label: "Delivers to me", href: `/search?q=${encodeURIComponent(query)}&deliver=1`, on: nearOnly && deliverOnly },
+            { key: "everywhere", label: "All shops", href: `/search?q=${encodeURIComponent(query)}&all=1`, on: !nearOnly },
+          ].map((c) => (
+            <Link
+              key={c.key}
+              prefetch={false}
+              href={c.href}
+              aria-current={c.on ? "true" : undefined}
+              className={`inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 text-sm font-semibold ${c.on ? "border-[#C2410C] bg-[#C2410C] text-white" : "border-[#F1E4D6] bg-white text-[#1C1917]"}`}
+            >
+              {c.label}
+            </Link>
+          ))}
+        </nav>
+      ) : location ? (
         <p className="mb-6 text-xs text-ink-500">
           {nearOnly ? "Showing only shops that deliver to you. " : "Showing all shops. "}
           <Link prefetch={false}
@@ -174,7 +212,10 @@ export default async function SearchPage({
         </>
       ) : null}
 
-      {products.length === 0 && shops.length === 0 ? (
+      {products.length === 0 && shops.length === 0 && wide ? (
+        <ZeroResults query={query} location={Boolean(location)} types={matchedTypes} nearby={location ? await listNearbyShops(location).catch(() => []) : []} />
+      ) : null}
+      {products.length === 0 && shops.length === 0 && !wide ? (
         <EmptyState
           illustration={<EmptyIllustration name="search" />}
           title={`${tr(HOME.searchEmptyTitle, lang)} “${query}”`}
@@ -189,5 +230,52 @@ export default async function SearchPage({
         />
       ) : null}
     </>
+  );
+}
+
+/**
+ * docs/ux-audit-2026-11 (A5): no result is never a dead end — suggestions, then the nearest shops
+ * of the matching kind within 8 km (or every kind when the words name none).
+ */
+function ZeroResults({ query, location, types, nearby }: { query: string; location: boolean; types: string[]; nearby: Awaited<ReturnType<typeof listNearbyShops>> }) {
+  const close = nearby
+    .filter((s) => !s.comingSoon && (s.distanceKm == null || s.distanceKm <= 8) && (types.length === 0 || types.includes(s.shopType)))
+    .slice(0, 5);
+  const suggestions = ["milk", "bread", "toor dal", "rice", "sweets", "medicine"].filter((w) => w !== query.toLowerCase()).slice(0, 5);
+  return (
+    <section className="rounded-[14px] border border-[#F1E4D6] bg-white p-4" data-testid="search-no-results">
+      <h2 className="text-lg font-extrabold text-[#1C1917]">Nothing called “{query}” yet</h2>
+      <p className="mt-1 text-sm text-[#57534E]">Try another word, or ask one of these shops — they may have it.</p>
+      <div className="mt-3 flex flex-wrap gap-2" data-testid="search-suggestions">
+        {suggestions.map((w) => (
+          <Link key={w} prefetch={false} href={`/search?q=${encodeURIComponent(w)}`} className="inline-flex min-h-11 items-center rounded-full border border-[#F1E4D6] px-4 text-sm font-semibold text-[#1C1917] hover:bg-[#FFF8F1]">
+            {w}
+          </Link>
+        ))}
+      </div>
+      {close.length > 0 ? (
+        <>
+          <h3 className="mt-4 text-sm font-bold text-[#1C1917]">{types.length > 0 ? `${shopTypeLabel(types[0])} shops near you` : "Shops near you"}</h3>
+          <ul className="mt-1 divide-y divide-[#F1E4D6]" data-testid="search-nearest-shops">
+            {close.map((s) => (
+              <li key={s.id}>
+                <Link prefetch={false} href={`/shops/${s.slug}`} className="flex min-h-14 items-center justify-between gap-3 py-2">
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-bold text-[#1C1917]">{s.name}</span>
+                    <span className="block text-xs text-[#57534E]">{shopTypeLabel(s.shopType)}{s.distanceKm != null ? ` · ${s.distanceKm.toFixed(1)} km` : ""}</span>
+                  </span>
+                  <span className="text-sm font-bold text-[#C2410C]">Open</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <div className="mt-4 flex flex-wrap gap-2">
+          <LinkButton href="/categories">Browse categories</LinkButton>
+          <LinkButton href={location ? "/shops" : "/shops?all=1"} variant="secondary">See shops</LinkButton>
+        </div>
+      )}
+    </section>
   );
 }

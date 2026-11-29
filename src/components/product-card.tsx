@@ -14,6 +14,7 @@ import { addToGuestCart, guestCartRefusal, setGuestCartQuantity } from "@/lib/gu
 import { discountPercent } from "@/lib/price-rules";
 import { cartQuantityStep, formatStock, quantityToMilli, roundStock, type ProductKind } from "@/lib/stock-quantity";
 import { AvailabilityBadge, Button, Card, Money } from "@/components/ui";
+import { NotifyMeButton } from "@/components/ux-audit/notify-me-button";
 import type { CartLineQuantity, CartSummary } from "@/server/services/cart";
 import { errorText } from "@/lib/board/error-text";
 import { L, tr, type Lang } from "@/lib/board/i18n";
@@ -232,8 +233,9 @@ export function ProductCard({
 
   return (
     <Card
-      className="flex h-full flex-col p-2.5 sm:p-4"
+      className={`flex h-full flex-col p-2.5 sm:p-4 ${outOfStock && product.onlineSaleEnabled ? "opacity-60 grayscale-[40%]" : ""}`}
       data-testid="product-card"
+      data-out-of-stock={outOfStock ? "" : undefined}
       data-product-name={product.productName}
     >
       {product.shopName ? (
@@ -381,7 +383,7 @@ export function ProductCard({
                 <Button
                   size="sm"
                   variant="secondary"
-                  className="tap-target [--tap-h:36px] [--tap-w:36px]"
+                  className="tap-target [--tap-h:44px] [--tap-w:44px]"
                   disabled={disabled}
                   aria-label={tr(T.decreaseInCart, lang).replace("{name}", product.productName)}
                   onClick={() => setCartQuantity(Math.max(0, roundStock(shownLine.quantity - step)))}
@@ -394,7 +396,7 @@ export function ProductCard({
                 <Button
                   size="sm"
                   variant="secondary"
-                  className="tap-target [--tap-h:36px] [--tap-w:36px]"
+                  className="tap-target [--tap-h:44px] [--tap-w:44px]"
                   disabled={disabled || roundStock(shownLine.quantity + step) > maxQuantity}
                   aria-label={tr(T.increaseInCart, lang).replace("{name}", product.productName)}
                   onClick={() => setCartQuantity(roundStock(shownLine.quantity + step))}
@@ -405,7 +407,7 @@ export function ProductCard({
               <Button
                 size="sm"
                 variant="secondary"
-                className="tap-target hidden [--tap-h:36px] sm:inline-flex"
+                className="tap-target hidden [--tap-h:44px] sm:inline-flex"
                 disabled={disabled}
                 aria-label={tr(T.removeFromCart, lang).replace("{name}", product.productName)}
                 onClick={() => setCartQuantity(0)}
@@ -422,7 +424,7 @@ export function ProductCard({
                     <Button
                       size="sm"
                       variant="secondary"
-                      className="tap-target [--tap-h:36px] [--tap-w:36px]"
+                      className="tap-target [--tap-h:44px] [--tap-w:44px]"
                       disabled={disabled || quantity <= step}
                       aria-label={tr(T.decreaseToAdd, lang).replace("{name}", product.productName)}
                       onClick={() => setQuantity(Math.max(step, roundStock(quantity - step)))}
@@ -435,7 +437,7 @@ export function ProductCard({
                     <Button
                       size="sm"
                       variant="secondary"
-                      className="tap-target [--tap-h:36px] [--tap-w:36px]"
+                      className="tap-target [--tap-h:44px] [--tap-w:44px]"
                       disabled={disabled || roundStock(quantity + step) > maxQuantity}
                       aria-label={tr(T.increaseToAdd, lang).replace("{name}", product.productName)}
                       onClick={() => setQuantity(Math.min(maxQuantity, roundStock(quantity + step)))}
@@ -447,11 +449,14 @@ export function ProductCard({
                     size="sm"
                     onClick={addToCart}
                     disabled={disabled}
-                    className="tap-target flex-1 [--tap-h:36px]"
+                    className="tap-target flex-1 [--tap-h:44px]"
                   >
                     {tr(T.addToCart, lang)}
                   </Button>
                 </>
+              ) : outOfStock && product.onlineSaleEnabled && product.isAvailable ? (
+                // docs/ux-audit-2026-11 (A2): out of stock is shown, greyed, with Notify me.
+                <NotifyMeButton shopProductId={product.shopProductId} signedIn={signedIn} label="Notify me" className="flex-1" />
               ) : (
                 <Button size="sm" variant="secondary" disabled className="flex-1">
                   {product.onlinePricePaise == null && product.offlinePricePaise == null
@@ -471,7 +476,7 @@ export function ProductCard({
               onClick={() =>
                 router.push(`/subscribe/${product.shopProductId}`)
               }
-              className="tap-target w-full [--tap-h:36px]"
+              className="tap-target w-full [--tap-h:44px]"
             >
               {tr(T.subscribe, lang)}
             </Button>

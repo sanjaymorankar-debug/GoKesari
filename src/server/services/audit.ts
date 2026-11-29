@@ -95,6 +95,9 @@ export const AUDIT_ACTIONS = {
   /* --------------------------- Module 1: shop product photos & descriptions */
   SHOP_PRODUCT_MEDIA_CHANGED: "shop_product.media_changed",
   SHOP_PRODUCT_DESCRIPTION_CHANGED: "shop_product.description_changed",
+  /** docs/ux-audit-2026-11: the owner marked hidden (stock 0) items in stock, or undid it. */
+  SHOP_PRODUCT_MARKED_IN_STOCK: "shop_product.marked_in_stock",
+  SHOP_PRODUCT_MARK_IN_STOCK_UNDONE: "shop_product.mark_in_stock_undone",
   SHOP_MEDIA_IMPORT_APPLIED: "shop_media_import.applied",
   SHOP_STAFF_ADDED: "shop_staff.added",
   SHOP_STAFF_REMOVED: "shop_staff.removed",

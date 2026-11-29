@@ -107,7 +107,7 @@ export function AddToListButton({ shopProductId, productName }: { shopProductId:
       <Button
         size="sm"
         variant="ghost"
-        className="tap-target w-full [--tap-h:36px]"
+        className="tap-target w-full [--tap-h:44px]"
         onClick={() => void openPicker()}
         aria-expanded={open}
         aria-haspopup="dialog"

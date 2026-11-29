@@ -57,6 +57,7 @@ const ICONS = {
   "boxes": `<path d="M2.97 12.92A2 2 0 0 0 2 14.63v3.24a2 2 0 0 0 .97 1.71l3 1.8a2 2 0 0 0 2.06 0L12 19v-5.5l-5-3-4.03 2.42Z"/> <path d="m7 16.5-4.74-2.85"/> <path d="m7 16.5 5-3"/> <path d="M7 16.5v5.17"/> <path d="M12 13.5V19l3.97 2.38a2 2 0 0 0 2.06 0l3-1.8a2 2 0 0 0 .97-1.71v-3.24a2 2 0 0 0-.97-1.71L17 10.5l-5 3Z"/> <path d="m17 16.5-5-3"/> <path d="m17 16.5 4.74-2.85"/> <path d="M17 16.5v5.17"/> <path d="M7.97 4.42A2 2 0 0 0 7 6.13v4.37l5 3 5-3V6.13a2 2 0 0 0-.97-1.71l-3-1.8a2 2 0 0 0-2.06 0l-3 1.8Z"/> <path d="M12 8 7.26 5.15"/> <path d="m12 8 4.74-2.85"/> <path d="M12 13.5V8"/>`,
   "images": `<path d="M18 22H4a2 2 0 0 1-2-2V6"/> <path d="m22 13-1.296-1.296a2.41 2.41 0 0 0-3.408 0L11 18"/> <circle cx="12" cy="8" r="2"/> <rect width="16" height="16" x="6" y="2" rx="2"/>`,
   "list-tree": `<path d="M21 12h-8"/> <path d="M21 6H8"/> <path d="M21 18h-8"/> <path d="M3 6v4c0 1.1.9 2 2 2h3"/> <path d="M3 10v6c0 1.1.9 2 2 2h3"/>`,
+  "eye-off": `<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/> <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/> <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/> <path d="m2 2 20 20"/>`,
   "tag": `<path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/> <circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/>`,
   "indian-rupee": `<path d="M6 3h12"/> <path d="M6 8h12"/> <path d="m6 13 8.5 8"/> <path d="M6 13h3"/> <path d="M9 13c6.667 0 6.667-10 0-10"/>`,
   "megaphone": `<path d="m3 11 18-5v12L3 14v-3z"/> <path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>`,
@@ -125,12 +126,32 @@ export type IconName = keyof typeof ICONS;
 
 export const ICON_NAMES = Object.keys(ICONS) as IconName[];
 
+/**
+ * docs/ux-audit-2026-11 (Part D): the only icon sizes on GoKesari — 16 (inline, next to 12–13 px
+ * text), 20 (buttons, list rows, menus), 24 (navigation and header actions), 32 (category tiles),
+ * and 48 / 64 / 96 for empty states and illustrations. Tokens: --icon-xs/sm/md/lg in globals.css.
+ */
+export const ICON_SIZES = { xs: 16, sm: 20, md: 24, lg: 32, xl: 48, "2xl": 64, "3xl": 96 } as const;
+export type IconSizeToken = keyof typeof ICON_SIZES;
+const ALLOWED = [16, 20, 24, 32, 48, 64, 96] as const;
+
+/** A size from the scale: a token, or any number snapped to the nearest allowed size (14 → 16, 18 → 20, 22 → 24, 28/30 → 32, 36 → 32). */
+export function iconPx(size: number | IconSizeToken | undefined): number {
+  if (size == null) return 20;
+  if (typeof size === "string") return ICON_SIZES[size];
+  let best: number = ALLOWED[0];
+  for (const a of ALLOWED) if (Math.abs(a - size) <= Math.abs(best - size)) best = a; // a tie goes to the larger size
+  return best;
+}
+
 /** One Lucide icon. Decorative: hidden from assistive technology; the label beside it carries the meaning. */
-export function Icon({ name, size = 20, className, strokeWidth = 2 }: { name: IconName; size?: number; className?: string; strokeWidth?: number }) {
+export function Icon({ name, size = 20, className, strokeWidth = 2 }: { name: IconName; size?: number | IconSizeToken; className?: string; strokeWidth?: number }) {
+  const px = iconPx(size);
   return (
     <svg
-      width={size}
-      height={size}
+      width={px}
+      height={px}
+      data-icon-size={px}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"

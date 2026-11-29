@@ -5,6 +5,7 @@
  * confirm. Rows match on Product ID alone: the read-only columns can never
  * change the master.
  */
+import { newListingStockDefaults } from "@/server/ux-audit/stock-defaults";
 import { createHash } from "node:crypto";
 
 import { and, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
@@ -629,6 +630,7 @@ async function applyRow(row: PlanRow, upload: ShopBulkUpload, actor: SetupActor,
         onlineStock: row.stock == null ? 0 : roundStock(row.stock),
         offlineStock: 0,
         stockPending: row.stock == null,
+        ...(await newListingStockDefaults(row.stock != null)),
       })
       .onConflictDoNothing()
       .returning({ id: shopProducts.id });

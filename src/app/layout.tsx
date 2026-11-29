@@ -12,6 +12,7 @@ import { GuestCartMerge } from "@/components/guest-cart/guest-cart-merge";
 import { GuestCartProvider } from "@/components/guest-cart/guest-cart-context";
 import { PolicyReconsentGate } from "@/components/policy-reconsent-gate";
 import { isFeatureEnabled } from "@/server/services/feature-flags";
+import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { parseStoreLink } from "@/lib/app-install";
@@ -74,6 +75,8 @@ export default async function RootLayout({
   // every visit (several hundred ms on mobile with a far database).
   const user = await getCurrentUser();
   const homeDiscoveryRule = getRule("homeDiscovery").catch(() => ({ enabled: true }));
+  // docs/ux-audit-2026-11 (A8): drafts out of the footer.
+  const uxFlagsRead = uxAuditFlags();
   const signedIn = user
     ? Promise.all([
         // The cart total for the phones' floating cart bar is read only when
@@ -158,6 +161,7 @@ export default async function RootLayout({
   ];
   const cartCount = cart.count;
   const cartTotalPaise = cart.totalPaise;
+  const uxFlags = await uxFlagsRead;
 
   return (
     <html lang="en">
@@ -194,7 +198,7 @@ export default async function RootLayout({
         <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
           {children}
         </main>
-        <SiteFooter lang={lang} />
+        <SiteFooter lang={lang} hideDrafts={uxFlags.hideInternalLabels} />
         {/* docs/app-install-2026-10: "Get the app" on every visit until installed. */}
         <AppInstallPrompt
           lang={lang}
@@ -208,7 +212,7 @@ export default async function RootLayout({
         />
         {/* docs/silent-update-2026-11: new versions install and switch silently; no "Reload" prompt. */}
         <AppAutoUpdate userKey={user?.id ?? null} />
-        {homeDiscovery.enabled ? <MobileShopNav lang={lang} signedIn={Boolean(user)} cartCount={cartCount} cartTotalPaise={cartTotalPaise} priceComparison={priceComparison} /> : null}
+        {homeDiscovery.enabled ? <MobileShopNav lang={lang} signedIn={Boolean(user)} cartCount={cartCount} cartTotalPaise={cartTotalPaise} priceComparison={priceComparison} cartTab={uxFlags.cartInBottomNav} /> : null}
         {guestCartEnabled && user ? <GuestCartMerge /> : null}
         {reconsent?.needsReconsent ? <PolicyReconsentGate lang={lang} pending={reconsent.pending} /> : null}
         </LoginSheetProvider>

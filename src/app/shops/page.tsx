@@ -13,6 +13,8 @@ import { getCurrentUser } from "@/server/authz/guards";
 import { getCustomerLocation } from "@/server/location";
 import { listNearbyShops } from "@/server/services/serviceability";
 import { searchShops } from "@/server/services/shops";
+import { uxAuditFlags } from "@/server/ux-audit/flags";
+import { ComingSoonShops } from "@/components/ux-audit/coming-soon-shops";
 
 export const metadata = { title: "Shops" };
 export const dynamic = "force-dynamic";
@@ -66,10 +68,17 @@ export default async function ShopsPage({
   // With a location chosen, list the shops near it — delivering or
   // pickup-only — nearest first (GS-019); `all=1` restores the whole directory.
   const nearOnly = Boolean(location) && params.all !== "1";
-  const nearby = location ? await listNearbyShops(location) : [];
+  const [nearby, ux] = await Promise.all([location ? listNearbyShops(location) : Promise.resolve([]), uxAuditFlags()]);
   const nearbyById = new Map(nearby.map((shop) => [shop.id, shop]));
+  const comingSoon = nearby
+    .filter((s) => s.comingSoon)
+    .map((s) => ({ id: s.id, slug: s.slug, name: s.name, shopType: s.shopType, area: s.area, city: s.city, distanceKm: s.distanceKm }));
   await loadShopTypeRegistry();
-  const shopType = (await isKnownShopType(params.type ?? "")) ? params.type : undefined;
+  // docs/ux-audit-2026-11 (A6): ?type= may list several types (Grocery = kirana, supermarket, convenience).
+  const wantedTypes = (
+    await Promise.all((params.type ?? "").split(",").map(async (t) => ((await isKnownShopType(t.trim())) ? t.trim() : null)))
+  ).filter((t): t is string => Boolean(t));
+  const shopType = wantedTypes.length > 0 ? wantedTypes.join(",") : undefined;
 
   // Text and place filters run in the database (they also match a shop's
   // categories); type, open-now and delivers-to-me are applied below so the
@@ -106,7 +115,7 @@ export default async function ShopsPage({
   const shops = scope
     .filter(
       (s) =>
-        (!shopType || s.card.shopType === shopType) && (!wantOpen || s.open) && (!wantDelivery || s.delivers),
+        (wantedTypes.length === 0 || wantedTypes.includes(s.card.shopType)) && (!wantOpen || s.open) && (!wantDelivery || s.delivers),
     )
     .map((s) => s.card)
     .sort((a, b) =>
@@ -163,6 +172,7 @@ export default async function ShopsPage({
       <h2 className="sr-only">Shop list</h2>
       <ShopGrid
         shops={shops}
+        hoursNotSet={ux.hoursNotSet}
         toolbar={shops.length > 1 ? <ShopSortSelect value={sort} hasLocation={Boolean(location)} /> : null}
         viewToggle={shops.length > 0}
         inviteArea={nearOnly && !filtered && shops.length < INVITE_BELOW ? (area ?? true) : null}
@@ -180,6 +190,13 @@ export default async function ShopsPage({
           />
         }
       />
+
+      {/* docs/ux-audit-2026-11 (A1): nearby shops below the visible-items threshold. */}
+      {nearOnly && comingSoon.length > 0 ? (
+        <div id="coming-soon" className="mt-4 scroll-mt-24">
+          <ComingSoonShops shops={comingSoon} signedIn={Boolean(user)} />
+        </div>
+      ) : null}
 
       {location ? (
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-cream-200 bg-slate-50 px-4 py-3">
