@@ -71,6 +71,8 @@ describe("schedule", () => {
         "support-escalations",
         // docs/ux-audit-2026-11: "Notify me" — a shop now listed or an item back in stock (hourly).
         "notify-me-sweep",
+        // docs/ux-audit-2026-11: Admin → Fix data proposals (daily; nothing is applied).
+        "fix-data-scan",
       ].sort(),
     );
   });
