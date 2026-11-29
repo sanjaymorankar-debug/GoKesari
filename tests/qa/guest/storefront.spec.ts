@@ -75,7 +75,8 @@ qa("TC-PRE-001", "the site is reachable and renders the header, location bar and
   const errors = watchErrors(page);
   await open(page, "/");
   await expect(page.getByRole("link", { name: /GoKesari.*Home/i })).toBeVisible();
-  await expect(page.getByRole("link", { name: /^Cart/ })).toBeVisible();
+  // docs/ux-audit-2026-11: with Cart in the phone bottom navigation too, the header cart is the first "Cart" link.
+  await expect(page.getByRole("link", { name: /^Cart/ }).first()).toBeVisible();
   await expectSignInReachable(page);
   await expect(page.getByRole("button", { name: /Deliver to/i })).toBeVisible();
   await expect(page.getByRole("region", { name: /Shops on GoKesari|Shop by category/i }).first()).toBeVisible();

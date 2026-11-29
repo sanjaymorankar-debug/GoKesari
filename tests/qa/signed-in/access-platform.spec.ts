@@ -566,7 +566,7 @@ qa("TC-PRE-001", "signed in, the home page renders the header with the account m
   try {
     await openPage(page, "/");
     await expect(page.getByRole("link", { name: /GoKesari.*Home/i })).toBeVisible();
-    await expect(page.getByRole("link", { name: /^Cart/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: /^Cart/ }).first()).toBeVisible();
     const account = page.locator("[data-testid=account-dropdown]:visible, [data-testid=account-button]:visible").first();
     if (await account.count()) await expect(account, "account menu instead of Sign in").toBeVisible();
     else {
