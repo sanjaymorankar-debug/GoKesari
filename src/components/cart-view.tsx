@@ -594,8 +594,9 @@ export function CartView({
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_20rem]">
-      <div className="space-y-4">
+    <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      {/* docs/ux-audit-2026-11: min-w-0, so a long notice or the stepper never pushes the column past a 390 px phone. */}
+      <div className="min-w-0 space-y-4">
         {cart.groups.map((group) => (
           <Card key={group.shop.id} className="overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cream-200 bg-cream-50 px-4 py-3">
