@@ -8,7 +8,7 @@
 | Build / commit | `489f286` (staging: #705, #703, #707, #710, #708) | `80f23db6` (release #715: also #712, #713) |
 | Phase 1 (#707 + QA fix #710) | merged 02:03 PM IST, verified 03:46 PM IST | merged 09:08 PM IST (#715), live 09:18 PM IST |
 | Phase 2 (#708) | merged 04:05 PM IST, verified 04:41 PM IST | merged 09:08 PM IST (#715), live 09:18 PM IST |
-| Switches (rule `uxAudit2026`) | all ON (migration 0234 / 0235, test database only) | all OFF until the owner switches them on |
+| Switches (rule `uxAudit2026`) | all ON (migration 0234 / 0235, test database only) | all ON since 09:33 PM IST, `minVisibleItems` = 3 (owner: "Yes, min 3 items") |
 | Testing started / ended | 12:40 PM IST (baseline) / 04:45 PM IST | 09:18 PM IST / 09:25 PM IST |
 | Staging queue / release | CI 4/4 shards, build, migrations, deploy, post-deploy check, guest QA tier: **pass** (#708) | Production database check: 3 migrations applied (0234, 0235, 0236), 237 recorded — **pass**; post-deploy check 5/5 rounds — **pass** (09:22 PM IST) |
 
@@ -155,3 +155,20 @@ Release PR #715 (staging → main) was opened at 08:47 PM IST on the owner's ins
 | Shops listed near Pune | 0 |
 
 **Next step for production (owner):** switch on `uxAudit2026` in Admin → Settings. Expected effect: 10 of the 11 live shops have fewer than 10 buyable items, so they move to "Coming soon" until their owners add items. A lower `minVisibleItems` (for example 3) can be set first.
+
+### Switch on — 09:33 PM IST
+
+The owner answered "Yes, min 3 items". The rule `uxAudit2026` was written to the production database at 09:33 PM IST: all 16 switches on, `minVisibleItems` = 3, together with a `setting.changed` audit row. The site reads rules within 15 s.
+
+**To undo:** Admin → Settings → `uxAudit2026` → reset, or delete the row `platform_settings` key `uxAudit2026`.
+
+| Check (guest, after the switch) | Result |
+|---|---|
+| Approved shops with ≥ 3 buyable items | 2 of 11 are listed (both in Pune); 9 show as "Coming soon" until their owners add items |
+| Search milk / dal / sweets / तूर डाळ / a shop name, Pune location | **5 / 5** return results or suggestions (was 0 / 5 before the switch) |
+| Home category tiles leading to an empty page | **0** (was 7). Tiles without nearby shops are hidden. |
+| Phone / tablet customer pages: off-scale icons / targets < 44 px | 0 / 0 |
+| Shops that deliver to Pune 411001 | 0. The 2 listed shops do not deliver to that PIN; the page offers "Show all shops" |
+
+![gokesari.com-switch-on-home.png](screenshots/gokesari.com-switch-on-home.png)
+![gokesari.com-switch-on-shops.png](screenshots/gokesari.com-switch-on-shops.png)
