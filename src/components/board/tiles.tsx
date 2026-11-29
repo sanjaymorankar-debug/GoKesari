@@ -113,7 +113,7 @@ export function VerifiedTick({ on, lang }: { on: boolean | undefined; lang: Lang
   if (!on) return null;
   return (
     <span className="inline-grid h-5 w-5 shrink-0 place-items-center rounded-full bg-green-700 text-white" data-testid="verified-tick">
-      <Icon name="circle-check" size={14} strokeWidth={2.5} />
+      <Icon name="circle-check" size={16} strokeWidth={2.5} />
       <span className="sr-only">{tr(UI.verified, lang)}</span>
     </span>
   );
@@ -307,7 +307,7 @@ export function Tile({
         >
           <span className={clsx("flex min-w-0 gap-1.5", compact ? "items-center" : "items-start justify-between")}>
             <span className={clsx("grid h-8 w-8 shrink-0 place-items-center rounded-xl", TONE_CHIP[menu.tone])}>
-              <Icon name={menu.icon ?? "store"} size={18} />
+              <Icon name={menu.icon ?? "store"} size={20} />
             </span>
             {compact ? (
               <span className="line-clamp-2 min-w-0 flex-1 text-[length:var(--gk-tile-title,0.9375rem)] font-bold leading-tight text-ink-900">{shortTitle}</span>
@@ -401,7 +401,7 @@ export function DoNowStrip({ items, lang, counts }: { items: Resolved<BoardItem>
   return (
     <nav aria-label={tr(UI.doNow, lang)} className="flex items-stretch gap-1.5 lg:gap-2" data-testid="do-now">
       <span className="flex w-10 shrink-0 flex-col items-center justify-center text-center text-xs font-bold leading-tight text-kesari-800 lg:w-14">
-        <Icon name="zap" size={18} className="shrink-0" />
+        <Icon name="zap" size={20} className="shrink-0" />
         <span>{tr(UI.doNow, lang)}</span>
       </span>
       <ul className={clsx("grid min-w-0 flex-1 gap-1.5 lg:gap-2", items.length > 3 ? "grid-cols-2 lg:grid-cols-4" : items.length === 3 ? "grid-cols-3" : "grid-cols-2")}>
@@ -419,7 +419,7 @@ export function DoNowStrip({ items, lang, counts }: { items: Resolved<BoardItem>
                   waiting ? "border-kesari-600 bg-white hover:bg-kesari-50" : "border-[var(--gk-line)] bg-white/70 hover:bg-white",
                 )}
               >
-                {item.icon ? <Icon name={item.icon} size={18} className="hidden shrink-0 text-kesari-700 min-[400px]:block" /> : null}
+                {item.icon ? <Icon name={item.icon} size={20} className="hidden shrink-0 text-kesari-700 min-[400px]:block" /> : null}
                 <span className="line-clamp-2 min-w-0 flex-1">{tr(item.label, lang)}</span>
                 <CountBadge value={value} tone={item.urgent ? "alert" : "accent"} showZero />
               </Link>
@@ -462,7 +462,7 @@ export function Banner({
       role={tone === "plain" ? undefined : "status"}
     >
       <span className={clsx("grid h-9 w-9 shrink-0 place-items-center rounded-full text-white", iconClass)}>
-        <Icon name={icon} size={18} />
+        <Icon name={icon} size={20} />
       </span>
       <span className="min-w-0 flex-1 leading-tight">
         <span className="block truncate text-sm font-bold text-ink-900">{title}</span>

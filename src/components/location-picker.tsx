@@ -57,7 +57,7 @@ export function DeliverToPill({
           {label ?? "Choose location"}
         </span>
       </span>
-      <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden className={`shrink-0 text-kesari-700 transition-transform ${open ? "rotate-180" : ""}`}>
+      <svg width="16" height="16" viewBox="0 0 12 12" aria-hidden className={`shrink-0 text-kesari-700 transition-transform ${open ? "rotate-180" : ""}`}>
         <path d="M2 4l4 4 4-4" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" />
       </svg>
     </button>

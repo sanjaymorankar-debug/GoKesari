@@ -4,6 +4,7 @@
  * anything; a picked product waits as Needs Stock until the owner gives it a
  * quantity, and quantities on existing listings are changed only on request.
  */
+import { raiseCorrection } from "@/server/services/mrp-governance";
 import { newListingStockDefaults, stockSwitchOn } from "@/server/ux-audit/stock-defaults";
 import { and, asc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 
@@ -479,6 +480,7 @@ export async function saveListingEdits(
     ? await db
         .select({
           id: shopProducts.id,
+          productId: shopProducts.productId,
           kind: products.kind,
           masterMrpPaise: products.mrpPaise,
           shopMrpPaise: shopListingDetails.mrpPaise,
@@ -533,6 +535,17 @@ export async function saveListingEdits(
     } catch (error) {
       if (!(error instanceof AppError)) throw error;
       errors.push({ shopProductId: edit.shopProductId, message: error.message });
+    }
+  }
+
+  // docs/ux-audit-2026-11 (B): an MRP the owner enters for a packaged item with no master MRP is kept for
+  // this shop and sent to Admin → MRP for operations to confirm; it never blocks going live.
+  if (await stockSwitchOn()) {
+    const failed = new Set(errors.map((e) => e.shopProductId));
+    for (const edit of edits) {
+      const row = byId.get(edit.shopProductId);
+      if (!row || failed.has(edit.shopProductId) || edit.shopMrpPaise == null || row.kind !== "PACKAGED" || row.masterMrpPaise != null) continue;
+      await raiseCorrection({ productId: row.productId, shopId, claimedMrpPaise: edit.shopMrpPaise, note: "MRP entered by the shop (no master MRP yet)" }, actor as never).catch(() => undefined);
     }
   }
 

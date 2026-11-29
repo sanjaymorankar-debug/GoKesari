@@ -103,7 +103,7 @@ export function NewOrdersCard({ lang, total, orders }: { lang: Lang; total: numb
   return (
     <section className="rounded-2xl bg-kesari-700 p-3 text-white shadow-md" data-testid="shop-quick-new-orders-card" aria-labelledby="home-new-orders">
       <Link href="/shop/orders?status=new" data-testid="shop-quick-new-orders" className="flex min-h-11 items-center gap-2 rounded-xl px-1">
-        <Icon name="package" size={22} className="shrink-0" />
+        <Icon name="package" size={24} className="shrink-0" />
         <h2 id="home-new-orders" className="min-w-0 flex-1 text-lg font-bold leading-tight">
           {tr(T.newOrders, lang)} ({total})
         </h2>

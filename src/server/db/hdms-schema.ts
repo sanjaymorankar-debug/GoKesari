@@ -69,7 +69,7 @@ export const deliveryProviders = pgTable("delivery_providers", {
   lastSuccessAt: ts("last_success_at"),
   lastError: text("last_error"),
   lastErrorAt: ts("last_error_at"),
-  /* >>> delivery-partner-hub-2026-11 (0235) */
+  /* >>> delivery-partner-hub-2026-11 (0236) */
   kind: text("kind").$type<DeliveryProviderKind>().notNull().default("HYPERLOCAL"),
   /** The approved API setup the universal connector runs (null: built-in adapter or not set up). */
   connector: jsonb("connector").$type<ConnectorConfig | null>(),
@@ -200,7 +200,7 @@ export const deliveryBookings = pgTable(
     cancelledBy: text("cancelled_by").$type<"CUSTOMER" | "SHOP" | "PROVIDER" | "ADMIN" | "SYSTEM">(),
     failureReason: text("failure_reason"),
     lastPolledAt: ts("last_polled_at"),
-    /* >>> delivery-partner-hub-2026-11 (0235) */
+    /* >>> delivery-partner-hub-2026-11 (0236) */
     /** The partner's service chosen (e.g. one Shiprocket courier) and its name. */
     serviceId: text("service_id"),
     serviceName: text("service_name"),
@@ -340,7 +340,7 @@ export const productDeliveryAttributes = pgTable("product_delivery_attributes", 
 });
 export type ProductDeliveryAttributes = typeof productDeliveryAttributes.$inferSelect;
 
-/* >>> delivery-partner-hub-2026-11 (0235) */
+/* >>> delivery-partner-hub-2026-11 (0236) */
 
 /** A shop registered with a partner as a pickup point (e.g. a Shiprocket pickup location), done once. */
 export const deliveryPartnerPickups = pgTable(

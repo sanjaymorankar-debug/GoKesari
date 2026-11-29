@@ -319,7 +319,7 @@ const opt = (o: Partial<DeliveryOptionLine> & Pick<DeliveryOptionLine, "key" | "
 });
 
 describe("Best option policy", () => {
-  const policy = { mode: "BALANCED" as const, preferOwnRiders: true, ownRiderMarginPaise: 1000, ownRiderMarginPercent: 20, preferShopRiders: true };
+  const policy: { mode: "BALANCED" | "CHEAPEST" | "FASTEST"; preferOwnRiders: boolean; ownRiderMarginPaise: number; ownRiderMarginPercent: number; preferShopRiders: boolean } = { mode: "BALANCED", preferOwnRiders: true, ownRiderMarginPaise: 1000, ownRiderMarginPercent: 20, preferShopRiders: true };
   const w = { fee: 40, eta: 40, reliability: 20 };
   const own = opt({ key: "GOKESARI_RIDER", kind: "GOKESARI_RIDER", costPaise: 3800, etaMinutes: 25, reliabilityPercent: 95 });
   const shop = opt({ key: "SHOP_RIDER", kind: "SHOP_RIDER", etaMinutes: 30 });

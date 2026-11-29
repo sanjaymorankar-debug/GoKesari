@@ -1,5 +1,5 @@
 -- Delivery partner hub (owner brief 29-Nov-2026; docs/delivery-partner-hub-2026-11/README.md).
--- Additive only and safe to re-run. Rollback: scripts/rollback-0235-delivery-partner-hub.sql.
+-- Additive only and safe to re-run. Rollback: scripts/rollback-0236-delivery-partner-hub.sql.
 --
 -- * delivery_providers: partners added in Admin run on the universal connector from their approved setup
 --   (connector), changed setups wait for a second admin (pending_*), coverage limits where/when a partner

@@ -1,4 +1,4 @@
--- Rollback of drizzle/0235_delivery_partner_hub.sql (docs/delivery-partner-hub-2026-11).
+-- Rollback of drizzle/0236_delivery_partner_hub.sql (docs/delivery-partner-hub-2026-11).
 -- Partners added in Admin (custom = true) and their bookings' extra fields are lost.
 BEGIN;
 DELETE FROM "feature_flags" WHERE "key" = 'delivery_options_compare_enabled';

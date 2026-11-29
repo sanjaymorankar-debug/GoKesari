@@ -11282,7 +11282,7 @@ export const FEATURE_FLAG_KEYS = [
   "pico_live_location_enabled",
   // docs/fee-pay-later-2026-11 (0229): the owner may ask to pay the registration fee later (admin approves; recovered from payouts).
   "shop_fee_pay_later_enabled",
-  // docs/delivery-partner-hub-2026-11 (0235)
+  // docs/delivery-partner-hub-2026-11 (0236)
   "delivery_options_compare_enabled",
 ] as const;
 export type FeatureFlagKey = (typeof FEATURE_FLAG_KEYS)[number];
@@ -14067,3 +14067,45 @@ export const notifyRequests = pgTable(
 );
 export type NotifyRequest = typeof notifyRequests.$inferSelect;
 /* <<< docs/ux-audit-2026-11 */
+
+/* >>> docs/ux-audit-2026-11 (0235): the admin "Fix data" queue — proposed corrections, applied by an operator, reversible. */
+export const DATA_FIX_KINDS = [
+  "SHOP_NAME_CASE",
+  "SHOP_NAME_SPELLING",
+  "SHOP_NAME_ADDRESS",
+  "SHOP_CITY",
+  "SHOP_TYPE",
+  "PRODUCT_PACK_SIZE",
+  "PRODUCT_DUPLICATE",
+  "PRODUCT_PLACEHOLDER",
+  "BRAND_CASE",
+] as const;
+export type DataFixKind = (typeof DATA_FIX_KINDS)[number];
+export const dataFixProposals = pgTable(
+  "data_fix_proposals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: text("kind").$type<DataFixKind>().notNull(),
+    entityType: text("entity_type").$type<"shop" | "product" | "brand">().notNull(),
+    entityId: uuid("entity_id").notNull(),
+    field: text("field").notNull(),
+    oldValue: jsonb("old_value").$type<unknown>(),
+    newValue: jsonb("new_value").$type<unknown>(),
+    reason: text("reason").notNull(),
+    status: text("status").$type<"OPEN" | "APPLIED" | "REJECTED" | "REVERTED">().notNull().default("OPEN"),
+    /** What applying changed beyond the field itself (a merge's moved listings), so undo can put it back. */
+    detail: jsonb("detail").$type<Record<string, unknown> | null>(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    decidedBy: uuid("decided_by").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    revertedAt: timestamp("reverted_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("data_fix_proposals_open_uq").on(t.kind, t.entityId, t.field).where(sql`${t.status} = 'OPEN'`),
+    index("data_fix_proposals_status_idx").on(t.status, t.createdAt),
+    check("data_fix_proposals_status_valid", sql`${t.status} IN ('OPEN','APPLIED','REJECTED','REVERTED')`),
+    check("data_fix_proposals_entity_valid", sql`${t.entityType} IN ('shop','product','brand')`),
+  ],
+);
+export type DataFixProposal = typeof dataFixProposals.$inferSelect;
+/* <<< docs/ux-audit-2026-11 (0235) */

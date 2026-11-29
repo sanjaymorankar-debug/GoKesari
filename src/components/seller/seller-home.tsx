@@ -78,7 +78,7 @@ export function SellerHome({ lang, userName, shop, alerts, counts, facts, kpis, 
                 {alerts.map((a) => (
                   <li key={a.key} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0" data-testid={`seller-alert-${a.key}`} role="status">
                     <span className={clsx("grid h-9 w-9 shrink-0 place-items-center rounded-full text-white", a.tone === "danger" ? "bg-red-700" : "bg-amber-600")}>
-                      <Icon name={a.icon} size={18} />
+                      <Icon name={a.icon} size={20} />
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block text-sm font-bold text-ink-900">{a.title}</span>
@@ -92,7 +92,7 @@ export function SellerHome({ lang, userName, shop, alerts, counts, facts, kpis, 
               </ul>
             ) : (
               <p className="flex items-center gap-2 text-sm text-leaf-700" data-testid="seller-all-clear">
-                <Icon name="circle-check" size={18} />
+                <Icon name="circle-check" size={20} />
                 {tr(SELLER_TEXT.allCaughtUp, lang)}
               </p>
             )}
@@ -140,7 +140,7 @@ export function SellerHome({ lang, userName, shop, alerts, counts, facts, kpis, 
               data-testid="seller-wallet"
             >
               <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-white/10 text-kesari-300">
-                <Icon name="wallet" size={22} />
+                <Icon name="wallet" size={24} />
               </span>
               <span className="min-w-0 flex-1">
                 <span className="block text-sm text-slate-300">{tr(SELLER_TEXT.walletBalance, lang)}</span>
@@ -233,7 +233,7 @@ function Panel({
   return (
     <section className="rounded-xl border border-slate-200 bg-white shadow-sm" data-testid={testId}>
       <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
-        <Icon name={icon} size={18} className="shrink-0 text-kesari-700" />
+        <Icon name={icon} size={20} className="shrink-0 text-kesari-700" />
         <h2 className="min-w-0 flex-1 text-base font-bold text-ink-900">{title}</h2>
         {action ? (
           <Link href={action.href} className="inline-flex min-h-9 items-center gap-0.5 text-sm font-semibold text-kesari-800 hover:underline">
@@ -294,7 +294,7 @@ function Row({
   return (
     <li>
       <Link href={href} className="flex min-h-11 items-center gap-2.5 py-1.5 text-sm text-ink-700 hover:text-ink-900">
-        <Icon name={icon} size={18} className="shrink-0 text-ink-500" />
+        <Icon name={icon} size={20} className="shrink-0 text-ink-500" />
         <span className="min-w-0 flex-1 font-medium">{tr(label, lang)}</span>
         <CountBadge value={counts[count]} tone={urgent ? "alert" : "accent"} showZero />
         <Icon name="chevron-right" size={16} className="shrink-0 text-ink-400" />
@@ -312,12 +312,12 @@ function Health({ href, label, ok, lang }: { href: string; label: string; ok: bo
           <span className="text-ink-500">—</span>
         ) : ok ? (
           <span className="inline-flex items-center gap-1 rounded-full bg-leaf-100 px-2 py-0.5 text-xs font-bold text-leaf-700">
-            <Icon name="check" size={14} strokeWidth={3} />
+            <Icon name="check" size={16} strokeWidth={3} />
             {tr(SELLER_TEXT.ok, lang)}
           </span>
         ) : (
           <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">
-            <Icon name="triangle-alert" size={14} />
+            <Icon name="triangle-alert" size={16} />
             {tr(SELLER_TEXT.needsAction, lang)}
           </span>
         )}

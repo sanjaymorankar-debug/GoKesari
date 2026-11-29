@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 
+import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { PhotoCatalogue } from "@/components/photo-catalogue";
 import { EmptyState, LinkButton, PageHeader } from "@/components/ui";
 import { needsPhoto, needsPrice } from "@/lib/photo-catalogue";
@@ -83,6 +84,14 @@ export default async function ShopCataloguePage() {
           </div>
         }
       />
+      {/* docs/ux-audit-2026-11: prices are changed in My products (rule uxAudit2026.oneProductsScreen). */}
+      {(await uxAuditFlags()).oneProductsScreen ? (
+        <p className="mb-4 rounded-[14px] border border-[#F1E4D6] bg-[#FFF8F1] px-3 py-2 text-sm text-[#1C1917]" data-testid="prices-moved">
+          Prices, MRP and in-stock are changed in one place now:{" "}
+          <a href="/shop/my-products" className="font-bold text-[#C2410C] underline">My products</a>.
+        </p>
+      ) : null}
+
       {tiles.length === 0 ? (
         <EmptyState
           title={tr(T.noProducts, lang)}

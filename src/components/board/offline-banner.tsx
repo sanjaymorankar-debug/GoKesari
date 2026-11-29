@@ -48,7 +48,7 @@ export function OfflineBanner({ lang }: { lang: Lang }) {
       data-testid="offline-banner"
       className={`fixed inset-x-0 bottom-0 z-50 flex items-center justify-center gap-2 px-4 py-3 text-sm font-semibold text-white ${online ? "bg-green-800" : "bg-ink-900"}`}
     >
-      <Icon name={online ? "check" : "wifi-off"} size={18} />
+      <Icon name={online ? "check" : "wifi-off"} size={20} />
       {online ? tr(UI.backOnline, lang) : tr(UI.offline, lang)}
     </div>
   );

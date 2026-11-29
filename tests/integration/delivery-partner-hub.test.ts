@@ -22,7 +22,7 @@ import {
   deliveryProviders,
   deliveryZones,
 } from "@/server/db/hdms-schema";
-import { featureFlags, orders, platformSettings, shopDeliveryStaff, shops } from "@/server/db/schema";
+import { featureFlags, orders, platformSettings, shopDeliveryStaff, shops, type FeatureFlagKey } from "@/server/db/schema";
 import { updateProvider } from "@/server/delivery/admin";
 import { allocateOrder } from "@/server/delivery/allocation";
 import { resetConnectorCaches, setConnectorTestHooks } from "@/server/delivery/connector/engine";
@@ -45,7 +45,7 @@ async function setRule(key: string, value: Record<string, unknown>) {
   clearRuleCache();
 }
 
-async function flag(key: string, enabled: boolean) {
+async function flag(key: FeatureFlagKey, enabled: boolean) {
   await db.insert(featureFlags).values({ key, enabled }).onConflictDoUpdate({ target: featureFlags.key, set: { enabled } });
   clearFeatureFlagCache();
 }

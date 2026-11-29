@@ -1,4 +1,5 @@
 import { SectionTabs } from "@/components/board/section-tabs";
+import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { RegistrationCard } from "@/components/seller/registration-status";
 import { ownerRegistrationStatus } from "@/server/services/shop-registration-subscription";
 import { headers } from "next/headers";
@@ -399,6 +400,8 @@ export default async function ShopManagePage({
     }
 
     case "products": {
+      // docs/ux-audit-2026-11: one products screen (rule uxAudit2026.oneProductsScreen).
+      if ((await uxAuditFlags()).oneProductsScreen) redirect(`/shop/my-products${shops.length > 1 ? `?shop=${shop.id}` : ""}`);
       const [products, suggestions] = await Promise.all([listShopProducts(shop.id), suggestProductsForShop(shop.id)]);
       const alreadyListed = new Set(products.map((p) => p.productId));
       const availableToAdd = suggestions.filter((p) => !alreadyListed.has(p.id));

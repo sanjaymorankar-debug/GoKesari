@@ -130,7 +130,7 @@ function PhoneTile({ menu, lang, counts }: { menu: ResolvedMenu; lang: Lang; cou
       className="flex h-full min-h-[6.5rem] min-w-0 flex-col justify-between gap-2 rounded-2xl border border-[var(--gk-line)] bg-white p-3 hover:bg-kesari-50 active:bg-kesari-50"
     >
       <span className={clsx("grid h-10 w-10 shrink-0 place-items-center rounded-xl", TONE_CHIP[menu.tone])}>
-        <Icon name={menu.icon ?? "store"} size={22} />
+        <Icon name={menu.icon ?? "store"} size={24} />
       </span>
       <span className="break-words text-base font-bold leading-tight text-ink-900 [hyphens:auto]">{title}</span>
       {shown ? (

@@ -197,7 +197,7 @@ export function SiteHeader({
               pathname === boardLink.href ? "border-kesari-700 bg-kesari-700 text-white" : "border-kesari-600 bg-white text-kesari-800 hover:bg-kesari-50",
             )}
           >
-            <Icon name={boardLink.icon} size={18} className="shrink-0" />
+            <Icon name={boardLink.icon} size={20} className="shrink-0" />
             <span className="truncate">{tr(boardLink.label, lang)}</span>
           </Link>
         ) : null}
@@ -218,7 +218,7 @@ export function SiteHeader({
                 {locationLabel ?? tr(UI.chooseLocation, lang)}
               </span>
             </span>
-            <Icon name="chevron-down" size={14} className={clsx("hidden shrink-0 text-kesari-700 transition-transform min-[400px]:block", locationOpen && "rotate-180")} />
+            <Icon name="chevron-down" size={16} className={clsx("hidden shrink-0 text-kesari-700 transition-transform min-[400px]:block", locationOpen && "rotate-180")} />
           </button>
         ) : null}
 
@@ -255,7 +255,7 @@ export function SiteHeader({
               aria-label={tr(UI.search, lang)}
               data-testid="header-search"
             >
-              <Icon name="search" size={22} />
+              <Icon name="search" size={24} />
             </Link>
           ) : null}
 
@@ -268,7 +268,7 @@ export function SiteHeader({
               aria-label={`${tr(UI.walletBalance, lang)} ${formatPaiseCompact(balancePaise)}`}
               data-testid="header-wallet"
             >
-              <Icon name="wallet" size={18} />
+              <Icon name="wallet" size={20} />
               {formatPaiseCompact(balancePaise)}
             </Link>
           ) : null}
@@ -280,7 +280,7 @@ export function SiteHeader({
               aria-label={`${tr(UI.cart, lang)}, ${cartCount} ${tr(UI.items, lang)}`}
               data-testid="header-cart"
             >
-              <Icon name="shopping-cart" size={22} />
+              <Icon name="shopping-cart" size={24} />
               {cartCount > 0 ? (
                 <span className="absolute right-0.5 top-0.5 grid h-[1.125rem] min-w-[1.125rem] place-items-center rounded-full bg-kesari-700 px-1 text-xs font-bold text-white ring-2 ring-white">
                   {cartCount}

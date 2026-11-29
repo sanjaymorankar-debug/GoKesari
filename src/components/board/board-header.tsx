@@ -112,7 +112,7 @@ export function LanguageSwitch({
             aria-label={`${LANG_SWITCH_LABEL[lang]} — ${tr(UI.language, lang)}: ${LANG_NAME[lang]}`}
           >
             <span lang={lang}>{LANG_SWITCH_LABEL[lang]}</span>
-            <Icon name="chevron-down" size={14} className="text-kesari-700 transition-transform group-open:rotate-180" />
+            <Icon name="chevron-down" size={16} className="text-kesari-700 transition-transform group-open:rotate-180" />
           </summary>
           <form action={setLanguageAction} className="absolute right-0 top-full z-50 mt-1 w-44 rounded-xl border border-cream-200 bg-white p-1.5 shadow-lg">
             <fieldset className="flex flex-col gap-1">
@@ -206,7 +206,7 @@ export function BoardHeader({ lang, user, roles, unreadCount, extraLinks = [], c
                 {context.locationLabel ?? tr(UI.chooseLocation, lang)}
               </span>
             </span>
-            <Icon name="chevron-down" size={14} className={clsx("hidden shrink-0 text-kesari-700 transition-transform min-[400px]:block", locationOpen && "rotate-180")} />
+            <Icon name="chevron-down" size={16} className={clsx("hidden shrink-0 text-kesari-700 transition-transform min-[400px]:block", locationOpen && "rotate-180")} />
           </button>
         ) : (
           <span className="flex min-w-0 flex-col leading-tight" data-testid="board-context">
@@ -218,7 +218,7 @@ export function BoardHeader({ lang, user, roles, unreadCount, extraLinks = [], c
         {context.kind === "customer" ? (
           <form action="/search" role="search" className="mx-2 hidden min-w-0 flex-1 lg:block">
             <label className="flex h-11 items-center gap-2 rounded-xl border border-[#f2c9a5] bg-[#fffaf4] px-3 focus-within:border-kesari-600">
-              <Icon name="search" size={18} className="shrink-0 text-ink-600" />
+              <Icon name="search" size={20} className="shrink-0 text-ink-600" />
               <input
                 type="search"
                 name="q"
@@ -241,7 +241,7 @@ export function BoardHeader({ lang, user, roles, unreadCount, extraLinks = [], c
               className="hidden h-10 items-center gap-1.5 rounded-xl bg-kesari-50 px-3 text-sm font-bold tabular-nums text-kesari-800 hover:bg-kesari-100 lg:flex"
               data-testid="board-wallet"
             >
-              <Icon name="wallet" size={18} />
+              <Icon name="wallet" size={20} />
               {balance}
             </Link>
           ) : null}

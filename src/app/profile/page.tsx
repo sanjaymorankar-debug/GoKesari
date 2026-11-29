@@ -127,7 +127,7 @@ export default async function ProfilePage({ searchParams }: { searchParams: Prom
             href={item.href}
             className="flex min-h-12 items-center gap-2 rounded-xl border border-[var(--gk-line)] bg-white px-3 text-sm font-semibold text-ink-900 hover:bg-kesari-50"
           >
-            {item.icon ? <Icon name={item.icon} size={18} className="shrink-0 text-kesari-700" /> : null}
+            {item.icon ? <Icon name={item.icon} size={20} className="shrink-0 text-kesari-700" /> : null}
             <span className="min-w-0 truncate">{tr(item.label, lang)}</span>
           </Link>
         ))}

@@ -85,6 +85,8 @@ export function ExcelPriceUpload({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<{ rowNumber: number; reason: string }[]>([]);
+  // docs/ux-audit-2026-11: Quantity sets the stock (default) or is added to it.
+  const [stockMode, setStockMode] = useState<"SET" | "ADD">("SET");
 
   async function upload(file: File): Promise<void> {
     setBusy(true);
@@ -122,7 +124,7 @@ export function ExcelPriceUpload({
     try {
       const response = await fetch(
         `/api/excel-uploads/${preview.uploadId}/apply`,
-        { method: "POST" },
+        { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ stockMode }) },
       );
       const payload = await response.json();
       if (!response.ok) {
@@ -298,6 +300,41 @@ export function ExcelPriceUpload({
             Each value is compared with what the shop has now. A blank cell or the same
             value means no change; a row with no change at all is skipped.
           </p>
+
+          {uploadType === "PRICES" && appliesImmediately ? (
+            <fieldset className="mt-3 flex flex-wrap items-center gap-4 text-sm" data-testid="stock-mode">
+              <legend className="sr-only">How to use the Quantity column</legend>
+              <label className="flex min-h-11 items-center gap-2">
+                <input type="radio" name="stock-mode" checked={stockMode === "SET"} onChange={() => setStockMode("SET")} />
+                Quantity is the stock now
+              </label>
+              <label className="flex min-h-11 items-center gap-2">
+                <input type="radio" name="stock-mode" checked={stockMode === "ADD"} onChange={() => setStockMode("ADD")} />
+                Add Quantity to the stock (goods received)
+              </label>
+            </fieldset>
+          ) : null}
+          {preview.rows.some((r) => r.errorMessage) ? (
+            <button
+              type="button"
+              className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-kesari-700 underline"
+              data-testid="download-error-rows"
+              onClick={() => {
+                const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+                const lines = [["Row", "Product ID", "Product Name", "Error"].map(esc).join(",")].concat(
+                  preview.rows.filter((r) => r.errorMessage).map((r) => [r.rowNumber, r.productCode, r.productName, r.errorMessage].map(esc).join(",")),
+                );
+                const url = URL.createObjectURL(new Blob(["\uFEFF" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" }));
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = `${preview.fileName.replace(/\.[^.]+$/, "")}-errors.csv`;
+                a.click();
+                URL.revokeObjectURL(url);
+              }}
+            >
+              Download the rows with errors (with an Error column)
+            </button>
+          ) : null}
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Button disabled={busy || preview.counts.valid === 0} onClick={confirm}>

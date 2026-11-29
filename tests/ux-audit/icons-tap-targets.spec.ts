@@ -57,6 +57,9 @@ async function audit(page: Page, path: string): Promise<Finding[]> {
     const controls = document.querySelectorAll('button, a[href], [role="button"], input[type="checkbox"], input[type="radio"], select, summary');
     for (const el of Array.from(controls)) {
       if (!visible(el) || el.closest("[data-ux-audit-ignore]")) continue;
+      // Visually hidden (sr-only) controls and ones the page switched off (pointer-events: none) are not tap targets.
+      const box = el.getBoundingClientRect();
+      if (box.width <= 2 || box.height <= 2 || getComputedStyle(el).pointerEvents === "none") continue;
       if (el.tagName === "A") {
         const parent = el.parentElement;
         if (parent && /^(P|LI|SPAN|SMALL|LABEL|DD|TD)$/.test(parent.tagName) && (parent.textContent ?? "").trim().length > (el.textContent ?? "").trim().length + 3) continue;

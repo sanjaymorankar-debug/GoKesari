@@ -5,7 +5,7 @@ of delivery partners without a code change, and on every order compare GoKesari'
 own riders, Shiprocket's couriers and every other partner on availability and price; the shop owner sees the
 options in the GoKesari app and follows the rider on the map. Everything is managed on gokesari.com.
 
-Migration `0235_delivery_partner_hub` (rollback `scripts/rollback-0235-delivery-partner-hub.sql`). Flag
+Migration `0236_delivery_partner_hub` (rollback `scripts/rollback-0236-delivery-partner-hub.sql`). Flag
 **`delivery_options_compare_enabled`** (needs `hdms_enabled`): ON on the staging database, OFF on production.
 Rules **`deliveryChoice`** and **`deliveryPartnerSetup`** (Admin → Settings).
 

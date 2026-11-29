@@ -346,7 +346,7 @@ export function SearchBox({
             size === "lg" ? "h-12" : "h-11",
           )}
         >
-          <Icon name="search" size={18} className="shrink-0 text-ink-600" />
+          <Icon name="search" size={20} className="shrink-0 text-ink-600" />
           <input
             ref={inputRef}
             type="search"
@@ -384,9 +384,9 @@ export function SearchBox({
                 setSuggestions(null);
                 inputRef.current?.focus();
               }}
-              className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-ink-600 hover:bg-kesari-50"
+              className="grid h-11 w-11 shrink-0 place-items-center rounded-lg text-ink-600 hover:bg-kesari-50"
             >
-              <Icon name="x" size={18} />
+              <Icon name="x" size={20} />
             </button>
           ) : null}
           {barcodeScan ? <BarcodeSearchButton lang={lang} /> : null}
@@ -401,7 +401,7 @@ export function SearchBox({
                 startVoice();
               }}
               className={clsx(
-                "grid h-10 w-10 shrink-0 place-items-center rounded-lg",
+                "grid h-11 w-11 shrink-0 place-items-center rounded-lg",
                 listening ? "animate-pulse bg-kesari-700 text-white" : "text-kesari-700 hover:bg-kesari-50",
               )}
             >
