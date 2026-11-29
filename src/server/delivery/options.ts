@@ -29,6 +29,7 @@ import { getRule } from "@/server/services/settings";
 import { allocateOrder, candidateKey, etaBandMinutes, gatherPartnerQuotes, isScheduledOrder, requirementsForOrder } from "./allocation";
 import { liveBookingForOrder } from "./bookings";
 import { haversineMeters, parsePoint, ROAD_FACTOR } from "./geo";
+import { availableStaffWhere, getStaffDutyRule } from "./staff-duty";
 import { zoneForPoint } from "./zones";
 
 export interface DeliveryChoicePolicy {
@@ -251,7 +252,7 @@ async function computeOptions(orderId: string, policy: DeliveryChoicePolicy, exi
     const staff = await db
       .select({ id: shopDeliveryStaff.id, name: shopDeliveryStaff.name })
       .from(shopDeliveryStaff)
-      .where(and(eq(shopDeliveryStaff.shopId, shop.id), eq(shopDeliveryStaff.isActive, true), eq(shopDeliveryStaff.isAvailable, true)));
+      .where(availableStaffWhere(shop.id, await getStaffDutyRule()));
     lines.push(
       line({
         key: "SHOP_RIDER",
@@ -427,7 +428,7 @@ export async function chooseDeliveryOption(orderId: string, key: string, actor: 
       const [staff] = await db
         .select({ id: shopDeliveryStaff.id, name: shopDeliveryStaff.name })
         .from(shopDeliveryStaff)
-        .where(and(eq(shopDeliveryStaff.shopId, set.shopId), eq(shopDeliveryStaff.isActive, true), eq(shopDeliveryStaff.isAvailable, true)));
+        .where(availableStaffWhere(set.shopId, await getStaffDutyRule()));
       if (!staff) throw conflict("None of your delivery staff is on duty now.");
       const slot = availableSlotDays(await getSlotRules())[0]?.slots[0];
       if (!slot) throw conflict("No delivery slot is open now.");

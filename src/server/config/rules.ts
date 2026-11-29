@@ -2358,6 +2358,12 @@ export const RULES = {
     }),
     defaults: { enabled: true, radiusKm: 5, maxLocationAgeMinutes: 15 },
   },
+  shopStaffDuty: {
+    description:
+      "Shop delivery staff on duty (docs/shop-staff-duty-2026-11). On: a shop's own delivery person signs in with the mobile number the shop saved for them and opens Delivery staff → My duty (/delivery-staff/duty) to switch On duty / Off duty, like the GoKesari rider's Online switch. Going on duty needs the phone's location, and the page keeps sending it while on duty. A person whose last location is older than maxLocationAgeMinutes is taken off duty automatically (every-minute cron) and is not counted as available — for own-delivery allocation and the delivery options list. The shop owner's Delivery staff page shows who is on duty, since when and how fresh the location is; the owner can still take someone off duty, but only the person can put themselves on duty. Off: the shop owner's On duty / Off duty buttons as before (no location needed).",
+    schema: z.object({ enabled: z.boolean(), maxLocationAgeMinutes: int(1, 240) }),
+    defaults: { enabled: false, maxLocationAgeMinutes: 15 },
+  },
   orderCompletion: {
     description:
       "Order completion (gig worker flow, feature 11). On: once a delivery is confirmed (the rider's delivered step, a shop's own delivery, or an operator's confirmation) the order is marked Completed and the customer and the shop each get a confirmation in the app, as a push notification (rule push) and as an SMS (when an SMS provider is set up). The order's status stays Delivered for returns, ratings, invoices and refunds. Off: delivered orders are not marked completed and no completion message is sent.",

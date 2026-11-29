@@ -59,6 +59,9 @@ export async function timeoutSweep() {
     // docs/pico-xpress-2026-11: safety net for missed Pico webhooks — pulls live shipments silent for 5+ minutes
     // (webhooks are primary and processed at once). Only while delivery_partner_picoxpress_enabled is on.
     picoShipments: await step("timeout-sweep", "pico-shipments", errors, async () => (await import("@/server/delivery/pico/service")).sweepSilentShipments()),
+    // docs/shop-staff-duty-2026-11: a shop's own delivery person whose phone location went quiet past rule
+    // shopStaffDuty.maxLocationAgeMinutes goes off duty. A no-op while the rule is off.
+    shopStaffDuty: await step("timeout-sweep", "shop-staff-duty", errors, async () => (await import("@/server/delivery/staff-duty")).runStaffDutySweep()),
     // docs/flows-v3/wave2.md: no-rider cancels, uncollected pickups, failed-delivery refunds (each a no-op while its flag is off).
     flowsV3: await step("timeout-sweep", "flows-v3", errors, async () => (await import("@/server/flows/sweep")).runFlowsV3Sweep()),
     errors,

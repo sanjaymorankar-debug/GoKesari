@@ -7,6 +7,7 @@ import { DeliveryStaffManager } from "@/components/delivery-staff-manager";
 import { Alert, EmptyState, PageHeader } from "@/components/ui";
 import { activeShop } from "@/server/active-shop";
 import { getCurrentUser } from "@/server/authz/guards";
+import { getStaffDutyRule } from "@/server/delivery/staff-duty";
 import { listDeliveryStaff, getSlotRules } from "@/server/services/fulfilment-options";
 import { listShopsForOwner } from "@/server/services/shops";
 
@@ -40,7 +41,9 @@ export default async function DeliveryStaffPage({ searchParams }: { searchParams
   }
   const params = await searchParams;
   const shop = await activeShop(shops, params.shop);
-  const [staff, rules] = await Promise.all([listDeliveryStaff(shop.id), getSlotRules()]);
+  const [staff, rules, dutyRule] = await Promise.all([listDeliveryStaff(shop.id), getSlotRules(), getStaffDutyRule()]);
+  // docs/shop-staff-duty-2026-11: live duty status while rule shopStaffDuty is on.
+  const duty = dutyRule.enabled ? { ...dutyRule, now: new Date().toISOString() } : undefined;
 
   return (
     <div className="mx-auto max-w-3xl space-y-4">
@@ -56,7 +59,7 @@ export default async function DeliveryStaffPage({ searchParams }: { searchParams
       {!rules.enabled ? (
         <Alert tone="info">{tr(T.notOn, lang)}</Alert>
       ) : null}
-      <DeliveryStaffManager shopId={shop.id} staff={staff} lang={lang} />
+      <DeliveryStaffManager shopId={shop.id} staff={staff} lang={lang} duty={duty} />
     </div>
   );
 }

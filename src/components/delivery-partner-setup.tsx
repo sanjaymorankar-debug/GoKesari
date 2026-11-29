@@ -173,7 +173,7 @@ export function PartnerSetupEditor({
           <Badge tone="neutral">{view.kind === "COURIER" ? "Courier" : "Hyperlocal"}</Badge>
         </div>
         <p className="text-xs text-ink-600">
-          Approved {ist(view.approvedAt)}. {view.pendingConnector ? `Change saved ${ist(view.pendingAt)}${pendingMine ? " by you" : ""}.` : ""} Switch the partner on, set its priority and environment under Delivery providers &amp; API.
+          {view.approvedAt ? `Approved ${ist(view.approvedAt)}.` : "Not approved yet."} {view.pendingConnector ? `Change saved ${ist(view.pendingAt)}${pendingMine ? " by you" : ""}.` : ""} Switch the partner on, set its priority and environment under Delivery providers &amp; API.
         </p>
         {view.pendingConnector ? (
           <div className="flex flex-wrap gap-2">
