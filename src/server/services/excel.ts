@@ -23,6 +23,8 @@ import { MAX_PRICE_PAISE, MIN_PRICE_PAISE } from "@/lib/price-rules";
 import { roundStock, stockQuantityProblem, type ProductKind } from "@/lib/stock-quantity";
 import { db, type DbClient } from "@/server/db";
 import {
+  brands,
+  shopListingDetails,
   excelUploadItems,
   excelUploads,
   productCategories,
@@ -44,6 +46,7 @@ import {
 } from "./catalogue";
 import { ensureGeneralCategory, shopCarriesProductCategory } from "./product-categories";
 import { getRule } from "./settings";
+import { uxAuditFlags } from "@/server/ux-audit/flags";
 
 interface Actor {
   id: string;
@@ -76,6 +79,13 @@ const COLUMN_ALIASES: Record<string, string> = {
   price: "price",
   "online price": "onlinePrice",
   "offline price": "offlinePrice",
+  // docs/ux-audit-2026-11: the one 12-column sheet's own headers.
+  "gokesari product id": "productCode",
+  "in-shop price": "offlinePrice",
+  "in shop price": "offlinePrice",
+  "in stock": "inStock",
+  "in stock (y/n)": "inStock",
+  instock: "inStock",
   category: "category",
   "sub category": "subCategory",
   subcategory: "subCategory",
@@ -170,6 +180,9 @@ function priceProblem(row: { pricePaise: number | null; priceBlank: boolean }): 
 
 /** One of the shop's own listings, as validateUpload loads them. */
 interface Listing {
+  /** docs/ux-audit-2026-11: for the In Stock (Y/N) column. */
+  trackInventory?: boolean;
+  isAvailable?: boolean;
   shopProductId: string;
   productId: string;
   code: string;
@@ -245,7 +258,10 @@ function listingVerdict(
     offlineDifferencePaise: diff(offlineNew, listing.offlinePricePaise),
     quantityDifference: quantityNew == null ? null : roundStock(quantityNew - listing.onlineStock),
   };
+  // docs/ux-audit-2026-11: "In Stock (Y/N)" differs from what customers see now.
+  const inStockNow = (listing.isAvailable ?? true) && (!(listing.trackInventory ?? true) || listing.onlineStock > 0);
   const changed =
+    (row.inStock != null && row.inStock !== inStockNow && (quantityNew == null || quantityNew === listing.onlineStock)) ||
     (onlineNew != null && onlineNew !== listing.onlinePricePaise) ||
     (offlineNew != null && offlineNew !== listing.offlinePricePaise) ||
     (quantityNew != null && quantityNew !== listing.onlineStock);
@@ -261,6 +277,8 @@ interface StoredParsed {
   previousOfflinePricePaise: number | null;
   previousQuantity: number | null;
   note: string | null;
+  /** docs/ux-audit-2026-11: the In Stock (Y/N) cell; null = blank. */
+  inStock?: boolean | null;
 }
 
 export interface ParsedRow {
@@ -284,6 +302,8 @@ export interface ParsedRow {
   /** Units; NaN when the cell holds something that is not a number. */
   quantity: number | null;
   quantityBlank: boolean;
+  /** docs/ux-audit-2026-11: "In Stock (Y/N)" — Y, N or blank (null). */
+  inStock?: boolean | null;
   /** GOODS uploads only. */
   category: string;
   subCategory: string;
@@ -400,7 +420,9 @@ async function parseWorkbook(
     const onlineCell = filled(raw.onlinePrice) ? raw.onlinePrice : filled(raw.price) ? raw.price : undefined;
     const offlineCell = filled(raw.offlinePrice) ? raw.offlinePrice : undefined;
     const quantityCell = filled(raw.stock) ? String(raw.stock).replace(/[,\s]/g, "") : undefined;
+    const inStockText = filled(raw.inStock) ? String(raw.inStock).trim().toLowerCase() : "";
     rows.push({
+      inStock: ["y", "yes", "1", "true", "हाँ", "हो"].includes(inStockText) ? true : ["n", "no", "0", "false", "नहीं", "नाही"].includes(inStockText) ? false : null,
       onlinePricePaise: parseRupeesToPaise(onlineCell),
       onlineBlank: onlineCell === undefined,
       offlinePricePaise: parseRupeesToPaise(offlineCell),
@@ -470,6 +492,8 @@ export async function validateUpload(
       onlinePricePaise: shopProducts.onlinePricePaise,
       offlinePricePaise: shopProducts.offlinePricePaise,
       onlineStock: shopProducts.onlineStock,
+      trackInventory: shopProducts.trackInventory,
+      isAvailable: shopProducts.isAvailable,
     })
     .from(shopProducts)
     .innerJoin(products, eq(products.id, shopProducts.productId))
@@ -742,6 +766,7 @@ export async function validateUpload(
               previousOfflinePricePaise: r.previousOfflinePricePaise,
               previousQuantity: r.previousQuantity,
               note: r.note,
+              inStock: r.inStock ?? null,
             } satisfies StoredParsed,
           },
           productCode: r.productCode || null,
@@ -796,6 +821,8 @@ export async function validateUpload(
 export async function applyUpload(
   uploadId: string,
   actor: Actor,
+  /** docs/ux-audit-2026-11: "SET" (default) makes Quantity the stock; "ADD" adds it to the stock. */
+  options: { stockMode?: "SET" | "ADD" } = {},
 ): Promise<{
   applied: number;
   pending: number;
@@ -873,6 +900,8 @@ export async function applyUpload(
             onlinePricePaise: shopProducts.onlinePricePaise,
             offlinePricePaise: shopProducts.offlinePricePaise,
             onlineStock: shopProducts.onlineStock,
+            trackInventory: shopProducts.trackInventory,
+            isAvailable: shopProducts.isAvailable,
           })
           .from(shopProducts)
           .where(inArray(shopProducts.id, priceUpdateItems.map((i) => i.matchedShopProductId as string)))
@@ -888,17 +917,33 @@ export async function applyUpload(
       const stored = storedParsed(item);
       const online = item.parsedPricePaise;
       const offline = stored.offlinePricePaise;
-      const quantity = stored.quantity;
+      // "Add to stock": the Quantity cell is what arrived. A cell still showing today's stock (the download
+      // pre-fills it) is no change, so an untouched row is never counted twice.
+      const quantity =
+        stored.quantity != null && options.stockMode === "ADD"
+          ? stored.quantity === current.onlineStock
+            ? null
+            : roundStock(current.onlineStock + stored.quantity)
+          : stored.quantity;
       const patch: { onlinePricePaise?: number; offlinePricePaise?: number; onlineStock?: number } = {};
       if (online != null && online !== current.onlinePricePaise) patch.onlinePricePaise = online;
       if (offline != null && offline !== current.offlinePricePaise) patch.offlinePricePaise = offline;
       if (quantity != null && quantity !== current.onlineStock) patch.onlineStock = quantity;
-      if (Object.keys(patch).length === 0) continue;
+      // docs/ux-audit-2026-11: In Stock (Y/N) without a quantity — Y: in stock with the quantity not tracked; N: out of stock.
+      const inStockNow = current.isAvailable && (!current.trackInventory || current.onlineStock > 0);
+      const stockSwitch =
+        stored.inStock != null && patch.onlineStock === undefined && stored.inStock !== inStockNow
+          ? stored.inStock
+            ? { trackInventory: false, isAvailable: true, stockPending: false }
+            : { trackInventory: true, onlineStock: 0, isAvailable: false, stockPending: false }
+          : null;
+      if (Object.keys(patch).length === 0 && !stockSwitch) continue;
 
       if (wentLive) {
         try {
           await tx.transaction(async (sp) => {
-            await updateShopProduct(shopProductId, patch, actorForWrites, sp);
+            if (Object.keys(patch).length > 0) await updateShopProduct(shopProductId, patch, actorForWrites, sp);
+            if (stockSwitch) await sp.update(shopProducts).set({ ...stockSwitch, updatedAt: new Date() }).where(eq(shopProducts.id, shopProductId));
             if (patch.onlineStock !== undefined) {
               await sp
                 .update(shopProducts)
@@ -1060,6 +1105,7 @@ function storedParsed(item: { rawData: unknown }): StoredParsed {
     previousOfflinePricePaise: stored.previousOfflinePricePaise ?? null,
     previousQuantity: stored.previousQuantity ?? null,
     note: stored.note ?? null,
+    inStock: stored.inStock ?? null,
   };
 }
 
@@ -1218,7 +1264,9 @@ export async function buildTemplate(
     .from(shopProducts)
     .innerJoin(products, eq(products.id, shopProducts.productId))
     .innerJoin(productCategories, eq(productCategories.id, products.categoryId))
-    .where(and(eq(shopProducts.shopId, shopId), isNull(shopProducts.deletedAt)));
+    .where(and(eq(shopProducts.shopId, shopId), isNull(shopProducts.deletedAt)))
+    // docs/ux-audit-2026-11: one stable order (by name), so the sheet reads like My products.
+    .orderBy(products.name, shopProducts.id);
 
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet(uploadType === "GOODS" ? "Goods" : "Prices");
@@ -1247,6 +1295,63 @@ export async function buildTemplate(
     // One blank starter row for a genuinely new product — Product ID stays
     // empty; the sheet is matched by name + category instead.
     sheet.addRow({ code: "", name: "", category: "", unit: "" });
+  } else if ((await uxAuditFlags()).oneProductsScreen) {
+    // docs/ux-audit-2026-11: the one sheet for prices and stock — 12 columns, every row pre-filled.
+    const extra = rows.length
+      ? await client
+          .select({
+            code: products.code,
+            brand: brands.name,
+            netQuantity: products.netQuantity,
+            netQuantityUnit: products.netQuantityUnit,
+            unitSizeMilli: products.unitSizeMilli,
+            masterMrpPaise: products.mrpPaise,
+            shopMrpPaise: shopListingDetails.mrpPaise,
+            trackInventory: shopProducts.trackInventory,
+            isAvailable: shopProducts.isAvailable,
+          })
+          .from(shopProducts)
+          .innerJoin(products, eq(products.id, shopProducts.productId))
+          .leftJoin(brands, eq(brands.id, products.brandId))
+          .leftJoin(shopListingDetails, eq(shopListingDetails.shopProductId, shopProducts.id))
+          .where(and(eq(shopProducts.shopId, shopId), isNull(shopProducts.deletedAt)))
+      : [];
+    const more = new Map(extra.map((e) => [e.code, e]));
+    sheet.columns = [
+      { header: "GoKesari Product ID", key: "code", width: 18 },
+      { header: "Your SKU", key: "sku", width: 12 },
+      { header: "Product Name", key: "name", width: 32 },
+      { header: "Brand", key: "brand", width: 14 },
+      { header: "Pack Size", key: "pack", width: 10 },
+      { header: "Unit", key: "unit", width: 8 },
+      { header: "Category", key: "category", width: 18 },
+      { header: "MRP", key: "mrp", width: 10 },
+      { header: "Online Price", key: "onlinePrice", width: 13 },
+      { header: "In-shop Price", key: "offlinePrice", width: 13 },
+      { header: "In Stock (Y/N)", key: "inStock", width: 13 },
+      { header: "Quantity", key: "quantity", width: 10 },
+    ];
+    sheet.getRow(1).font = { bold: true };
+    sheet.views = [{ state: "frozen", xSplit: 3, ySplit: 1 }];
+    for (const row of rows) {
+      const m = more.get(row.code);
+      const mrp = m?.shopMrpPaise ?? m?.masterMrpPaise ?? null;
+      const tracked = m?.trackInventory ?? true;
+      sheet.addRow({
+        code: row.code,
+        sku: "",
+        name: row.name,
+        brand: m?.brand ?? "",
+        pack: m?.netQuantity ?? (m ? m.unitSizeMilli / 1000 : ""),
+        unit: m?.netQuantityUnit ?? row.unit,
+        category: row.category,
+        mrp: mrp != null ? mrp / 100 : "",
+        onlinePrice: row.onlinePricePaise != null ? row.onlinePricePaise / 100 : "",
+        offlinePrice: row.offlinePricePaise != null ? row.offlinePricePaise / 100 : "",
+        inStock: (m?.isAvailable ?? true) && (!tracked || row.onlineStock > 0) ? "Y" : "N",
+        quantity: tracked ? row.onlineStock : "",
+      });
+    }
   } else {
     sheet.columns = [
       { header: "Product ID", key: "code", width: 14 },
@@ -1275,6 +1380,16 @@ export async function buildTemplate(
       ["Category", "Must match an existing category name exactly (case-insensitive). Leave blank for General"],
       ["Price format", "Rupees, e.g. 72 or 72.50 — do not include the ₹ sign"],
       ["Note", "A Product ID (or exact product name) that already exists in the shop updates that product instead of creating a new one"],
+    ]);
+  } else if ((await uxAuditFlags()).oneProductsScreen) {
+    notes.addRows([
+      ["Change", "Online Price, In-shop Price, In Stock (Y/N) and Quantity. Leave a cell as it is to keep that value"],
+      ["Do not", "change the GoKesari Product ID column (it finds the product)"],
+      ["In Stock", "Y = customers can order it (no quantity needed), N = out of stock. A changed Quantity wins"],
+      ["Add to stock", "When you choose \"Add to stock\" at upload, Quantity is what arrived; a cell still showing today's stock adds nothing"],
+      ["Read only", "Your SKU, Product Name, Brand, Pack Size, Unit, Category and MRP are for reference here; MRP is set on My products"],
+      ["Price format", "Rupees, e.g. 72 or 72.50 — no ₹ sign. Online Price may not be above the MRP"],
+      ["After upload", "Only the rows you changed are shown, each column old → new; rows with an error say why and can be downloaded"],
     ]);
   } else {
     notes.addRows([

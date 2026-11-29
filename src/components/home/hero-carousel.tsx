@@ -103,7 +103,7 @@ export function HeroCarousel({ lang, slides, intervalSeconds = 6 }: { lang: Lang
                   className="mt-1 inline-flex h-11 w-max items-center gap-1 rounded-xl bg-white px-4 text-sm font-bold text-ink-900 shadow hover:bg-cream-100 lg:h-12 lg:text-base"
                 >
                   {slide.ctaLabel}
-                  <Icon name="chevron-right" size={18} />
+                  <Icon name="chevron-right" size={20} />
                 </Link>
               ) : null}
             </div>
@@ -131,7 +131,7 @@ export function HeroCarousel({ lang, slides, intervalSeconds = 6 }: { lang: Lang
       {count > 1 ? (
         <div className="absolute bottom-2 right-2 z-20 flex items-center gap-1 rounded-full bg-ink-900/55 px-1 py-0.5 text-white">
           <button type="button" aria-label={tr(HOME.previousSlide, lang)} onClick={() => go(index - 1)} className="hidden h-11 w-11 place-items-center rounded-full hover:bg-white/20 sm:grid">
-            <Icon name="chevron-left" size={18} />
+            <Icon name="chevron-left" size={20} />
           </button>
           {/* Phones swipe; the arrows join from 640 px, where they fit beside the button. */}
           <span className="flex items-center pl-2 sm:pl-0" aria-hidden>
@@ -143,7 +143,7 @@ export function HeroCarousel({ lang, slides, intervalSeconds = 6 }: { lang: Lang
             {`${tr(HOME.slide, lang)} ${index + 1} ${tr(HOME.of, lang)} ${count}`}
           </span>
           <button type="button" aria-label={tr(HOME.nextSlide, lang)} onClick={() => go(index + 1)} className="hidden h-11 w-11 place-items-center rounded-full hover:bg-white/20 sm:grid">
-            <Icon name="chevron-right" size={18} />
+            <Icon name="chevron-right" size={20} />
           </button>
           {!reducedMotion ? (
             <button

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 
 import { InviteShopCard } from "@/components/invite-shop-card";
@@ -56,7 +56,10 @@ export function ShopGridView({
   toolbar,
   inviteArea,
   rail = false,
+  phoneList = false,
 }: {
+  /** docs/ux-audit-2026-11: open as compact rows on phones (rule uxAudit2026.compactShopList). */
+  phoneList?: boolean;
   shops: ShopCardData[];
   filterChips: boolean;
   viewToggle: boolean;
@@ -66,6 +69,9 @@ export function ShopGridView({
   rail?: boolean;
 }) {
   const [view, setView] = useState<ViewMode>("grid");
+  useEffect(() => {
+    if (phoneList && !rail && typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches) setView("list");
+  }, [phoneList, rail]);
   const [type, setType] = useState<string | null>(null);
   const [toggles, setToggles] = useState<Toggle[]>([]);
 

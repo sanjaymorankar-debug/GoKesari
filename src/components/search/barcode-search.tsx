@@ -96,7 +96,7 @@ function BarcodeSearchSheet({ lang, onClose }: { lang: Lang; onClose: () => void
             {tr(BBF.scanTitle, lang)}
           </h2>
           <button type="button" aria-label={tr(BBF.close, lang)} onClick={onClose} className="grid h-10 w-10 place-items-center rounded-lg text-ink-600 hover:bg-cream-100">
-            <Icon name="x" size={18} />
+            <Icon name="x" size={20} />
           </button>
         </div>
 

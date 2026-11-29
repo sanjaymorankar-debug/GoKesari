@@ -96,7 +96,7 @@ export function HomeHeader(props: HomeHeaderProps) {
               {locationLabel ?? tr(HOME.setLocation, lang)}
             </span>
           </span>
-          <Icon name="chevron-down" size={14} className="hidden shrink-0 text-kesari-700 min-[400px]:block" />
+          <Icon name="chevron-down" size={16} className="hidden shrink-0 text-kesari-700 min-[400px]:block" />
         </button>
 
         <SearchBox lang={lang} signedIn={Boolean(user)} barcodeScan={barcodeScan} className="mx-auto hidden w-full max-w-2xl flex-1 lg:block" />

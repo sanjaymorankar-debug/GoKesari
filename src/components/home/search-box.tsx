@@ -346,7 +346,7 @@ export function SearchBox({
             size === "lg" ? "h-12" : "h-11",
           )}
         >
-          <Icon name="search" size={18} className="shrink-0 text-ink-600" />
+          <Icon name="search" size={20} className="shrink-0 text-ink-600" />
           <input
             ref={inputRef}
             type="search"
@@ -386,7 +386,7 @@ export function SearchBox({
               }}
               className="grid h-10 w-10 shrink-0 place-items-center rounded-lg text-ink-600 hover:bg-kesari-50"
             >
-              <Icon name="x" size={18} />
+              <Icon name="x" size={20} />
             </button>
           ) : null}
           {barcodeScan ? <BarcodeSearchButton lang={lang} /> : null}

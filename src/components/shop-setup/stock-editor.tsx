@@ -195,6 +195,53 @@ export function StockEditor({
     });
   }
 
+  // docs/ux-audit-2026-11 (B): one price for the selected rows (saved with Save changes, like the other figures).
+  const [bulkPrice, setBulkPrice] = useState("");
+  function applyBulkPrice() {
+    if (bulkPrice.trim() === "") return;
+    setDrafts((current) => {
+      const next = new Map(current);
+      for (const r of rows) {
+        if (selected.has(r.shopProductId)) next.set(r.shopProductId, { ...next.get(r.shopProductId)!, price: bulkPrice.trim() });
+      }
+      return next;
+    });
+  }
+  async function bulkInStockNow() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/shops/${shopId}/hidden-items`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "markInStock", shopProductIds: [...selected] }) });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error?.message ?? "Could not mark them in stock.");
+      const n = json?.data?.marked ?? json?.marked ?? 0;
+      setToast(`${n} ${n === 1 ? "product" : "products"} marked in stock.`);
+      setSelected(new Set());
+      router.refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function bulkPauseNow() {
+    setBusy(true);
+    setError(null);
+    try {
+      for (const id of selected) {
+        const res = await fetch(`/api/shops/${shopId}/product-setup/listings`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ shopProductId: id, paused: true }) });
+        if (!res.ok) throw new Error("Could not pause every product.");
+      }
+      setToast(`${selected.size} ${selected.size === 1 ? "product" : "products"} paused.`);
+      setSelected(new Set());
+      router.refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   function applyDiscount() {
     const pct = Number(bulkDiscount);
     if (!(pct > 0 && pct < 100)) {
@@ -454,6 +501,33 @@ export function StockEditor({
               Apply
             </Button>
           </div>
+          {mrpOptional ? (
+            <>
+              <div className="flex items-end gap-2">
+                <label className="flex-1 text-sm font-medium text-ink-700">
+                  Same price for selected (₹)
+                  <input
+                    inputMode="decimal"
+                    className="mt-1 h-12 w-full rounded-lg border-[1.5px] border-slate-500 bg-white px-3 text-base focus:border-kesari-700 focus:outline-none focus:ring-4 focus:ring-kesari-300/70"
+                    value={bulkPrice}
+                    onChange={(e) => setBulkPrice(e.target.value)}
+                    data-testid="bulk-price"
+                  />
+                </label>
+                <Button variant="secondary" className="min-h-12" onClick={applyBulkPrice}>
+                  Apply
+                </Button>
+              </div>
+              <div className="flex flex-wrap items-end gap-2">
+                <Button className="min-h-12" disabled={busy} onClick={bulkInStockNow} data-testid="bulk-in-stock">
+                  Mark in stock
+                </Button>
+                <Button variant="secondary" className="min-h-12" disabled={busy} onClick={bulkPauseNow} data-testid="bulk-pause">
+                  Pause
+                </Button>
+              </div>
+            </>
+          ) : null}
         </div>
       ) : null}
 

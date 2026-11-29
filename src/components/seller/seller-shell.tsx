@@ -172,7 +172,7 @@ export function SellerShell({ lang, user, roles, unreadCount, shop, shops, group
 
           {shop && pill ? (
             <div className="ml-1 hidden min-w-0 items-center gap-2 border-l border-white/20 pl-3 md:flex" data-testid="seller-shop">
-              <Icon name="store" size={18} className="shrink-0 text-kesari-300" />
+              <Icon name="store" size={20} className="shrink-0 text-kesari-300" />
               {shops.length > 1 ? (
                 <ShopSwitcher lang={lang} current={shop} shops={shops} className="text-sm" />
               ) : (
@@ -296,7 +296,7 @@ export function SellerShell({ lang, user, roles, unreadCount, shop, shops, group
               <div className="flex h-14 shrink-0 items-center justify-between bg-ink-900 px-3 text-white">
                 <span className="text-sm font-bold uppercase tracking-wider">{tr(SELLER_TEXT.sellerCentral, lang)}</span>
                 <button type="button" onClick={() => setDrawerOpen(false)} className="grid h-11 w-11 place-items-center rounded-lg hover:bg-white/10" aria-label={tr(SELLER_TEXT.closeMenu, lang)}>
-                  <Icon name="x" size={22} />
+                  <Icon name="x" size={24} />
                 </button>
               </div>
               <div className="min-h-0 flex-1 overflow-y-auto">
@@ -449,7 +449,7 @@ function NavLink({ href, current, icon, label }: { href: string; current: boolea
         current ? "bg-kesari-50 text-kesari-800" : "text-ink-700 hover:bg-slate-100",
       )}
     >
-      <Icon name={icon} size={18} className={current ? "text-kesari-700" : "text-ink-500"} />
+      <Icon name={icon} size={20} className={current ? "text-kesari-700" : "text-ink-500"} />
       {label}
     </Link>
   );
@@ -470,7 +470,7 @@ function MenuEntry({ lang, menu, counts, open, pathname }: { lang: Lang; menu: R
           open ? "border-kesari-600 bg-kesari-50 text-ink-900" : "border-transparent text-ink-700 hover:bg-slate-100",
         )}
       >
-        <Icon name={menu.icon ?? "store"} size={18} className={clsx("shrink-0", TONE_ICON[menu.tone])} />
+        <Icon name={menu.icon ?? "store"} size={20} className={clsx("shrink-0", TONE_ICON[menu.tone])} />
         <span className="min-w-0 flex-1 truncate">{tr(menu.label, lang)}</span>
         <CountBadge value={value} tone={menu.urgent ? "alert" : "accent"} />
       </Link>

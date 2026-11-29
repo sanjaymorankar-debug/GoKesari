@@ -95,7 +95,7 @@ export function CustomerBoard({ lang, user, header, data, timeZone, referralCode
           {scanList ? <ScanListTile lang={lang} compact /> : null}
           <form action="/search" role="search" className="lg:hidden">
             <label className="flex h-12 items-center gap-2 rounded-2xl border-2 border-[var(--gk-line)] bg-white px-3 focus-within:border-kesari-600">
-              <Icon name="search" size={18} className="shrink-0 text-ink-600" />
+              <Icon name="search" size={20} className="shrink-0 text-ink-600" />
               <input
                 type="search"
                 name="q"
@@ -162,7 +162,7 @@ export function CustomerBoard({ lang, user, header, data, timeZone, referralCode
                     className="flex h-[3.5rem] flex-col items-center justify-center gap-0.5 rounded-2xl border border-[var(--gk-line)] bg-white px-1 hover:border-kesari-300 max-lg:[@media(max-height:760px)]:h-12 lg:h-[5.25rem] lg:gap-1.5"
                   >
                     <span aria-hidden className={`grid h-6 w-8 place-items-center rounded-lg text-base leading-none lg:h-10 lg:w-12 lg:rounded-xl lg:text-2xl ${c.bg}`}>
-                      {c.emoji}
+                      {c.icon ? <Icon name={c.icon as IconName} size={32} /> : c.emoji}
                     </span>
                     <span className="flex max-w-full items-center gap-1 truncate text-[0.8125rem] font-semibold leading-tight text-ink-900 lg:text-sm 2xl:text-base">
                       <span className="truncate lg:hidden">{c.short?.[lang] ?? tr(c.label, lang)}</span>
@@ -244,7 +244,7 @@ function CartBar({ lang, data, signedIn }: { lang: Lang; data: CustomerBoardData
       : null;
   return (
     <div className="flex items-center gap-3 bg-kesari-700 px-3 py-1.5 text-white lg:rounded-2xl lg:px-4 lg:py-4" data-testid="cart-bar">
-      <Icon name="shopping-cart" size={26} className="shrink-0" />
+      <Icon name="shopping-cart" size={24} className="shrink-0" />
       <span className="min-w-0 flex-1 leading-tight">
         <span className="flex items-center gap-1.5 truncate text-base font-bold max-[359px]:text-sm">
           {title}
@@ -293,7 +293,7 @@ function CustomerDoNow({ lang, data, trackHref, referralCode }: { lang: Lang; da
   return (
     <nav aria-label={tr(UI.doNow, lang)} className="flex items-stretch gap-1.5 lg:hidden" data-testid="do-now">
       <span className="flex w-10 shrink-0 flex-col items-center justify-center text-center text-xs font-bold leading-tight text-kesari-800">
-        <Icon name="zap" size={18} className="shrink-0" />
+        <Icon name="zap" size={20} className="shrink-0" />
         <span>{tr(UI.doNow, lang)}</span>
       </span>
       <ul className="grid min-w-0 flex-1 gap-1.5" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
@@ -305,7 +305,7 @@ function CustomerDoNow({ lang, data, trackHref, referralCode }: { lang: Lang; da
               data-key={`do-${item.key}`}
               className={`flex h-12 min-w-0 items-center gap-1.5 rounded-xl border-2 bg-white px-2 ${item.live ? "border-kesari-600" : "border-[var(--gk-line)]"}`}
             >
-              <Icon name={item.icon} size={18} className={item.live ? "shrink-0 text-kesari-700" : "shrink-0 text-ink-600"} />
+              <Icon name={item.icon} size={20} className={item.live ? "shrink-0 text-kesari-700" : "shrink-0 text-ink-600"} />
               <span className="min-w-0 leading-tight">
                 <span className="block truncate text-[0.8125rem] font-bold text-ink-900">{item.title}</span>
                 <span className="block truncate text-xs font-medium text-ink-700">{item.detail}</span>
@@ -334,7 +334,7 @@ function JoinRow({ lang }: { lang: Lang }) {
           data-key={`join-${l.href}`}
           className="flex h-12 min-w-0 items-center gap-2 rounded-xl border-2 border-[var(--gk-line)] bg-white px-2.5 text-sm font-bold text-ink-900 hover:border-kesari-300"
         >
-          <Icon name={l.icon} size={18} className="shrink-0 text-kesari-700" />
+          <Icon name={l.icon} size={20} className="shrink-0 text-kesari-700" />
           <span className="line-clamp-2 min-w-0 leading-tight">{l.label}</span>
         </Link>
       ))}

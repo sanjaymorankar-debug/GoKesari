@@ -62,11 +62,31 @@ notice when the shop is listed or the item is back, and closes requests after 90
 9. **The staging queue is not blocked by the icon audit**: it runs from its own config so existing
    site-wide findings are reported, not failing every PR.
 
-## Not in phase 1 (next PRs)
+## Phase 2 (branch `feat/ux-audit-phase2`, migration `0235_data_fix_queue`)
 
-Unified `ShopProductService.upsert()` across all 7 add / 9 price paths, the single 12-column Excel
-(PR #705 already adds online / in-shop price + quantity with per-column old → new and a horizontal
-scrollbar), the 7-step onboarding list and step 6 "Add first products", the admin "Fix data" queue
-(shop names, PIN → city, type vs licence) and master-data clean-up (1 g packs, duplicates,
-placeholders, brand casing, MRPs), the remaining redesigned screens (C1–C8) and replacing emoji
-category icons. See the tracker for status.
+| Switch / part | Change |
+|---|---|
+| **Admin → Fix data** (`/admin/fix-data`, operators + admins) | A daily check (job `fix-data-scan`, or "Check again now") proposes: shop name casing, known misspellings (Neurotherphy, Distrirbuter, Pube…), the address inside a shop name, the city from the PIN code's district ("Pube 412207" → Pune), the shop type against the name (dental clinic typed as Pharmacy → Doctor / clinic; caterer as Bookstore → Restaurant); product master: impossible "1 g" packs (operator types the real size), duplicates (same name + brand + pack: merged, the shops' listings move to the older entry), placeholders ("bakery items", "bread", "pizzas", "sandwiches", "pastries" … taken off the master list), brand casing ("parle" → Parle, "BRITANNIA" → Britannia). **Nothing changes until an operator applies a fix**; each proposal keeps the old value (the backup) and **Undo** puts it back; a rejected value is not proposed again. Table `data_fix_proposals`, rollback `scripts/rollback-0235-data-fix-queue.sql`. |
+| `oneProductsScreen` | Manage → Products opens **My products**; Inventory and Catalogue say "prices are changed in My products". **One 12-column Excel**: GoKesari Product ID · Your SKU · Product Name · Brand · Pack Size · Unit · Category · MRP · Online Price · In-shop Price · In Stock (Y/N) · Quantity, pre-filled, first three columns frozen. Upload: unchanged rows skipped, every changed column old → new (PR #705's preview with the left–right scrollbar), **In Stock Y/N**, **"Quantity is the stock" or "Add Quantity to the stock"**, and **download the rows with errors** (CSV with an Error column). The 42-column importer stays as the advanced import. |
+| `stockSwitch` (more) | My products bulk bar: **Same price for selected · Mark in stock · Pause** (next to Same stock and Discount off MRP). An MRP the owner enters for a packaged item without a master MRP is kept for that shop and **sent to Admin → MRP**; it never blocks going live (also in the setup step). The product importer starts rows without a quantity in stock. |
+| `onboardingSevenSteps` | One 7-step list on "Sell on GoKesari" and Seller Central (mobile + e-mail, GST / PAN, fee, shop type + licences, address + pin + hours + photo, **first products**, live; tagline "Live once your first products are added"). Seller Central's first card **"Add your first products — step 6 of 7"** shows N of 10 with Pick from the list · Snap a product · Upload Excel until customers can see the shop. |
+| `shopPageActions` | Shop page: three tiles (hours, pickup / delivery time, how to pay) and **Call · WhatsApp · Directions** (only the numbers the shopkeeper entered for customers). |
+| `compactShopList` | On phones the Shops list opens as compact rows (about five shops on the first screen) and the filter bar stays on one swipeable row. |
+| Voice price (not switched) | Each choice shows brand + name + pack; the same brand + name + pack + price appears once; equal labels at different prices show "now ₹X". |
+| Part D (not switched) | Home category tiles use stroke icons (32 px in a 64 px tile) instead of emoji; every `<Icon size>` in the code is on the scale; ESLint warns on off-scale `<Icon size>` and on raw `<svg width/height>`. |
+
+Migration 0235 also turns `oneProductsScreen`, `onboardingSevenSteps`, `shopPageActions` and `compactShopList` on for the test site only.
+
+### Phase 2 decisions
+
+10. **"SKU" column is "Your SKU", read-only on upload**: the parser already reads a column called SKU as the product id; a second id column would fight it.
+11. **Add to stock skips untouched cells**: the download pre-fills today's stock, so in "add" mode a cell still equal to today's stock adds nothing.
+12. **In Stock N with an unchanged quantity** sets stock to 0 (out of stock); a changed Quantity wins over the Y/N column.
+13. **Fix data needs operations' permissions** (shop fixes: shop update; product / brand fixes: product approval). Shop owners cannot apply them.
+14. **Shop type vs licence** is checked against the name only: licences are often "upload later", so the operator checks them before applying.
+15. **MRP from manufacturer / GS1 data is not filled**: GoKesari has no GS1 feed connected; owner-entered MRPs go to the existing Admin → MRP queue instead (blocked item).
+16. **Price history** keeps using the existing price history (user, old → new, reason) and stock ledger; the 24-hour undo is for the owner's "mark in stock" taps.
+
+## Still open
+
+The full visual redesigns of the eight screens (C1–C8) beyond the pieces above (compact shop rows, 2-column product grids with − 1 +, sticky category tabs, Seller Central order cards), infinite scroll on My products, and a native (non-WebView) app check.

@@ -2755,7 +2755,7 @@ export const RULES = {
   /* >>> docs/ux-audit-2026-11 (owner brief 29-Nov-2026): customer + seller UX audit fixes. All off = the site as before. */
   uxAudit2026: {
     description:
-      "UX audit fixes (docs/ux-audit-2026-11). shopVisibility: Shops near you, category pages and search list a shop only when it has at least minVisibleItems priced, in-stock items; the rest appear under \"Coming soon\" (the shop's own page and QR still work). showOutOfStock: out-of-stock items are shown greyed at the end of a shop's list instead of hidden. stockSwitch: products added without a quantity start in stock (quantity optional), and Seller Central home asks the owner to mark hidden (stock 0) items in stock and to price unpriced ones. checkoutPayments: pickup-only shops show the shop address with Directions instead of a delivery note, and checkout explains why cash on delivery is not offered. searchAllShops: search covers every shop near the customer by default (\"Delivers to me\" is a filter), matches shop types and Hindi / Marathi words and common spellings, and offers nearby shops of the matching type on no results. homeCategoryCounts: home category tiles show only shop types with a visible shop nearby, with a count; Grocery covers kirana, supermarket and convenience stores. hideUnavailableBanners: banners whose feature is off or has no shop behind it are hidden. hideInternalLabels: shop grade badges and the owner's personal name are not shown to customers. hoursNotSet: a shop without opening hours shows \"Hours not set\" instead of \"Open now\". noIdentityBeforeFirstOrder: a customer's first order needs only the verified mobile, not the Aadhaar / PAN check (the shop-owner check is unchanged). cartInBottomNav: the phone's bottom navigation is Home · Categories · Cart · Orders · Account (Cart in place of Compare).",
+      "UX audit fixes (docs/ux-audit-2026-11). shopVisibility: Shops near you, category pages and search list a shop only when it has at least minVisibleItems priced, in-stock items; the rest appear under \"Coming soon\" (the shop's own page and QR still work). showOutOfStock: out-of-stock items are shown greyed at the end of a shop's list instead of hidden. stockSwitch: products added without a quantity start in stock (quantity optional), and Seller Central home asks the owner to mark hidden (stock 0) items in stock and to price unpriced ones. checkoutPayments: pickup-only shops show the shop address with Directions instead of a delivery note, and checkout explains why cash on delivery is not offered. searchAllShops: search covers every shop near the customer by default (\"Delivers to me\" is a filter), matches shop types and Hindi / Marathi words and common spellings, and offers nearby shops of the matching type on no results. homeCategoryCounts: home category tiles show only shop types with a visible shop nearby, with a count; Grocery covers kirana, supermarket and convenience stores. hideUnavailableBanners: banners whose feature is off or has no shop behind it are hidden. hideInternalLabels: shop grade badges and the owner's personal name are not shown to customers. hoursNotSet: a shop without opening hours shows \"Hours not set\" instead of \"Open now\". noIdentityBeforeFirstOrder: a customer's first order needs only the verified mobile, not the Aadhaar / PAN check (the shop-owner check is unchanged). cartInBottomNav: the phone's bottom navigation is Home · Categories · Cart · Orders · Account (Cart in place of Compare). oneProductsScreen: prices and stock are changed in one place, My products — Manage → Products opens it, and Inventory / Catalogue point there for prices (Inventory keeps stock levels and the ledger). onboardingSevenSteps: one 7-step list everywhere (mobile + e-mail, GST / PAN, fee, shop type + licences, address + pin + hours + photo, first products, live) and an \"Add your first products\" card on Seller Central until the shop has minVisibleItems items customers can add. shopPageActions: the shop page shows three tiles (open until, pickup / delivery time, how to pay) and Call · WhatsApp · Directions buttons (only the numbers the shopkeeper entered for customers, rule shopContact). compactShopList: on phones the Shops list opens as compact rows (about five shops on the first screen) and its filters stay on one swipeable row.",
     schema: z.object({
       shopVisibility: z.boolean(),
       minVisibleItems: int(1, 200),
@@ -2769,6 +2769,10 @@ export const RULES = {
       hoursNotSet: z.boolean(),
       noIdentityBeforeFirstOrder: z.boolean(),
       cartInBottomNav: z.boolean(),
+      oneProductsScreen: z.boolean(),
+      onboardingSevenSteps: z.boolean(),
+      shopPageActions: z.boolean(),
+      compactShopList: z.boolean(),
     }),
     // Owner rule 25-Nov-2026: switches ON on the test site, OFF on gokesari.com until the owner says.
     defaults: {
@@ -2784,6 +2788,10 @@ export const RULES = {
       hoursNotSet: false,
       noIdentityBeforeFirstOrder: false,
       cartInBottomNav: false,
+      oneProductsScreen: false,
+      onboardingSevenSteps: false,
+      shopPageActions: false,
+      compactShopList: false,
     },
   },
   /* <<< docs/ux-audit-2026-11 */

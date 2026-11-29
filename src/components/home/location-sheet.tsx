@@ -137,7 +137,7 @@ export function LocationSheet({
                     onClick={() => choose({ addressId: a.id }, a.id)}
                     className="flex min-h-12 w-full items-center gap-3 rounded-xl border border-cream-200 px-3 text-left text-sm text-ink-900 hover:bg-cream-100 disabled:opacity-60"
                   >
-                    <Icon name="map-pin" size={18} className="shrink-0 text-kesari-700" />
+                    <Icon name="map-pin" size={20} className="shrink-0 text-kesari-700" />
                     <span className="min-w-0 truncate">{a.label}</span>
                   </button>
                 </li>

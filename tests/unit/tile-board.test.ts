@@ -241,9 +241,10 @@ describe("menu definitions", () => {
     // Smart shopping dashboard (docs/smart-shopping-2026-11): admin +1, Reports → "Smart shopping" (operator: under Order support → more).
     // HDMS (docs/hdms-2026-11): admin +7, the Delivery management hub's board items (the rest under "more").
     // Sign-in security (docs/sms-2fa-2026-11): admin +1, Settings → "Sign-in security".
-    expect(ADMIN_MENUS.reduce((n, m) => n + m.items.length, 0)).toBe(47);
-    // HDMS: operator +1, Riders → "Partner deliveries".
-    expect(OPERATOR_MENUS.reduce((n, m) => n + m.items.length, 0)).toBe(29);
+    // Fix data (docs/ux-audit-2026-11): admin +1 and operator +1, next to MRP.
+    expect(ADMIN_MENUS.reduce((n, m) => n + m.items.length, 0)).toBe(48);
+    // HDMS: operator +1, Riders → "Partner deliveries". Fix data (docs/ux-audit-2026-11): operator +1.
+    expect(OPERATOR_MENUS.reduce((n, m) => n + m.items.length, 0)).toBe(30);
   });
 
   it("keep every group to at most seven entries on the board (Hick's law)", () => {
