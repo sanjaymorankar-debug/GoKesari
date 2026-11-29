@@ -31,6 +31,7 @@ import { listJoin } from "@/lib/shop-document-rules";
 import { db, type DbClient } from "@/server/db";
 import { sellerVerifications, shops, type Shop, type UserRole } from "@/server/db/schema";
 import { AUDIT_ACTIONS, recordAudit } from "./audit";
+import { isFeatureEnabled } from "./feature-flags";
 import { getRule } from "./settings";
 import { hasDocumentWaiver, isDocumentsLaterShop, isWizardRegisteredShop, missingMandatoryDocuments } from "./shop-onboarding";
 import { requirementsOnFile, type RequirementOnFile } from "./shop-document-rules";
@@ -95,6 +96,11 @@ export async function shopDocumentGate(
     const mustHaveDocs = await wizardMustHaveMissing(shop, docs, client);
     const fssaiNeeded = mustHaveDocs.some((d) => d.key === "FSSAI");
     const covers = wizardDocumentsAfterGoLive(docs);
+    // Owner, 29-Nov-2026 (Ekta Foods): with the new onboarding on (flag onboarding_v2), licences — FSSAI and the
+    // other must-haves included — are uploaded later, so they no longer hold up the fee of a registration begun on
+    // the original form. Go-live still needs them on file, or an admin's "Approve without documents" (the 30-day
+    // FSSAI waiver, with its reminders and suspension).
+    const licencesLater = mustHaveDocs.length > 0 && (await isFeatureEnabled("onboarding_v2").catch(() => false));
     return {
       verified,
       missing: fssaiNeeded && !missing.includes("FSSAI") ? [...missing, "FSSAI"] : missing,
@@ -102,7 +108,7 @@ export async function shopDocumentGate(
       promisedAt: shop.documentsPromisedAt,
       dueAt: shop.documentsDueAt,
       waived,
-      canPay: waived || (identityOk && mustHaveDocs.length === 0 && (covers.length === 0 || promised)),
+      canPay: waived || (identityOk && (mustHaveDocs.length === 0 || licencesLater) && (covers.length === 0 || promised)),
       canPromise: identityOk && covers.length > 0 && !promised,
       fssaiNeeded,
       mustHave: mustHaveDocs.map((d) => d.label),
