@@ -55,6 +55,7 @@ export default async function AdminDealersPage({ searchParams }: { searchParams:
         <Link className="font-semibold text-kesari-800 underline" href="/admin/dealers/schemes">Schemes</Link> ·{" "}
         <Link className="font-semibold text-kesari-800 underline" href="/admin/dealers/commission">Commission, rating & payouts</Link> ·{" "}
         <Link className="font-semibold text-kesari-800 underline" href="/admin/franchise">Franchise (territories)</Link> ·{" "}
+        <Link className="font-semibold text-kesari-800 underline" href="/admin/dealers/earnings">Earnings report</Link> ·{" "}
         <Link className="font-semibold text-kesari-800 underline" href="/admin/dealers/promote">Promote to dealer / super dealer</Link> ·{" "}
         <Link className="font-semibold text-kesari-800 underline" href="/admin/dealers/referral-moves">Referral moves</Link> ·{" "}
         <Link className="font-semibold text-kesari-800 underline" href="/admin/dealers/claims">Attribution claims</Link> — dealers who say a shop is theirs. · <Link className="font-semibold text-kesari-800 underline" href="/admin/dealers/analytics">Coverage & analytics</Link>
