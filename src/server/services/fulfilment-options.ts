@@ -99,6 +99,10 @@ export interface DeliveryStaffView {
   idDocumentType: string | null;
   idDocumentLast4: string | null;
   kycStatus: string;
+  /** docs/shop-staff-duty-2026-11 (rule shopStaffDuty): when this duty started, the last phone location's time, who changed it last. */
+  onDutySince: string | null;
+  lastLocationAt: string | null;
+  dutyChangedBy: string | null;
 }
 
 const toStaffView = (row: ShopDeliveryStaff): DeliveryStaffView => ({
@@ -111,6 +115,9 @@ const toStaffView = (row: ShopDeliveryStaff): DeliveryStaffView => ({
   idDocumentType: row.idDocumentType,
   idDocumentLast4: row.idDocumentLast4,
   kycStatus: row.kycStatus,
+  onDutySince: row.onDutySince?.toISOString() ?? null,
+  lastLocationAt: row.lastLocationAt?.toISOString() ?? null,
+  dutyChangedBy: row.dutyChangedBy ?? null,
 });
 
 function parseStaffInput(input: { name: string; mobile: string }): { name: string; phoneE164: string } {
@@ -196,6 +203,8 @@ export async function updateDeliveryStaff(
     .set({
       name: parsed.name,
       phoneE164: parsed.phoneE164,
+      // docs/shop-staff-duty-2026-11: a new mobile is a new person — the old account's link goes.
+      ...(parsed.phoneE164 !== current.phoneE164 ? { linkedUserId: null } : {}),
       ...(patch.isActive === undefined
         ? {}
         : { isActive: patch.isActive, deactivatedAt: patch.isActive ? null : new Date() }),

@@ -54,6 +54,7 @@ const APP_LINK_PATH_PREFIXES = [
   "/dairy",
   "/delivery/",
   "/delivery-partner",
+  "/delivery-staff",
   "/disputes",
   "/gig",
   "/grievance",

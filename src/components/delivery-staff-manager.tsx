@@ -29,7 +29,43 @@ const T = {
   edit: L("Edit", "बदलें", "बदला"),
   deactivate: L("Deactivate", "निष्क्रिय करें", "निष्क्रिय करा"),
   reactivate: L("Reactivate", "फिर से सक्रिय करें", "पुन्हा सक्रिय करा"),
+  // docs/shop-staff-duty-2026-11 (rule shopStaffDuty)
+  onDuty: L("On duty", "ड्यूटी पर", "ड्युटीवर"),
+  offDuty: L("Off duty", "ड्यूटी से बाहर", "ड्युटीबाहेर"),
+  stale: L("On duty — location stopped", "ड्यूटी पर — लोकेशन रुकी", "ड्युटीवर — लोकेशन थांबले"),
+  since: L("since {time}", "{time} से", "{time} पासून"),
+  locationAgo: L("location {n} min ago", "लोकेशन {n} मिनट पहले", "लोकेशन {n} मिनिटांपूर्वी"),
+  autoOff: L("taken off duty: location stopped", "लोकेशन रुकने से ड्यूटी से हटाए गए", "लोकेशन थांबल्याने ड्युटीबाहेर"),
+  onDutyNow: L("On duty now: {n} of {total}", "अभी ड्यूटी पर: {total} में से {n}", "आत्ता ड्युटीवर: {total} पैकी {n}"),
+  selfHint: L(
+    "Your delivery people go on duty themselves: on their phone they sign in with the mobile number you saved here and open {url}. Going on duty needs their location; if it stops for {n} minutes they go off duty automatically.",
+    "आपके डिलीवरी वाले खुद ड्यूटी पर आते हैं: अपने फ़ोन पर यहाँ सेव किए मोबाइल नंबर से साइन इन करके {url} खोलें। ड्यूटी पर आने के लिए उनकी लोकेशन चाहिए; {n} मिनट तक लोकेशन न मिले तो वे अपने आप ड्यूटी से हट जाते हैं।",
+    "तुमचे डिलिव्हरी करणारे स्वतः ड्युटीवर येतात: त्यांच्या फोनवर इथे सेव केलेल्या मोबाइल नंबरने साइन इन करून {url} उघडा. ड्युटीवर येण्यासाठी त्यांचे लोकेशन लागते; {n} मिनिटे लोकेशन न मिळाल्यास ते आपोआप ड्युटीबाहेर जातात.",
+  ),
+  markOff: L("Mark off duty", "ड्यूटी से हटाएँ", "ड्युटीबाहेर करा"),
+  markOn: L("Mark on duty", "ड्यूटी पर करें", "ड्युटीवर करा"),
 } as const;
+
+/** docs/shop-staff-duty-2026-11: rule shopStaffDuty as the page read it, and the server's clock for "x min ago". */
+export interface StaffDutySettings {
+  enabled: boolean;
+  maxLocationAgeMinutes: number;
+  /** ISO time the page was rendered (keeps server and browser text the same). */
+  now: string;
+}
+
+type DutyState = "ON_DUTY" | "STALE" | "OFF_DUTY";
+
+function dutyStateOf(member: DeliveryStaffRow, duty: StaffDutySettings): DutyState {
+  if (!member.isActive || !member.isAvailable) return "OFF_DUTY";
+  if (!member.lastLocationAt) return "STALE";
+  const age = new Date(duty.now).getTime() - new Date(member.lastLocationAt).getTime();
+  return age <= duty.maxLocationAgeMinutes * 60_000 ? "ON_DUTY" : "STALE";
+}
+
+function istClock(iso: string): string {
+  return new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Kolkata" });
+}
 
 export interface DeliveryStaffRow {
   id: string;
@@ -42,6 +78,10 @@ export interface DeliveryStaffRow {
   idDocumentType?: string | null;
   idDocumentLast4?: string | null;
   kycStatus?: string;
+  /** docs/shop-staff-duty-2026-11 — optional so older callers keep working. */
+  onDutySince?: string | null;
+  lastLocationAt?: string | null;
+  dutyChangedBy?: string | null;
 }
 
 const VEHICLES = [
@@ -64,7 +104,19 @@ const KYC_LABEL: Record<string, string> = { NOT_SUBMITTED: "ID not given", SUBMI
  * The shop's own delivery people (docs/four-features-2026-10, feature 1):
  * add, edit, deactivate / reactivate. Only name and mobile are kept.
  */
-export function DeliveryStaffManager({ shopId, staff, lang = "en" }: { shopId: string; staff: DeliveryStaffRow[]; /** Module 6: board language. */ lang?: Lang }) {
+export function DeliveryStaffManager({
+  shopId,
+  staff,
+  lang = "en",
+  duty,
+}: {
+  shopId: string;
+  staff: DeliveryStaffRow[];
+  /** Module 6: board language. */
+  lang?: Lang;
+  /** docs/shop-staff-duty-2026-11: present while rule shopStaffDuty is on. */
+  duty?: StaffDutySettings;
+}) {
   const router = useRouter();
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
@@ -130,6 +182,19 @@ export function DeliveryStaffManager({ shopId, staff, lang = "en" }: { shopId: s
         {notice ? <p className="mt-2 text-sm text-leaf-700">{notice}</p> : null}
       </Card>
 
+      {duty?.enabled ? (
+        <Card className="space-y-1 p-4" data-testid="staff-duty-summary">
+          <p className="text-sm font-semibold text-ink-900">
+            {tr(T.onDutyNow, lang)
+              .replace("{n}", String(staff.filter((m) => dutyStateOf(m, duty) === "ON_DUTY").length))
+              .replace("{total}", String(staff.filter((m) => m.isActive).length))}
+          </p>
+          <p className="text-xs text-ink-600">
+            {tr(T.selfHint, lang).replace("{url}", "gokesari.com/delivery-staff/duty").replace("{n}", String(duty.maxLocationAgeMinutes))}
+          </p>
+        </Card>
+      ) : null}
+
       {staff.length === 0 ? (
         <EmptyState title={tr(T.none, lang)} description={tr(T.noneText, lang)} />
       ) : (
@@ -140,6 +205,7 @@ export function DeliveryStaffManager({ shopId, staff, lang = "en" }: { shopId: s
               member={member}
               busy={busy}
               lang={lang}
+              duty={duty}
               onSave={(patch) => send(`/api/shops/${shopId}/delivery-staff/${member.id}`, "PATCH", patch, tr(T.saveFailed, lang))}
               onProfile={(patch) => send(`/api/shops/${shopId}/delivery-staff/${member.id}/profile`, "PATCH", patch, tr(T.saveFailed, lang))}
             />
@@ -154,12 +220,14 @@ function StaffRow({
   member,
   busy,
   lang,
+  duty,
   onSave,
   onProfile,
 }: {
   member: DeliveryStaffRow;
   busy: boolean;
   lang: Lang;
+  duty?: StaffDutySettings;
   onSave: (patch: { name?: string; mobile?: string; isActive?: boolean }) => Promise<boolean>;
   onProfile: (patch: { isAvailable?: boolean; vehicleType?: string | null; idDocumentType?: string | null; idDocumentNumber?: string | null }) => Promise<boolean>;
 }) {
@@ -201,8 +269,9 @@ function StaffRow({
           <div>
             <p className="font-medium text-ink-900">
               {member.name} {member.isActive ? null : <Badge tone="warning">{tr(T.deactivated, lang)}</Badge>}{" "}
-              {member.isActive && member.isAvailable === false ? <Badge tone="neutral">off duty</Badge> : null}
+              {member.isActive && member.isAvailable === false && !duty?.enabled ? <Badge tone="neutral">off duty</Badge> : null}
             </p>
+            {member.isActive && duty?.enabled ? <DutyLine member={member} duty={duty} lang={lang} /> : null}
             <p className="text-sm text-ink-500">{member.phoneE164.replace(/^\+91/, "+91 ")}</p>
             {member.kycStatus ? (
               <p className="text-xs text-ink-500">
@@ -213,9 +282,10 @@ function StaffRow({
             ) : null}
           </div>
           <div className="flex flex-wrap gap-2">
-            {member.isActive && member.isAvailable !== undefined ? (
+            {/* Rule shopStaffDuty on: only the person goes on duty (from their phone); the shop can take them off. */}
+            {member.isActive && member.isAvailable !== undefined && (!duty?.enabled || member.isAvailable) ? (
               <Button size="sm" variant="secondary" disabled={busy} onClick={() => void onProfile({ isAvailable: !member.isAvailable })}>
-                {member.isAvailable ? "Mark off duty" : "Mark on duty"}
+                {tr(member.isAvailable ? T.markOff : T.markOn, lang)}
               </Button>
             ) : null}
             {member.kycStatus !== undefined ? (
@@ -277,5 +347,24 @@ function StaffRow({
         </form>
       ) : null}
     </div>
+  );
+}
+
+function DutyLine({ member, duty, lang }: { member: DeliveryStaffRow; duty: StaffDutySettings; lang: Lang }) {
+  const state = dutyStateOf(member, duty);
+  const minutes = member.lastLocationAt
+    ? Math.max(0, Math.round((new Date(duty.now).getTime() - new Date(member.lastLocationAt).getTime()) / 60_000))
+    : null;
+  const parts: string[] = [];
+  if (state !== "OFF_DUTY" && member.onDutySince) parts.push(tr(T.since, lang).replace("{time}", istClock(member.onDutySince)));
+  if (state !== "OFF_DUTY" && minutes != null) parts.push(tr(T.locationAgo, lang).replace("{n}", String(minutes)));
+  if (state === "OFF_DUTY" && member.dutyChangedBy === "AUTO") parts.push(tr(T.autoOff, lang));
+  return (
+    <p className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-ink-600" data-testid="staff-duty-line" data-state={state}>
+      <Badge tone={state === "ON_DUTY" ? "success" : state === "STALE" ? "warning" : "neutral"}>
+        {tr(state === "ON_DUTY" ? T.onDuty : state === "STALE" ? T.stale : T.offDuty, lang)}
+      </Badge>
+      {parts.join(" · ")}
+    </p>
   );
 }
