@@ -70,7 +70,10 @@ export function ShopGridView({
 }) {
   const [view, setView] = useState<ViewMode>("grid");
   useEffect(() => {
-    if (phoneList && !rail && typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches) setView("list");
+    if (!phoneList || rail || !window.matchMedia("(max-width: 639px)").matches) return;
+    // After hydration (the server renders the grid), so the first paint matches the server's.
+    const t = window.setTimeout(() => setView("list"), 0);
+    return () => window.clearTimeout(t);
   }, [phoneList, rail]);
   const [type, setType] = useState<string | null>(null);
   const [toggles, setToggles] = useState<Toggle[]>([]);
