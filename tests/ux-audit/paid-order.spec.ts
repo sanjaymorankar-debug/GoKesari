@@ -25,6 +25,7 @@ test("customer: search → add → pay online (sandbox) — order placed", async
   const t0 = Date.now();
   const ctx = await as("customer");
   const milk = world().listings.milk;
+  if (!milk) throw new Error("the staging world has no milk listing");
   const search = await call(ctx, "GET", `/search?q=${encodeURIComponent("milk")}`);
   expect(search.status).toBe(200);
   await clearCart("customer");
