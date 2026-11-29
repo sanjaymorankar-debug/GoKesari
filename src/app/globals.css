@@ -39,6 +39,16 @@
 }
 
 :root {
+  /* docs/ux-audit-2026-11 (Part D): icon scale and the audit's colours. */
+  --icon-xs: 16px;
+  --icon-sm: 20px;
+  --icon-md: 24px;
+  --icon-lg: 32px;
+  --gk-kesari-action: #c2410c;
+  --gk-cream: #fff8f1;
+  --gk-card-line: #f1e4d6;
+  --gk-text: #1c1917;
+  --gk-text-2: #57534e;
   --background: var(--color-cream-50);
   --foreground: var(--color-ink-900);
 

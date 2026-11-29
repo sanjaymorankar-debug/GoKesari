@@ -14042,3 +14042,26 @@ export const shopReviewFlags = pgTable(
 );
 export type ShopReviewFlag = typeof shopReviewFlags.$inferSelect;
 /* <<< 0232 */
+
+/* >>> docs/ux-audit-2026-11 (0234): "Notify me" on a shop still setting up, or on an out-of-stock item. */
+export const notifyRequests = pgTable(
+  "notify_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    shopId: uuid("shop_id").references(() => shops.id, { onDelete: "cascade" }),
+    shopProductId: uuid("shop_product_id").references(() => shopProducts.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    notifiedAt: timestamp("notified_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("notify_requests_open_shop_uq").on(t.userId, t.shopId).where(sql`${t.notifiedAt} IS NULL AND ${t.shopId} IS NOT NULL`),
+    uniqueIndex("notify_requests_open_item_uq").on(t.userId, t.shopProductId).where(sql`${t.notifiedAt} IS NULL AND ${t.shopProductId} IS NOT NULL`),
+    index("notify_requests_open_idx").on(t.createdAt).where(sql`${t.notifiedAt} IS NULL`),
+    check("notify_requests_one_target", sql`(${t.shopId} IS NULL) <> (${t.shopProductId} IS NULL)`),
+  ],
+);
+export type NotifyRequest = typeof notifyRequests.$inferSelect;
+/* <<< docs/ux-audit-2026-11 */

@@ -7,6 +7,8 @@
  * on add-to-cart, at checkout, and on every subscription order generation.
  * Nothing bypasses it.
  */
+import { newListingStockDefaults } from "@/server/ux-audit/stock-defaults";
+import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { and, asc, desc, eq, getTableColumns, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
 
 import {
@@ -500,6 +502,8 @@ export async function createProductForShop(
           : false,
         isActive: true,
         isAvailable: input.isAvailable ?? true,
+        // docs/ux-audit-2026-11: no quantity on this path — in stock, quantity optional (switch on).
+        ...(await newListingStockDefaults(false)),
       })
       .returning();
 
@@ -818,7 +822,7 @@ export async function createShopProduct(
     offlinePricePaise: input.offlinePricePaise ?? null,
     onlineSaleEnabled: input.onlineSaleEnabled,
     offlineSaleEnabled: input.offlineSaleEnabled,
-    trackInventory: input.trackInventory ?? true,
+    trackInventory: input.trackInventory ?? (await newListingStockDefaults(input.onlineStock != null || input.offlineStock != null)).trackInventory ?? true,
     onlineStock: roundStock(input.onlineStock ?? 0),
     offlineStock: roundStock(input.offlineStock ?? 0),
     isActive: input.isActive ?? true,
@@ -1217,6 +1221,8 @@ interface StorefrontFilters {
   matchBrands?: boolean;
   /** Only products of this brand (the brand filter on /search and the /brand/[slug] page). */
   brandId?: string;
+  /** docs/ux-audit-2026-11 (A2): also out-of-stock listings (sorted after the buyable ones). */
+  includeOutOfStock?: boolean;
   /** Only these catalogue products (favourites, barcode matches). */
   productIds?: readonly string[];
 }
@@ -1235,6 +1241,15 @@ export const storefrontLive = sql<boolean>`(NOT ${shopProducts.ownerPaused}
   AND (NOT ${shopProducts.trackInventory}
        OR CASE WHEN ${shopProducts.onlineSaleEnabled} THEN ${shopProducts.onlineStock} > 0 ELSE ${shopProducts.offlineStock} > 0 END))`;
 
+/**
+ * docs/ux-audit-2026-11 (A2): storefrontLive without its stock half — a listing that is live
+ * except that its tracked stock has run out. Shown greyed with "Notify me" while rule
+ * uxAudit2026.showOutOfStock is on (callers pass `includeOutOfStock`).
+ */
+const storefrontLiveAnyStock = sql<boolean>`(NOT ${shopProducts.ownerPaused}
+  AND (${shopProducts.onlinePricePaise} IS NOT NULL OR ${shopProducts.offlinePricePaise} IS NOT NULL)
+  AND (${shopProducts.onlineSaleEnabled} OR ${shopProducts.offlineSaleEnabled}))`;
+
 /** What makes a listing visible to customers, plus the caller's filters. */
 function storefrontConditions(options: StorefrontFilters) {
   const conditions = [
@@ -1246,7 +1261,7 @@ function storefrontConditions(options: StorefrontFilters) {
     eq(products.isActive, true),
     // A listing is on sale only while its shop carries the product's category.
     shopCarriesProductCategory(shopProducts.shopId, products.categoryId),
-    storefrontLive,
+    options.includeOutOfStock ? storefrontLiveAnyStock : storefrontLive,
   ];
 
   if (options.department) {
@@ -1296,7 +1311,7 @@ function storefrontConditions(options: StorefrontFilters) {
  * products each has. The shop page shows one category at a time from this, so
  * a category beyond the first 100 products still gets its tab (TC-CAT-050).
  */
-export async function listStorefrontCategories(shopId: string): Promise<{ categoryId: string; categoryName: string; count: number }[]> {
+export async function listStorefrontCategories(shopId: string, options: { includeOutOfStock?: boolean } = {}): Promise<{ categoryId: string; categoryName: string; count: number }[]> {
   const rows = await db
     .select({
       categoryId: productCategories.id,
@@ -1307,7 +1322,7 @@ export async function listStorefrontCategories(shopId: string): Promise<{ catego
     .innerJoin(products, eq(shopProducts.productId, products.id))
     .innerJoin(productCategories, eq(products.categoryId, productCategories.id))
     .innerJoin(shops, eq(shopProducts.shopId, shops.id))
-    .where(and(...storefrontConditions({ shopId })))
+    .where(and(...storefrontConditions({ shopId, includeOutOfStock: options.includeOutOfStock })))
     .groupBy(productCategories.id, productCategories.name, productCategories.sortOrder)
     .orderBy(asc(productCategories.sortOrder), asc(productCategories.name));
   return rows;
@@ -1355,6 +1370,8 @@ export async function listStorefrontProducts(
     .limit(Math.min(options.limit ?? 24, 100))
     .offset(options.offset ?? 0);
 
+  // docs/ux-audit-2026-11 (A8): the owner's personal name is not a customer heading.
+  const hideOwner = (await uxAuditFlags()).hideInternalLabels;
   return rows.map((r) => ({
     shopProductId: r.sp.id,
     productId: r.product.id,
@@ -1376,7 +1393,7 @@ export async function listStorefrontProducts(
     subscribable: r.product.subscribable,
     shopId: r.shop.id,
     shopName: r.shop.name,
-    shopOwnerName: r.shop.ownerName,
+    shopOwnerName: hideOwner ? "" : r.shop.ownerName,
     shopSlug: r.shop.slug,
     shopClassification: r.shop.classification,
     shortDescription: effectiveDescriptions(r.sp, r.product.description).shortDescription,

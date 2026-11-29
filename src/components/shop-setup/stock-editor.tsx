@@ -63,11 +63,12 @@ function sameDraft(a: Draft, b: Draft): boolean {
   return a.price.trim() === b.price.trim() && a.stock.trim() === b.stock.trim() && a.mrp.trim() === b.mrp.trim();
 }
 
-function problems(row: ListingRow, d: Draft): { price?: string; stock?: string; mrp?: string } {
+function problems(row: ListingRow, d: Draft, mrpOptional = false): { price?: string; stock?: string; mrp?: string } {
   const out: { price?: string; stock?: string; mrp?: string } = {};
   if (d.stock.trim() !== "") out.stock = stockQuantityProblem(Number(d.stock), row.kind, "Stock") ?? undefined;
   if (d.mrp.trim() !== "" && !(Number(d.mrp) > 0)) out.mrp = "MRP must be more than 0.";
-  else if (d.mrp.trim() === "" && row.kind === "PACKAGED" && d.price.trim() !== "") out.mrp = "Enter the MRP to go live.";
+  // docs/ux-audit-2026-11 (B): a missing MRP never blocks going live (rule uxAudit2026.stockSwitch).
+  else if (!mrpOptional && d.mrp.trim() === "" && row.kind === "PACKAGED" && d.price.trim() !== "") out.mrp = "Enter the MRP to go live.";
   if (d.price.trim() !== "") {
     const price = Number(d.price);
     const mrp = d.mrp.trim() !== "" ? Number(d.mrp) : null;
@@ -83,7 +84,10 @@ export function StockEditor({
   mode,
   needsHref,
   productsHref,
+  mrpOptional = false,
 }: {
+  /** docs/ux-audit-2026-11 (B): the MRP may be left empty (it goes to the admin MRP queue). */
+  mrpOptional?: boolean;
   shopId: string;
   rows: ListingRow[];
   mode: "setup" | "manage";
@@ -129,7 +133,7 @@ export function StockEditor({
   const dirtyCount = dirtyIds.length;
   // In setup every row is saved; in My products only the edited ones, so old gaps never block a save.
   const counts = (r: ListingRow) => mode === "setup" || isDirty(r.shopProductId);
-  const hasProblems = rows.some((r) => counts(r) && Object.values(problems(r, draftOf(r.shopProductId))).some(Boolean));
+  const hasProblems = rows.some((r) => counts(r) && Object.values(problems(r, draftOf(r.shopProductId), mrpOptional)).some(Boolean));
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -475,7 +479,7 @@ export function StockEditor({
         {pageRows.map((r) => {
           const d = draftOf(r.shopProductId);
           const edited = isDirty(r.shopProductId);
-          const p = counts(r) ? problems(r, d) : {};
+          const p = counts(r) ? problems(r, d, mrpOptional) : {};
           const stockLabel = r.kind === "LOOSE" ? `Stock (${r.unit})` : "Stock (packs)";
           return (
             <div

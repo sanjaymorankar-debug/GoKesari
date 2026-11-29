@@ -29,6 +29,7 @@
  * Provider calls happen outside any transaction; a provider outage never
  * marks someone as failed for good — they can simply try again.
  */
+import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { randomUUID } from "node:crypto";
 
 import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
@@ -305,6 +306,8 @@ async function verifiedRowOf(userId: string): Promise<IdentityVerification | nul
 /** Checkout: a customer's first order needs a verified identity (flag on). Never asked again once verified. */
 export async function assertIdentityVerifiedForCheckout(userId: string): Promise<void> {
   if (!(await isIdentityVerificationOn("CUSTOMER"))) return;
+  // docs/ux-audit-2026-11 (A3): a verified mobile is enough for a customer's order.
+  if ((await uxAuditFlags()).noIdentityBeforeFirstOrder) return;
   if (await isIdentityVerified(userId)) return;
   throw conflict("Verify your identity once before your first order — it takes a minute.", {
     needsIdentityVerification: true,

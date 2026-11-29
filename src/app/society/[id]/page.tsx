@@ -42,7 +42,7 @@ export default async function SocietyDashboardPage({ params }: { params: Promise
   if (!data) notFound();
   const { society, myRole, members, riders, partnerShops, recentOrders } = data;
   const isAdmin = myRole === "ADMIN" || myRole === "PLATFORM";
-  const nearbyShops = isAdmin ? await searchShops({ pincode: society.pincode, deliveryOnly: true, limit: 30 }) : [];
+  const nearbyShops = isAdmin ? await searchShops({ pincode: society.pincode, deliveryOnly: true, limit: 30, includeComingSoon: true }) : [];
   // C2: an unverified society cannot list riders (the server refuses it too).
   const ridersLocked = society.status !== "VERIFIED" && (await getRule("societyRiders")).requireVerifiedSociety;
   const partnerIds = new Set(partnerShops.map((s) => s.shopId));

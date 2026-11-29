@@ -449,6 +449,9 @@ export const TEMPLATES: Record<string, Template> = {
     "Your {{frequency}} list \"{{listName}}\" is due. Update the quantities and order it in a minute.",
     false,
   ),
+  // docs/ux-audit-2026-11: "Notify me"
+  [T.NOTIFY_SHOP_READY]: t("{{shopName}} is open for orders", "{{shopName}} has added its products on GoKesari. Have a look and order.", false),
+  [T.NOTIFY_ITEM_BACK]: t("Back in stock: {{productName}}", "{{productName}} is back in stock at {{shopName}}.", false),
   // docs/dealer-programme
   [T.DEALER_APPLICATION_RECEIVED]: t(
     "Dealer application received",

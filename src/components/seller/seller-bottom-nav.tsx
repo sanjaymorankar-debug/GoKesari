@@ -82,14 +82,16 @@ export function SellerBottomNav({ lang, counts, pathname, onMore, moreOpen }: { 
   useEffect(() => {
     try {
       // Automated browsers (QA runs) never see it: it would cover the page they drive.
-      if (!navigator.webdriver && !window.localStorage.getItem(TOUR_KEY)) {
+      // docs/ux-audit-2026-11: only on Seller Central home — on Products, Orders… it covered the page being used.
+      const onHome = pathname === "/shop" || pathname === "/shop/";
+      if (onHome && !navigator.webdriver && !window.localStorage.getItem(TOUR_KEY)) {
         const t = setTimeout(() => setTourStep(0), 600);
         return () => clearTimeout(t);
       }
     } catch {
       /* private mode: no tour */
     }
-  }, []);
+  }, [pathname]);
 
   const endTour = () => {
     setTourStep(null);

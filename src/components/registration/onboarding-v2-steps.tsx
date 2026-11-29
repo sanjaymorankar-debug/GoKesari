@@ -275,7 +275,11 @@ export function FeeStep({ v2, ownerName, onError }: { v2: V2State; ownerName: st
   }
   const rejected = v2.fee.payLater?.status === "REJECTED";
   return (
-    <V2Card title="Pay the registration fee" intro="Your business is verified. Confirm your shop's name, choose your annual turnover and pay online (UPI, card or net banking).">
+    <V2Card
+      title="Pay the registration fee"
+      // docs/ux-audit-2026-11: the turnover choice is mentioned only when fees by turnover are on (the field shows only then).
+      intro={v2.fee.byTurnover ? "Your business is verified. Confirm your shop's name, choose your annual turnover and pay online (UPI, card or net banking)." : "Your business is verified. Confirm your shop's name and pay online (UPI, card or net banking)."}
+    >
       {rejected ? (
         <Alert tone="warning" title="Pay later was not approved">
           {v2.fee.payLater?.decisionNote ? `${v2.fee.payLater.decisionNote} — ` : ""}please pay the registration fee to continue.

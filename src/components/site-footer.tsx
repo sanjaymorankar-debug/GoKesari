@@ -11,7 +11,8 @@ import { LEGAL_ENTITY } from "@/lib/legal-docs";
  * then a bottom bar with the language switch and the company line
  * (legal name and GSTIN). Every page keeps the same links it had.
  */
-export function SiteFooter({ lang = "en" }: { lang?: Lang }) {
+/** docs/ux-audit-2026-11 (A8): `hideDrafts` leaves out documents still in draft (the Social Welfare Policy). */
+export function SiteFooter({ lang = "en", hideDrafts = false }: { lang?: Lang; hideDrafts?: boolean }) {
   const columns: FooterColumn[] = [
     {
       key: "company",
@@ -19,7 +20,7 @@ export function SiteFooter({ lang = "en" }: { lang?: Lang }) {
       links: [
         { href: "/about", label: tr(HOME.aboutUs, lang) },
         { href: "/contact", label: tr(HOME.contactUs, lang) },
-        { href: "/legal/social-welfare-policy", label: tr(HOME.socialWelfarePolicy, lang) },
+        ...(hideDrafts ? [] : [{ href: "/legal/social-welfare-policy", label: tr(HOME.socialWelfarePolicy, lang) }]),
       ],
     },
     {

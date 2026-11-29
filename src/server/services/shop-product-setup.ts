@@ -4,6 +4,7 @@
  * anything; a picked product waits as Needs Stock until the owner gives it a
  * quantity, and quantities on existing listings are changed only on request.
  */
+import { newListingStockDefaults, stockSwitchOn } from "@/server/ux-audit/stock-defaults";
 import { and, asc, eq, ilike, inArray, isNull, or, sql, type SQL } from "drizzle-orm";
 
 import { AppError, notFound, validationFailed } from "@/lib/errors";
@@ -273,6 +274,8 @@ export async function addPickedProducts(
     const removed = existing.filter((e) => e.deletedAt).map((e) => e.id);
     // docs/flows-v3/wave2.md (flag flow_f13): new listings start at the default stock (100) instead of Needs Stock.
     const startStock = (await flowOn("flow_f13")) ? (await flowsV3Rule()).defaultListingStock : 0;
+    // docs/ux-audit-2026-11: with the stock switch on, picked items start in stock with no quantity to type.
+    const switchDefaults = await newListingStockDefaults(startStock > 0);
 
     let added = 0;
     for (let i = 0; i < fresh.length; i += INSERT_BATCH) {
@@ -291,6 +294,7 @@ export async function addPickedProducts(
               onlineStock: startStock,
               offlineStock: 0,
               stockPending: startStock <= 0,
+              ...switchDefaults,
             };
           }),
         )
@@ -519,7 +523,11 @@ export async function saveListingEdits(
           });
         }
         if (stock != null) {
-          await tx.update(shopProducts).set({ stockPending: false, updatedAt: new Date() }).where(eq(shopProducts.id, edit.shopProductId));
+          // docs/ux-audit-2026-11: a quantity typed in means the quantity is tracked again.
+          await tx
+            .update(shopProducts)
+            .set({ stockPending: false, ...((await stockSwitchOn()) ? { trackInventory: true } : {}), updatedAt: new Date() })
+            .where(eq(shopProducts.id, edit.shopProductId));
         }
       });
     } catch (error) {

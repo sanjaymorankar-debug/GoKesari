@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { notFound } from "next/navigation";
 
 import { MrpDisputeForm } from "@/components/mrp-dispute-form";
@@ -20,7 +21,7 @@ import { listReferencesForProduct } from "@/server/services/price-references";
 import { PRICE_REFERENCES_DROPPED } from "@/lib/price-references-drop"; // batch-2026-10 WS-A
 import { galleryFor } from "@/server/services/product-images";
 import { effectiveDescriptions } from "@/lib/product-text";
-import { serviceableShopIds } from "@/server/services/serviceability";
+import { listNearbyShops, serviceableShopIds } from "@/server/services/serviceability";
 import { isLocalPriceComparisonEnabled } from "@/server/services/price-comparison";
 import { listShopsForOwner } from "@/server/services/shops";
 import { eq } from "drizzle-orm";
@@ -93,6 +94,11 @@ export default async function ProductComparePage({
     getBoardLang(),
   ]);
   if (offers.length === 0) notFound();
+  // docs/ux-audit-2026-11 (A4): shops near the customer that only offer pickup can still be ordered from.
+  const ux = await uxAuditFlags();
+  const pickupNear = ux.checkoutPayments && location ? await listNearbyShops(location).catch(() => []) : [];
+  const pickupDistance = new Map(pickupNear.filter((s) => !s.deliversHere).map((s) => [s.id, s.distanceKm]));
+  if (distances) for (const [id2, km] of pickupDistance) if (!distances.has(id2)) distances.set(id2, km);
 
   const product = offers[0];
   const packMilli = product.unitSizeMilli;

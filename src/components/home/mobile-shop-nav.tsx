@@ -59,7 +59,10 @@ export function MobileShopNav({
   cartCount: accountCartCount,
   cartTotalPaise,
   priceComparison = false,
+  cartTab = false,
 }: {
+  /** docs/ux-audit-2026-11 (A9): Cart is a tab (Home · Categories · Cart · Orders · Account). */
+  cartTab?: boolean;
   lang: Lang;
   signedIn: boolean;
   cartCount: number;
@@ -80,9 +83,11 @@ export function MobileShopNav({
   const items: { key: string; href: string; label: string; icon: IconName; active: boolean }[] = [
     { key: "home", href: "/", label: tr(HOME.home, lang), icon: "house", active: pathname === "/" },
     { key: "categories", href: "/categories", label: tr(HOME.categories, lang), icon: "layout-grid", active: pathname.startsWith("/categor") },
-    ...(priceComparison
+    ...(cartTab
+      ? [{ key: "cart", href: "/cart", label: lang === "en" ? "Cart" : "कार्ट", icon: "shopping-cart" as IconName, active: pathname.startsWith("/cart") }]
+      : (priceComparison
       ? [{ key: "compare", href: "/search/compare", label: tr(HOME.compare, lang), icon: "scale" as IconName, active: pathname.startsWith("/search/compare") }]
-      : []),
+      : []) ),
     { key: "orders", href: signedIn ? "/orders" : "/signin", label: tr(HOME.orders, lang), icon: "package", active: pathname.startsWith("/orders") },
     { key: "account", href: signedIn ? "/profile" : "/signin", label: tr(HOME.account, lang), icon: "user", active: pathname.startsWith("/profile") },
   ];
@@ -131,8 +136,13 @@ export function MobileShopNav({
                     item.active ? "text-kesari-800" : "text-ink-600 hover:text-ink-900",
                   )}
                 >
-                  <span className={clsx("grid h-7 w-12 place-items-center rounded-full", item.active && "bg-kesari-100")}>
-                    <Icon name={item.icon} size={20} />
+                  <span className={clsx("relative grid h-7 w-12 place-items-center rounded-full", item.active && "bg-kesari-100")}>
+                    <Icon name={item.icon} size={24} />
+                    {item.key === "cart" && cartCount > 0 ? (
+                      <span className="absolute -mt-5 ml-6 min-w-5 rounded-full bg-[#C2410C] px-1 text-center text-[0.625rem] font-bold leading-5 text-white" data-testid="bottom-nav-cart-count">
+                        {cartCount > 99 ? "99+" : cartCount}
+                      </span>
+                    ) : null}
                   </span>
                   <span className="max-w-full truncate px-0.5">{item.label}</span>
                 </Link>
