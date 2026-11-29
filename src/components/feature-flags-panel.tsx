@@ -105,7 +105,8 @@ export type FeatureFlagKey =
   | "flow_f22"
   | "delivery_partner_picoxpress_enabled"
   | "pico_live_location_enabled"
-  | "shop_fee_pay_later_enabled";
+  | "shop_fee_pay_later_enabled"
+  | "delivery_options_compare_enabled";
 
 interface FlagValue {
   enabled: boolean;

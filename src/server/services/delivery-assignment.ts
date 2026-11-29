@@ -1463,6 +1463,9 @@ export async function dispatchReadyOrder(
   if (!shop?.deliveryAvailable) return null; // pickup-only / shop hands over itself
   // Fulfilment options: pickup / own delivery never need a rider; a later GoKesari slot waits.
   if (await holdsRiderDispatch(orderId, trigger)) return null;
+  // docs/delivery-partner-hub-2026-11: with the options comparison on, no automatic rider offer until the shop
+  // (or the automatic pick after rule deliveryChoice.autoPickMinutes) has chosen how to deliver.
+  if (await (await import("@/server/delivery/options")).holdDispatchForChoice(orderId, trigger)) return null;
   // GS-027: an order for a chosen delivery time looks for a rider only shortly
   // before its slot (the dispatch sweep tries again); the shop's own "Find
   // rider now" goes straight through.

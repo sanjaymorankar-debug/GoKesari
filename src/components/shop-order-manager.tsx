@@ -5,6 +5,8 @@ import { useState } from "react";
 
 import { Alert, Badge, Button, Card, Money, StatusBadge } from "@/components/ui";
 import { FulfilmentPlanner, type PlannerPlan, type PlannerStaff } from "@/components/fulfilment-planner";
+import { DeliveryOptionsPanel } from "@/components/delivery-options-panel";
+import { TrackDeliveryButton } from "@/components/live-tracking-map";
 import type { SlotDay } from "@/lib/fulfilment-options";
 import { formatQuantity } from "@/lib/money";
 import { SHOP_REMOVE_LINE_REASON } from "@/lib/order-line-removal";
@@ -422,6 +424,17 @@ function OrderRow({
         >
           {order.riderSearch.message}
         </p>
+      ) : null}
+
+      {/* docs/delivery-partner-hub-2026-11: every way to deliver, compared by price (renders nothing while its flag is off). */}
+      {order.status === "READY" && deliveryAvailable && riderPlan && !riderActive ? (
+        <DeliveryOptionsPanel orderId={order.id} lang={lang} onChanged={onChanged} />
+      ) : null}
+      {/* The shop follows its delivery on the live map (riders) or the courier's status, like the customer. */}
+      {["ASSIGNED", "OUT_FOR_DELIVERY"].includes(order.status) && deliveryAvailable && plan?.option !== "PICKUP" ? (
+        <div className="mt-2">
+          <TrackDeliveryButton orderId={order.id} lang={lang} />
+        </div>
       ) : null}
 
       <ul className="mt-2 divide-y divide-cream-100 text-sm text-ink-600">

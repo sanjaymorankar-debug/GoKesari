@@ -41,6 +41,7 @@ export const GET = route(
         customerId: orders.userId,
         deliveryAddress: orders.deliveryAddressSnapshot,
         shopOwnerId: shops.ownerId,
+        shopId: shops.id,
         shopDeliveryAvailable: shops.deliveryAvailable,
         deliveryStatus: deliveryOrders.status,
         pickedUpAt: deliveryOrders.pickedUpAt,
@@ -71,7 +72,14 @@ export const GET = route(
       row.shopOwnerId === user.id ||
       can(user.role, PERMISSIONS.ORDER_VIEW_ANY) ||
       isAssignedRider;
-    if (!allowed) throw forbidden("You do not have access to this order.");
+    // docs/delivery-partner-hub-2026-11: the shop's staff with order access see the live map too.
+    const shopStaff =
+      !allowed &&
+      (await (await import("@/server/authz/shop-permission"))
+        .requireShopPermission(row.shopId, "orders.view", { anyPermission: PERMISSIONS.ORDER_VIEW_ANY })
+        .then(() => true)
+        .catch(() => false));
+    if (!allowed && !shopStaff) throw forbidden("You do not have access to this order.");
 
     const riderCoords = parseCoordinates(row.riderLatitude, row.riderLongitude);
     const destination = parseCoordinates(row.deliveryAddress?.latitude, row.deliveryAddress?.longitude);
