@@ -11282,6 +11282,8 @@ export const FEATURE_FLAG_KEYS = [
   "pico_live_location_enabled",
   // docs/fee-pay-later-2026-11 (0229): the owner may ask to pay the registration fee later (admin approves; recovered from payouts).
   "shop_fee_pay_later_enabled",
+  // docs/delivery-partner-hub-2026-11 (0235)
+  "delivery_options_compare_enabled",
 ] as const;
 export type FeatureFlagKey = (typeof FEATURE_FLAG_KEYS)[number];
 

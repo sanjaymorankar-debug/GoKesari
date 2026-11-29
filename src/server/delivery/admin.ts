@@ -26,7 +26,8 @@ import {
 import { orders, shopDeliveryStaff, shops } from "@/server/db/schema";
 import { encryptCredentials, isCredentialEncryptionConfigured } from "@/server/integrations/credentials";
 
-import { adapterFor } from "./providers/registry";
+import { webhookUrlFor } from "./partner-setup";
+import { adapterForProvider } from "./providers/registry";
 import { PARTNER_NOTES } from "./providers/partners";
 
 /* ------------------------------------------------------------ providers */
@@ -50,10 +51,12 @@ export interface ProviderView {
   lastSuccessAt: string | null;
   lastError: string | null;
   lastErrorAt: string | null;
+  /** docs/delivery-partner-hub-2026-11: partners added in Admin are called back on their slug URL. */
+  webhookUrl: string | null;
 }
 
 export function toProviderView(p: DeliveryProvider): ProviderView {
-  const adapter = adapterFor(p.code);
+  const adapter = adapterForProvider(p);
   return {
     code: p.code,
     name: p.name,
@@ -62,7 +65,7 @@ export function toProviderView(p: DeliveryProvider): ProviderView {
     priority: p.priority,
     baseUrl: p.baseUrl,
     integrated: Boolean(adapter?.integrated),
-    note: p.code === "MOCK" ? "In-process sandbox simulator: never books a real rider and never runs on gokesari.com." : PARTNER_NOTES[p.code as Exclude<DeliveryProviderCode, "MOCK">] ?? null,
+    note: p.code === "MOCK" ? "In-process sandbox simulator: never books a real rider and never runs on gokesari.com." : (p.connector ? null : (PARTNER_NOTES as Record<string, string>)[p.code] ?? (p.custom ? "Set up its API in Partner setup, then a second admin approves it." : null)),
     hasCredentials: Boolean(p.credentialsEncrypted),
     hasWebhookSecret: Boolean(p.webhookSecretEncrypted),
     capabilities: p.capabilities,
@@ -73,6 +76,7 @@ export function toProviderView(p: DeliveryProvider): ProviderView {
     lastSuccessAt: p.lastSuccessAt?.toISOString() ?? null,
     lastError: p.lastError,
     lastErrorAt: p.lastErrorAt?.toISOString() ?? null,
+    webhookUrl: p.webhookSlug ? webhookUrlFor(p.webhookSlug) : null,
   };
 }
 
@@ -101,9 +105,9 @@ export interface ProviderUpdate {
 export async function updateProvider(code: string, input: ProviderUpdate, actorId: string): Promise<ProviderView> {
   const [current] = await db.select().from(deliveryProviders).where(eq(deliveryProviders.code, code as DeliveryProviderCode));
   if (!current) throw notFound("Delivery partner");
-  const adapter = adapterFor(current.code);
+  const adapter = adapterForProvider(current);
   if (input.enabled && !adapter?.integrated) {
-    throw conflict(`${current.name} cannot be switched on yet: its API is not integrated. ${PARTNER_NOTES[current.code as Exclude<DeliveryProviderCode, "MOCK">] ?? ""}`.trim());
+    throw conflict(`${current.name} cannot be switched on yet: its API is not integrated. ${(PARTNER_NOTES as Record<string, string>)[current.code] ?? "Set up its API in Partner setup and have it approved first."}`.trim());
   }
   if (input.environment === "PRODUCTION" && current.capabilities?.sandboxOnly) {
     throw validationFailed("The sandbox simulator can only run in SANDBOX.");

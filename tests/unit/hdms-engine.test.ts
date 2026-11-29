@@ -134,6 +134,8 @@ describe("zones and geometry", () => {
 describe("booking machine and privacy", () => {
   it("allowed and refused moves", () => {
     expect(canMoveBooking("ASSIGNED", "PICKED_UP")).toBe(true);
+    expect(canMoveBooking("SEARCHING", "PICKED_UP")).toBe(true);
+    expect(canMoveBooking("PICKED_UP", "SEARCHING")).toBe(false);
     expect(canMoveBooking("PICKED_UP", "ASSIGNED")).toBe(false);
     expect(canMoveBooking("DELIVERED", "FAILED")).toBe(false);
     expect(canMoveBooking("PICKED_UP", "CANCELLED")).toBe(false);

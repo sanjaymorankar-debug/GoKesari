@@ -16,12 +16,13 @@ import { deliveryApiLogs, deliveryProviders, type DeliveryProvider, type Deliver
 import { decryptCredentials } from "@/server/integrations/credentials";
 import { getRule } from "@/server/services/settings";
 
+import { connectorAdapter } from "../connector/engine";
 import { mockAdapter } from "./mock";
 import { borzoAdapter, pidgeAdapter, porterAdapter, shadowfaxAdapter } from "./partners";
 import { picoAdapter } from "./pico";
 import { ProviderError, type DeliveryProviderAdapter, type ProviderContext } from "./types";
 
-const ADAPTERS: Record<DeliveryProviderCode, DeliveryProviderAdapter> = {
+const ADAPTERS: Record<string, DeliveryProviderAdapter> = {
   SHADOWFAX: shadowfaxAdapter,
   PIDGE: pidgeAdapter,
   PORTER: porterAdapter,
@@ -30,8 +31,31 @@ const ADAPTERS: Record<DeliveryProviderCode, DeliveryProviderAdapter> = {
   PICO: picoAdapter,
 };
 
+/** The built-in (code) adapter of a partner, if it has one. */
 export function adapterFor(code: string): DeliveryProviderAdapter | null {
-  return (ADAPTERS as Record<string, DeliveryProviderAdapter>)[code] ?? null;
+  return ADAPTERS[code] ?? null;
+}
+
+const connectorAdapters = new Map<string, DeliveryProviderAdapter>();
+
+/**
+ * docs/delivery-partner-hub-2026-11: the adapter that runs this partner — its built-in adapter when that is
+ * integrated, else the universal connector over the partner's approved setup, else the built-in placeholder
+ * (which refuses every call) or null.
+ */
+export function adapterForProvider(provider: Pick<DeliveryProvider, "code" | "connector" | "connectorVersion">): DeliveryProviderAdapter | null {
+  const builtIn = adapterFor(provider.code);
+  if (builtIn?.integrated) return builtIn;
+  if (provider.connector) {
+    const key = `${provider.code}:${provider.connectorVersion}`;
+    let a = connectorAdapters.get(key);
+    if (!a) {
+      a = connectorAdapter(provider.code, provider.connectorVersion, provider.connector);
+      connectorAdapters.set(key, a);
+    }
+    return a;
+  }
+  return builtIn;
 }
 
 export function contextFor(provider: DeliveryProvider): ProviderContext {
@@ -49,6 +73,8 @@ export function contextFor(provider: DeliveryProvider): ProviderContext {
     baseUrl: provider.baseUrl,
     credentials,
     timeoutMs: provider.timeoutMs,
+    connector: provider.connector,
+    connectorVersion: provider.connectorVersion,
   };
 }
 
@@ -122,7 +148,7 @@ async function recordOutcome(provider: DeliveryProvider, ok: boolean, error: str
 }
 
 export interface CallOptions {
-  operation: "quote" | "book" | "track" | "cancel";
+  operation: "quote" | "book" | "track" | "cancel" | "register_pickup" | "test";
   bookingId?: string | null;
   /** Retries after the first attempt, for retryable failures only. */
   retries?: number;
@@ -135,7 +161,7 @@ export async function callProvider<T>(
   options: CallOptions,
   run: (adapter: DeliveryProviderAdapter, ctx: ProviderContext) => Promise<T>,
 ): Promise<T> {
-  const adapter = adapterFor(provider.code);
+  const adapter = adapterForProvider(provider);
   if (!adapter) throw new ProviderError(`No adapter for ${provider.code}.`, "NOT_CONFIGURED", false);
   if (!adapter.integrated) {
     return Promise.reject(new ProviderError(`${provider.name} is not integrated yet.`, "NOT_INTEGRATED", false));
@@ -185,5 +211,12 @@ export async function listProviders(): Promise<DeliveryProvider[]> {
 
 export async function getProvider(code: string): Promise<DeliveryProvider | null> {
   const [row] = await db.select().from(deliveryProviders).where(eq(deliveryProviders.code, code as DeliveryProviderCode));
+  return row ?? null;
+}
+
+/** docs/delivery-partner-hub-2026-11: the partner whose webhook URL ends in this slug. */
+export async function getProviderByWebhookSlug(slug: string): Promise<DeliveryProvider | null> {
+  if (!/^[a-z0-9-]{8,64}$/.test(slug)) return null;
+  const [row] = await db.select().from(deliveryProviders).where(eq(deliveryProviders.webhookSlug, slug));
   return row ?? null;
 }

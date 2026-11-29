@@ -2579,6 +2579,39 @@ export const RULES = {
     },
   },
   /* <<< hdms-2026-11 */
+  /* >>> delivery-partner-hub-2026-11 */
+  deliveryChoice: {
+    description:
+      "How the delivery options list picks \"Best\" (docs/delivery-partner-hub-2026-11; flag delivery_options_compare_enabled). mode: BALANCED ranks by price, time and reliability with the deliveryAllocation weights; CHEAPEST or FASTEST rank by that alone. preferOwnRiders: a free GoKesari rider is Best unless a partner is cheaper by more than ownRiderMarginPaise AND ownRiderMarginPercent. preferShopRiders: when the shop delivers with its own staff and one is on duty, that is Best. autoPickMinutes: if the shop does not choose, Best is booked after this many minutes (0 = never automatically). shopCanChoose: false books Best at once without showing the list. Partner costs are live quotes; a GoKesari rider's cost is the rider pay plan for the distance.",
+    schema: z.object({
+      mode: z.enum(["BALANCED", "CHEAPEST", "FASTEST"]),
+      preferOwnRiders: z.boolean(),
+      ownRiderMarginPaise: int(0, 100_000),
+      ownRiderMarginPercent: int(0, 100),
+      preferShopRiders: z.boolean(),
+      autoPickMinutes: int(0, 60),
+      shopCanChoose: z.boolean(),
+      /** How long a shown list stays valid before prices are asked again. */
+      quoteValidMinutes: int(1, 60),
+    }),
+    defaults: {
+      mode: "BALANCED",
+      preferOwnRiders: true,
+      ownRiderMarginPaise: 1000,
+      ownRiderMarginPercent: 20,
+      preferShopRiders: true,
+      autoPickMinutes: 3,
+      shopCanChoose: true,
+      quoteValidMinutes: 10,
+    },
+  },
+  deliveryPartnerSetup: {
+    description:
+      "Admin → Delivery → Partners (docs/delivery-partner-hub-2026-11). requireSecondAdmin: a changed partner API setup goes live only when a different admin approves it (recommended). Credentials, coverage, priority and the on/off switch are separate and audited.",
+    schema: z.object({ requireSecondAdmin: z.boolean() }),
+    defaults: { requireSecondAdmin: true },
+  },
+  /* <<< delivery-partner-hub-2026-11 */
   /* >>> pico-xpress-2026-11 */
   picoXpress: {
     description:

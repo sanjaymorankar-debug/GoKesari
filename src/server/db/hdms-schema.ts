@@ -9,10 +9,37 @@
 import { sql } from "drizzle-orm";
 import { bigint, boolean, date, index, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
+import type { ConnectorConfig } from "@/server/delivery/connector/config";
+
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 
+/** Partners with a built-in (code) adapter. Partners added in Admin (docs/delivery-partner-hub-2026-11) use any code. */
 export const DELIVERY_PROVIDER_CODES = ["SHADOWFAX", "PIDGE", "PORTER", "BORZO", "MOCK", "PICO"] as const;
-export type DeliveryProviderCode = (typeof DELIVERY_PROVIDER_CODES)[number];
+export type BuiltInDeliveryProviderCode = (typeof DELIVERY_PROVIDER_CODES)[number];
+/** A partner's code: a built-in one or one an admin chose (A–Z, 0–9, _; 3–24 characters). */
+export type DeliveryProviderCode = string;
+export const PROVIDER_CODE_RE = /^[A-Z][A-Z0-9_]{2,23}$/;
+
+/** HYPERLOCAL: a rider within minutes (zone + distance limits apply). COURIER: PIN code to PIN code, hours to days. */
+export const DELIVERY_PROVIDER_KINDS = ["HYPERLOCAL", "COURIER"] as const;
+export type DeliveryProviderKind = (typeof DELIVERY_PROVIDER_KINDS)[number];
+
+/** Where and when a partner may be offered (docs/delivery-partner-hub-2026-11). Empty = no limit. */
+export interface DeliveryProviderCoverage {
+  /** PIN code prefixes served ("411", "4110"); empty = all. */
+  pincodePrefixes?: string[];
+  /** PIN code prefixes never served. */
+  excludedPincodePrefixes?: string[];
+  /** False: never offered for cash-on-delivery orders. */
+  codAllowed?: boolean;
+  /** Maximum order value (paise) the partner carries. */
+  maxOrderValuePaise?: number | null;
+  /** IST working hours, "HH:MM"; both empty = all day. */
+  openFrom?: string | null;
+  openTo?: string | null;
+  /** IST days 0 (Sunday) – 6; empty = every day. */
+  days?: number[];
+}
 
 export interface DeliveryProviderCapabilities {
   /** False until the provider's official API is implemented in its adapter. */
@@ -42,6 +69,23 @@ export const deliveryProviders = pgTable("delivery_providers", {
   lastSuccessAt: ts("last_success_at"),
   lastError: text("last_error"),
   lastErrorAt: ts("last_error_at"),
+  /* >>> delivery-partner-hub-2026-11 (0235) */
+  kind: text("kind").$type<DeliveryProviderKind>().notNull().default("HYPERLOCAL"),
+  /** The approved API setup the universal connector runs (null: built-in adapter or not set up). */
+  connector: jsonb("connector").$type<ConnectorConfig | null>(),
+  connectorVersion: integer("connector_version").notNull().default(0),
+  /** A changed setup waiting for a second admin's approval. */
+  pendingConnector: jsonb("pending_connector").$type<ConnectorConfig | null>(),
+  pendingBy: uuid("pending_by"),
+  pendingAt: ts("pending_at"),
+  approvedBy: uuid("approved_by"),
+  approvedAt: ts("approved_at"),
+  coverage: jsonb("coverage").$type<DeliveryProviderCoverage>().notNull().default({}),
+  /** Public, unguessable part of the partner's webhook URL (/api/webhooks/delivery/<slug>). */
+  webhookSlug: text("webhook_slug").unique(),
+  /** Added in Admin (may be removed); false for the built-in partners. */
+  custom: boolean("custom").notNull().default(false),
+  /* <<< delivery-partner-hub-2026-11 */
   updatedBy: uuid("updated_by"),
   createdAt: ts("created_at").notNull().defaultNow(),
   updatedAt: ts("updated_at").notNull().defaultNow(),
@@ -156,6 +200,14 @@ export const deliveryBookings = pgTable(
     cancelledBy: text("cancelled_by").$type<"CUSTOMER" | "SHOP" | "PROVIDER" | "ADMIN" | "SYSTEM">(),
     failureReason: text("failure_reason"),
     lastPolledAt: ts("last_polled_at"),
+    /* >>> delivery-partner-hub-2026-11 (0235) */
+    /** The partner's service chosen (e.g. one Shiprocket courier) and its name. */
+    serviceId: text("service_id"),
+    serviceName: text("service_name"),
+    /** Values the partner returned at booking (shipment id, AWB…) that later calls need. */
+    externalData: jsonb("external_data").$type<Record<string, unknown> | null>(),
+    labelUrl: text("label_url"),
+    /* <<< delivery-partner-hub-2026-11 */
     createdBy: uuid("created_by"),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
@@ -287,3 +339,61 @@ export const productDeliveryAttributes = pgTable("product_delivery_attributes", 
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
 export type ProductDeliveryAttributes = typeof productDeliveryAttributes.$inferSelect;
+
+/* >>> delivery-partner-hub-2026-11 (0235) */
+
+/** A shop registered with a partner as a pickup point (e.g. a Shiprocket pickup location), done once. */
+export const deliveryPartnerPickups = pgTable(
+  "delivery_partner_pickups",
+  {
+    providerCode: text("provider_code").notNull(),
+    shopId: uuid("shop_id").notNull(),
+    externalName: text("external_name").notNull(),
+    externalId: text("external_id"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("delivery_partner_pickups_pk").on(t.providerCode, t.shopId)],
+);
+
+export const DELIVERY_OPTION_KINDS = ["SHOP_RIDER", "GOKESARI_RIDER", "PARTNER"] as const;
+export type DeliveryOptionKind = (typeof DELIVERY_OPTION_KINDS)[number];
+
+/** One line of the shop's delivery options list. Money in paise. */
+export interface DeliveryOptionLine {
+  key: string;
+  kind: DeliveryOptionKind;
+  label: string;
+  providerCode: string | null;
+  providerKind: DeliveryProviderKind | null;
+  serviceId: string | null;
+  serviceName: string | null;
+  available: boolean;
+  reason: string | null;
+  /** What this option costs (rider pay / partner fee); null for the shop's own rider. */
+  costPaise: number | null;
+  etaMinutes: number | null;
+  reliabilityPercent: number | null;
+  score: number | null;
+  best: boolean;
+  liveMap: boolean;
+}
+
+/** The options shown for one ready order, and the choice made (docs/delivery-partner-hub-2026-11). */
+export const deliveryOptionSets = pgTable("delivery_option_sets", {
+  orderId: uuid("order_id").primaryKey(),
+  shopId: uuid("shop_id").notNull(),
+  options: jsonb("options").$type<DeliveryOptionLine[]>().notNull().default([]),
+  bestKey: text("best_key"),
+  policy: jsonb("policy").$type<Record<string, unknown>>().notNull().default({}),
+  shownAt: ts("shown_at").notNull().defaultNow(),
+  autoPickAt: ts("auto_pick_at"),
+  chosenKey: text("chosen_key"),
+  chosenBy: uuid("chosen_by"),
+  chosenAt: ts("chosen_at"),
+  autoPicked: boolean("auto_picked").notNull().default(false),
+  outcome: text("outcome"),
+  detail: text("detail"),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+export type DeliveryOptionSet = typeof deliveryOptionSets.$inferSelect;
+/* <<< delivery-partner-hub-2026-11 */
