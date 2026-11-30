@@ -73,6 +73,8 @@ const serverEnvSchema = z.object({
   SMS_MOCK_EMAIL_TO: z.union([z.literal(""), z.string().trim().email()]).optional(),
   /**
    * Mailbox rotation (owner, 21 Nov 2026; src/server/email/mailbox-pool.ts).
+   * Since 30 Nov 2026 (owner) only one-time codes use these mailboxes; every
+   * other e-mail goes from AUTH_EMAIL_SERVER (the no-reply address).
    * Hostinger lets each mailbox send about 100 e-mails in any 24 hours, so
    * mail goes out from these mailboxes in turn: each sends up to
    * EMAIL_POOL_DAILY_CAP in a rolling 24 hours, then the next one takes over.
@@ -88,6 +90,8 @@ const serverEnvSchema = z.object({
   EMAIL_POOL_PASSWORD: z.string().optional(),
   /** E-mails each pool mailbox sends in a rolling 24 hours before the next one is used (Hostinger's limit is 100). */
   EMAIL_POOL_DAILY_CAP: z.coerce.number().int().min(1).max(10_000).default(90),
+  /** Reply-To of every e-mail (owner, 30 Nov 2026: mail comes from the no-reply address). Empty = none. */
+  EMAIL_REPLY_TO: z.union([z.literal(""), z.string().trim().email()]).optional(),
 
   // Cashfree. Absent in dev/test, in which case payments run in MOCK mode.
   CASHFREE_APP_ID: z.string().optional(),

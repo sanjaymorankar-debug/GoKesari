@@ -62,9 +62,9 @@ export function emailProvider(): EmailConfig | null {
         return;
       }
       // A sign-in link: never readdressed by EMAIL_REDIRECT_TO (server/email/transport.ts).
-      // AUTH_EMAIL_SERVER, or the next mailbox with room when EMAIL_POOL is set.
+      // A one-time link: the EMAIL_POOL code mailboxes, then AUTH_EMAIL_SERVER.
       try {
-        await sendThroughMailboxes({ to: identifier, ...message }, env);
+        await sendThroughMailboxes({ to: identifier, ...message, oneTimeCode: true }, env);
       } catch (error) {
         if (error instanceof DeliveryFailedError) throw new Error("The sign-in email could not be sent.");
         throw error;

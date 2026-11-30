@@ -84,6 +84,7 @@ function emailMockSmsCopy(to: string, body: string): void {
   void sendEmail({
     to: target,
     keepRecipient: true,
+    oneTimeCode: true,
     subject: mockSmsEmailSubject(to, body),
     text: `Test site: this SMS was not sent to a phone (SMS_PROVIDER=mock).\n\nTo: ${to}\n\n${body}`,
   }).catch((error: unknown) => console.warn("[sms:mock] e-mail copy not sent:", error instanceof Error ? error.message : error));

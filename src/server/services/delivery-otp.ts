@@ -118,7 +118,7 @@ export async function sendDeliveryCodeToBuyer(orderId: string, code: string): Pr
       .innerJoin(users, eq(users.id, orders.userId))
       .where(eq(orders.id, orderId));
     if (!row?.email) return { sentTo: null };
-    await sendEmail({ to: row.email, ...renderDeliveryCodeEmail({ code, orderNumber: row.orderNumber, shopName: row.shopName }) });
+    await sendEmail({ to: row.email, oneTimeCode: true, ...renderDeliveryCodeEmail({ code, orderNumber: row.orderNumber, shopName: row.shopName }) });
     return { sentTo: maskEmailAddress(row.email) };
   } catch (error) {
     console.error("[delivery-otp] could not email the delivery code", orderId, error instanceof Error ? error.message : error);

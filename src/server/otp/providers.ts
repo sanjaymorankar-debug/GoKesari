@@ -47,7 +47,7 @@ export const emailOtpProvider: OtpProvider = {
     // A one-time code always goes to the address it verifies, even where the test site sends other mail to one
     // inbox (28-Nov-2026: a shop owner registering on test.gokesari.com never saw the e-mail code, which went to
     // the shared test inbox). Ready-made e-mails (rendered) keep the normal routing.
-    await sendEmail({ to, ...message, keepRecipient: !rendered });
+    await sendEmail({ to, ...message, keepRecipient: !rendered, oneTimeCode: true });
   },
 };
 
