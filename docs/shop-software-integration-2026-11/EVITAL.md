@@ -9,7 +9,7 @@ Public API docs: https://docs.evitalrx.in/. Using the API needs eVitalRx's paid 
 
 ## How the shop connects
 Shop settings → Accounting software → **eVitalRx** → paste the API key (and, optionally, the reports key) → Save.
-Shown only while flag `evital_connector` (or rule `inventorySync`) is on. Migration 0239 switches the flag ON
+Shown only while flag `evital_connector` (or rule `inventorySync`) is on. Migration 0240 switches the flag ON
 on test.gokesari.com only; it stays OFF on gokesari.com until the owner says so.
 
 | Key | What it brings |

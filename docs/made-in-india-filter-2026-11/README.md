@@ -40,6 +40,23 @@ Not stated / 🇮🇳 India (Made in India) / Another country (typed). `POST /ap
 "made in sweden" → "Sweden"). Owners set it only on products they create: shared catalogue
 products stay staff-edited. Test: `tests/integration/made-in-india-origin.test.ts`.
 
+**My products (30-Nov-2026, second follow-up):** production had 649 products and none with a
+country of origin, so shop owners can now set it on products they already sell. On
+**My products** (`/shop/my-products`, `src/components/shop-setup/stock-editor.tsx`) each row
+shows "🇮🇳 Made in India", "Made in …" or "Country of origin not set" with **Set / Change**, and
+the bulk tools for selected rows have **🇮🇳 Mark as Made in India**.
+`PATCH /api/shops/{id}/product-setup/listings/origin`, `setListingOrigin` in
+`src/server/services/shop-listing-tools.ts`, audited as `product.origin_changed`. The product is
+shared, so a shop may change it only when it is empty, when the shop owner created the
+product, or when no other shop sells it; otherwise catalogue staff change it.
+
+**Same price in shop as online (owner, same day):** rows whose in-shop price is missing, off or
+different show "In shop: ₹… — Use online price in shop"; a banner offers **Use online price in
+shop for all N**, and the bulk tools have **Same price in shop as online**.
+`POST /api/shops/{id}/product-setup/listings/same-price`, `matchInShopPrices`, audited as
+`shop.prices_matched`. The older product editor has a **Same as online price** button under the
+in-shop price. Test: `tests/integration/shop-listing-tools.test.ts`.
+
 ## Tests
 
 - SQL rule checked in Postgres against 24 spellings (all India forms true; China, Indonesia,

@@ -1678,8 +1678,15 @@
     {
       "idx": 239,
       "version": "7",
+      "when": 1793366500000,
+      "tag": "0239_franchise_instalments",
+      "breakpoints": true
+    },
+    {
+      "idx": 240,
+      "version": "7",
       "when": 1793452800000,
-      "tag": "0239_evital_connector",
+      "tag": "0240_evital_connector",
       "breakpoints": true
     }
   ]

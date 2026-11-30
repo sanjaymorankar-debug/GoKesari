@@ -17,7 +17,7 @@ Where to start:
 | Read-only | Read the dealer platform's screens |
 
 - **Assigning a role:** Admin → Users → the person → Privileges. Choose the role there.
-- **A Regional Admin's areas:** set by an admin through `setRegionScope` (a screen for this is a follow-up).
+- **A Regional Admin's areas:** Admin → Dealers → **Regional Admin areas** (`/admin/dealers/regions`). Tick whole states and/or type district codes (e.g. `MH-PUN`), then Save. Only an admin can change them; operators see them read-only; every change is in the audit log. With no areas set, a Regional Admin sees no dealers.
 - **Second approver:** turn on the flag `dealer_platform_four_eye` (Admin → Feature flags; **off on gokesari.com** as of 24-Nov-2026 — switch it on once a second admin exists). Then these actions wait in Admin → Approvals for a different admin:
   - publishing or scheduling a scheme;
   - changing a scheme's status;

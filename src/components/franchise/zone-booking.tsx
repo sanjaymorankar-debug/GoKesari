@@ -81,6 +81,11 @@ interface CartView {
   gstPaise: number;
   totalPaise: number;
   plan?: { id: string; name: string; durationMonths: number } | null;
+  /** docs/franchise/INSTALMENTS.md: advance + monthly instalments on offer (empty = pay in full only). */
+  instalmentPlans?: { count: number; advancePaise: number; emiPaise: number; lastPaise: number; totalPaise: number }[];
+  instalmentIntervalDays?: number;
+  instalmentGraceDays?: number;
+  instalmentReleaseDays?: number;
 }
 
 /** Whether this signed-in dealer may put the zone in the cart now (the server checks again). */
@@ -116,6 +121,10 @@ export function ZoneBooking({ zones, facets, offer, signedIn, dealerId, owner, a
   const [buyer, setBuyer] = useState({ name: "", mobile: "", pan: "" });
   const [coupon, setCoupon] = useState("");
   const [priced, setPriced] = useState<CartView | null>(null);
+  // Pay in full (null) or the number of monthly instalments after the advance.
+  const [instalments, setInstalments] = useState<number | null>(null);
+  const emiPlan = priced?.instalmentPlans?.find((p) => p.count === instalments) ?? null;
+  const payNowPaise = emiPlan ? emiPlan.advancePaise : (priced?.totalPaise ?? 0);
   const [couponError, setCouponError] = useState<string | null>(null);
   const [accepted, setAccepted] = useState(owner?.agreementAccepted ?? false);
   const [busy, setBusy] = useState(false);
@@ -232,7 +241,7 @@ export function ZoneBooking({ zones, facets, offer, signedIn, dealerId, owner, a
       const res = await fetch("/api/franchise/bookings", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ zoneIds: cart, couponCode: priced?.coupon?.code ?? null, ...(v2 ? { planId } : {}) }) });
       const payload = await res.json().catch(() => null);
       if (!res.ok) throw new Error(payload?.error?.message ?? "The zones could not be reserved.");
-      const pay = await fetch(`/api/franchise/bookings/${payload.booking.id}/pay`, { method: "POST" });
+      const pay = await fetch(`/api/franchise/bookings/${payload.booking.id}/pay`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ instalments: emiPlan ? emiPlan.count : null }) });
       const p = await pay.json().catch(() => null);
       if (!pay.ok) throw new Error(p?.error?.message ?? "The payment could not be started.");
       // The gateway's hosted page (an external URL) — or, with no redirect, the owner's page.
@@ -310,7 +319,7 @@ export function ZoneBooking({ zones, facets, offer, signedIn, dealerId, owner, a
                   <td className="py-1 text-right">{rupees(priced.gstPaise)}</td>
                 </tr>
                 <tr className="font-bold">
-                  <td colSpan={3} className="py-1 pr-2 text-right">Total (100% online, upfront)</td>
+                  <td colSpan={3} className="py-1 pr-2 text-right">Total{priced.instalmentPlans?.length ? "" : " (100% online, upfront)"}</td>
                   <td className="py-1 text-right" data-testid="franchise-total">
                     {rupees(priced.totalPaise)}
                   </td>
@@ -320,6 +329,36 @@ export function ZoneBooking({ zones, facets, offer, signedIn, dealerId, owner, a
           </tbody>
         </table>
         {priced?.problems.length ? <Alert tone="warning">{priced.problems.join("; ")}</Alert> : null}
+        {priced && priced.instalmentPlans?.length ? (
+          <fieldset className="space-y-2 rounded-lg border border-cream-200 p-3" data-testid="franchise-pay-plan">
+            <legend className="px-1 text-sm font-semibold text-ink-900">How do you want to pay?</legend>
+            <label className="flex items-start gap-2 text-sm text-ink-800">
+              <input type="radio" name="franchise-pay-plan" checked={!emiPlan} onChange={() => setInstalments(null)} className="mt-1" data-testid="franchise-pay-full" />
+              <span>
+                <span className="font-semibold">Pay in full now — {rupees(priced.totalPaise)}</span>
+                <span className="block text-ink-600">Card, UPI, net banking or any method the payment page offers.</span>
+              </span>
+            </label>
+            {priced.instalmentPlans.map((p) => (
+              <label key={p.count} className="flex items-start gap-2 text-sm text-ink-800">
+                <input type="radio" name="franchise-pay-plan" checked={instalments === p.count} onChange={() => setInstalments(p.count)} className="mt-1" data-testid={`franchise-pay-emi-${p.count}`} />
+                <span>
+                  <span className="font-semibold">
+                    {rupees(p.advancePaise)} advance now + {p.count} monthly instalments of {rupees(p.emiPaise)}
+                  </span>
+                  <span className="block text-ink-600">
+                    Same total, {rupees(p.totalPaise)}, no extra charge.{p.lastPaise !== p.emiPaise ? ` The last instalment is ${rupees(p.lastPaise)}.` : ""} The first instalment is due {priced.instalmentIntervalDays ?? 30} days after the advance.
+                  </span>
+                </span>
+              </label>
+            ))}
+            {emiPlan ? (
+              <p className="text-xs text-ink-600" data-testid="franchise-emi-terms">
+                Your zones go live as soon as the advance is paid. Your commission is earned as usual but paid out only after the last instalment. A missed instalment: the franchise is suspended after {priced.instalmentGraceDays ?? 7} days, and after {priced.instalmentReleaseDays ?? 30} days the zone is released and the amount already paid is not refunded.
+              </p>
+            ) : null}
+          </fieldset>
+        ) : null}
         <div className="flex flex-wrap items-end gap-2">
           <label className="text-sm text-ink-700">
             Coupon code (one per order)
@@ -391,7 +430,7 @@ export function ZoneBooking({ zones, facets, offer, signedIn, dealerId, owner, a
         {error ? <Alert tone="danger">{error}</Alert> : null}
         <div className="flex flex-wrap gap-2">
           <Button onClick={reserveAndPay} disabled={busy || !accepted || !priced || !!priced.problems.length || (v2 ? !planId : !owner?.hasPan && (!buyer.name.trim() || !buyer.mobile.trim() || buyer.pan.length !== 10))} data-testid="franchise-pay">
-            {busy ? "Please wait…" : priced ? `Reserve and pay ${rupees(priced.totalPaise)}` : v2 && !planId ? "Choose a plan" : "Pricing…"}
+            {busy ? "Please wait…" : priced ? (emiPlan ? `Reserve and pay the advance ${rupees(payNowPaise)}` : `Reserve and pay ${rupees(priced.totalPaise)}`) : v2 && !planId ? "Choose a plan" : "Pricing…"}
           </Button>
           <Button variant="secondary" onClick={() => setStep(v2 ? "choose" : "join")} disabled={busy}>
             Back

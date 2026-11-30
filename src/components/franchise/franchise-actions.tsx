@@ -3,8 +3,8 @@ import { useState } from "react";
 
 import { Alert, Button, inputClass } from "@/components/ui";
 
-/** Renew a franchise (optionally with a renewal coupon), or pay / continue / cancel an unpaid booking, from the owner's page. */
-export function FranchiseActions({ kind, id, label, cancel, coupon }: { kind: "renew" | "pay"; id: string; label: string; cancel?: boolean; coupon?: boolean }) {
+/** Renew a franchise (optionally with a renewal coupon), pay / continue / cancel an unpaid booking, or pay the next instalment, from the owner's page. */
+export function FranchiseActions({ kind, id, label, cancel, coupon }: { kind: "renew" | "pay" | "instalment"; id: string; label: string; cancel?: boolean; coupon?: boolean }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -15,7 +15,7 @@ export function FranchiseActions({ kind, id, label, cancel, coupon }: { kind: "r
       const res =
         kind === "renew"
           ? await fetch(`/api/franchise/allocations/${id}/renew`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ couponCode: code.trim() || null }) })
-          : await fetch(`/api/franchise/bookings/${id}/pay`, { method: "POST" });
+          : await fetch(`/api/franchise/bookings/${id}/${kind === "instalment" ? "instalment" : "pay"}`, { method: "POST" });
       const p = await res.json().catch(() => null);
       if (!res.ok) throw new Error(p?.error?.message ?? "The payment could not be started.");
       if (p?.checkoutUrl) window.location.assign(p.checkoutUrl);
