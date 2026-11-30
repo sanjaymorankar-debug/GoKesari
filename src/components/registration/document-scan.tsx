@@ -50,9 +50,9 @@ const T = {
   addAnother: L("Add another document", "एक और दस्तावेज़ जोड़ें", "आणखी एक कागदपत्र जोडा"),
   takePhoto: L("Take a photo or choose files", "फ़ोटो लें या फ़ाइल चुनें", "फोटो घ्या किंवा फाइल निवडा"),
   photoHint: L(
-    "GST certificate, PAN card, Udyam, FSSAI — one photo each, flat and in good light",
-    "GST प्रमाणपत्र, PAN कार्ड, उद्यम, FSSAI — हर एक की एक फ़ोटो, सीधी रखकर और अच्छी रोशनी में",
-    "GST प्रमाणपत्र, PAN कार्ड, उद्यम, FSSAI — प्रत्येकाचा एक फोटो, सपाट ठेवून आणि चांगल्या प्रकाशात",
+    "GST certificate, PAN card, Udyam, FSSAI — one photo or PDF each (photos flat and in good light)",
+    "GST प्रमाणपत्र, PAN कार्ड, उद्यम, FSSAI — हर एक की एक फ़ोटो या PDF (फ़ोटो सीधी रखकर और अच्छी रोशनी में)",
+    "GST प्रमाणपत्र, PAN कार्ड, उद्यम, FSSAI — प्रत्येकाचा एक फोटो किंवा PDF (फोटो सपाट ठेवून आणि चांगल्या प्रकाशात)",
   ),
   reading: L("Reading…", "पढ़ रहे हैं…", "वाचत आहे…"),
   found: L("Number found — please check", "नंबर मिला — कृपया जाँचें", "क्रमांक सापडला — कृपया तपासा"),
