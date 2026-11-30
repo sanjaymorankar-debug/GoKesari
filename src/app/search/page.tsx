@@ -21,6 +21,7 @@ import { isFeatureEnabled } from "@/server/services/feature-flags";
 import { BBF } from "@/lib/brand-barcode-favourites-i18n";
 import { tr } from "@/lib/board/i18n";
 import { HOME } from "@/lib/home-i18n";
+import { MII } from "@/lib/made-in-india-i18n";
 import { SHOP_TYPES, shopTypeLabel } from "@/lib/shop-types";
 import { listNearbyShops } from "@/server/services/serviceability";
 import { uxAuditFlags } from "@/server/ux-audit/flags";
@@ -37,10 +38,13 @@ export const dynamic = "force-dynamic";
 export default async function SearchPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; all?: string; view?: string; page?: string; brand?: string; deliver?: string }>;
+  searchParams: Promise<{ q?: string; all?: string; view?: string; page?: string; brand?: string; deliver?: string; india?: string }>;
 }) {
-  const { q, all, view, page: pageParam, brand: brandParam, deliver } = await searchParams;
+  const { q, all, view, page: pageParam, brand: brandParam, deliver, india: indiaParam } = await searchParams;
   const query = (q ?? "").trim();
+  // docs/made-in-india-filter-2026-11: ?india=1 keeps only products made in India; with no words it lists all of them.
+  const india = indiaParam === "1";
+  const iq = india ? "&india=1" : "";
   const user = await getCurrentUser();
   const [location, ux] = await Promise.all([getCustomerLocation(user?.id), uxAuditFlags()]);
   // docs/ux-audit-2026-11 (A5): every shop near me by default; "Delivers to me" (?deliver=1) is a filter.
@@ -51,7 +55,7 @@ export default async function SearchPage({
   const lang = await getBoardLang();
   // docs/search-brand-barcode-favourites-2026-11: brand names match, ?brand=<slug> filters, hearts, scan.
   const bbf = await isFeatureEnabled("brand_barcode_favourites_enabled").catch(() => false);
-  if (!query) {
+  if (!query && !india) {
     return (
       <>
         <PageHeader title={tr(HOME.submitSearch, lang)} />
@@ -63,20 +67,25 @@ export default async function SearchPage({
           description={tr(HOME.searchStartText, lang)}
           testId="search-start"
         />
+        <p className="mt-4 text-center">
+          <LinkButton href="/search?q=&india=1" variant="secondary">
+            {tr(MII.browse, lang)}
+          </LinkButton>
+        </p>
       </>
     );
   }
 
   // Recent searches and trending (signed-in customers' only; a guest's search is not kept): the first page of a search only.
-  if (!pageParam && !view) after(() => recordSearch(user?.id ?? null, query));
+  if (query && !pageParam && !view) after(() => recordSearch(user?.id ?? null, query));
 
   const distances = location ? await serviceableShopIds(location) : undefined;
   const nearbyAll = wide && location && !deliverOnly ? await listNearbyShops(location).catch(() => []) : null;
   if (nearbyAll && distances) for (const s of nearbyAll) if (!distances.has(s.id) && s.distanceKm != null) distances.set(s.id, s.distanceKm);
   const shopIds = nearOnly && distances ? (nearbyAll ? nearbyAll.map((s) => s.id) : [...distances.keys()]) : undefined;
-  const variants = wide ? expandQuery(query) : [query];
-  const matchedTypes = wide ? shopTypesForQuery(query, SHOP_TYPES) : [];
-  const [activeBrand, matchingBrands]: [PublicBrand | null, PublicBrand[]] = bbf
+  const variants = !query ? [""] : wide ? expandQuery(query) : [query];
+  const matchedTypes = wide && query && !india ? shopTypesForQuery(query, SHOP_TYPES) : [];
+  const [activeBrand, matchingBrands]: [PublicBrand | null, PublicBrand[]] = bbf && query
     ? await Promise.all([
         brandParam ? getPublicBrandBySlug(brandParam).catch(() => null) : Promise.resolve(null),
         searchPublicBrands(query, 4).catch(() => []),
@@ -88,15 +97,17 @@ export default async function SearchPage({
     Promise.all(
       (brandOwnsQuery ? [query] : variants).map((v) =>
         listStorefrontProducts({
-          query: brandOwnsQuery ? undefined : v,
+          query: brandOwnsQuery || !v ? undefined : v,
           shopIds,
           limit: 40,
+          madeInIndia: india,
           ...(bbf ? { matchBrands: true } : {}),
           ...(activeBrand ? { brandId: activeBrand.id } : {}),
         }),
       ),
     ),
-    Promise.all(variants.map((v) => searchShops({ query: v, ids: shopIds, limit: 12 }))),
+    // With the Made in India filter on, the results are goods only.
+    india ? [] : Promise.all(variants.map((v) => searchShops({ query: v, ids: shopIds, limit: 12 }))),
     // A word that names a kind of shop ("milk") also finds the shops of that type.
     Promise.all(matchedTypes.slice(0, 4).map((t) => searchShops({ shopType: t as never, ids: shopIds, limit: 12 }))),
     user ? getCartLineQuantities(user.id) : null,
@@ -114,23 +125,25 @@ export default async function SearchPage({
   const productPage = paginate(products, tab === "products" ? pageParam : 1, 6);
   const shopPage = paginate(shops, tab === "shops" ? pageParam : 1, 6);
   const base = `/search?q=${encodeURIComponent(query)}${all === "1" ? "&all=1" : ""}${wide && deliver === "1" ? "&deliver=1" : ""}${activeBrand ? `&brand=${encodeURIComponent(activeBrand.slug)}` : ""}`;
-  const unfiltered = `/search?q=${encodeURIComponent(query)}${all === "1" ? "&all=1" : ""}`;
+  const unfiltered = `/search?q=${encodeURIComponent(query)}${all === "1" ? "&all=1" : ""}${iq}`;
+  const indiaToggle = india ? base : `${base}&india=1`;
+  const pageBase = `${base}${iq}`;
   // "Compare N prices" on cards sold by two or more shops near the customer (F4).
   const compareCounts = distances ? await nearbyOfferCounts(productPage.rows.map((p) => p.productId), [...distances.keys()]) : undefined;
 
   return (
     <>
       <PageHeader
-        title={`Results for "${query}"`}
-        description={`${products.length} product${products.length === 1 ? "" : "s"} · ${shops.length} shop${shops.length === 1 ? "" : "s"}`}
+        title={query ? `Results for "${query}"` : tr(MII.title, lang)}
+        description={`${products.length} product${products.length === 1 ? "" : "s"}${india ? "" : ` · ${shops.length} shop${shops.length === 1 ? "" : "s"}`}`}
       />
 
       {location && wide ? (
         <nav aria-label="Filters" className="mb-4 flex gap-2 overflow-x-auto pb-1" data-testid="search-chips">
           {[
-            { key: "all", label: "All near me", href: `/search?q=${encodeURIComponent(query)}`, on: nearOnly && !deliverOnly },
-            { key: "deliver", label: "Delivers to me", href: `/search?q=${encodeURIComponent(query)}&deliver=1`, on: nearOnly && deliverOnly },
-            { key: "everywhere", label: "All shops", href: `/search?q=${encodeURIComponent(query)}&all=1`, on: !nearOnly },
+            { key: "all", label: "All near me", href: `/search?q=${encodeURIComponent(query)}${iq}`, on: nearOnly && !deliverOnly },
+            { key: "deliver", label: "Delivers to me", href: `/search?q=${encodeURIComponent(query)}&deliver=1${iq}`, on: nearOnly && deliverOnly },
+            { key: "everywhere", label: "All shops", href: `/search?q=${encodeURIComponent(query)}&all=1${iq}`, on: !nearOnly },
           ].map((c) => (
             <Link
               key={c.key}
@@ -147,13 +160,26 @@ export default async function SearchPage({
         <p className="mb-6 text-xs text-ink-500">
           {nearOnly ? "Showing only shops that deliver to you. " : "Showing all shops. "}
           <Link prefetch={false}
-            href={`/search?q=${encodeURIComponent(query)}${nearOnly ? "&all=1" : ""}`}
+            href={`/search?q=${encodeURIComponent(query)}${nearOnly ? "&all=1" : ""}${iq}`}
             className="font-medium text-kesari-600 hover:underline"
           >
             {nearOnly ? "Show all shops" : "Only shops that deliver to me"}
           </Link>
         </p>
       ) : null}
+
+      <div className="mb-4" data-testid="search-made-in-india">
+        <Link
+          prefetch={false}
+          href={indiaToggle}
+          aria-pressed={india}
+          className={`inline-flex min-h-11 items-center rounded-full border px-4 text-sm font-semibold ${india ? "border-[#15803D] bg-[#15803D] text-white" : "border-[#F1E4D6] bg-white text-[#1C1917] hover:bg-cream-100"}`}
+          data-testid="search-made-in-india-chip"
+        >
+          {tr(india ? MII.chipOn : MII.chip, lang)}
+        </Link>
+        {india ? <p className="mt-2 text-xs text-ink-500">{tr(MII.hint, lang)}</p> : null}
+      </div>
 
       {bbf && (activeBrand || matchingBrands.length > 0) ? (
         <nav aria-label={tr(BBF.brands, lang)} className="mb-4 flex flex-wrap items-center gap-2" data-testid="search-brand-chips">
@@ -194,8 +220,8 @@ export default async function SearchPage({
             label="Results"
             active={tab}
             tabs={[
-              ...(products.length > 0 ? [{ key: "products", label: "Products", href: `${base}&view=products`, count: products.length }] : []),
-              ...(shops.length > 0 ? [{ key: "shops", label: "Shops", href: `${base}&view=shops`, count: shops.length }] : []),
+              ...(products.length > 0 ? [{ key: "products", label: "Products", href: `${pageBase}&view=products`, count: products.length }] : []),
+              ...(shops.length > 0 ? [{ key: "shops", label: "Shops", href: `${pageBase}&view=shops`, count: shops.length }] : []),
             ]}
           />
           {tab === "products" ? (
@@ -207,7 +233,7 @@ export default async function SearchPage({
             lang={lang}
             page={tab === "products" ? productPage.page : shopPage.page}
             pageCount={tab === "products" ? productPage.pageCount : shopPage.pageCount}
-            hrefFor={(n) => `${base}&view=${tab}&page=${n}`}
+            hrefFor={(n) => `${pageBase}&view=${tab}&page=${n}`}
           />
         </>
       ) : null}
@@ -218,8 +244,8 @@ export default async function SearchPage({
       {products.length === 0 && shops.length === 0 && !wide ? (
         <EmptyState
           illustration={<EmptyIllustration name="search" />}
-          title={`${tr(HOME.searchEmptyTitle, lang)} “${query}”`}
-          description={tr(HOME.searchEmptyText, lang)}
+          title={query ? `${tr(HOME.searchEmptyTitle, lang)} “${query}”` : tr(MII.title, lang)}
+          description={tr(india ? MII.empty : HOME.searchEmptyText, lang)}
           action={<LinkButton href="/categories">{tr(HOME.browseCategories, lang)}</LinkButton>}
           secondaryAction={
             <LinkButton href="/shops" variant="secondary">

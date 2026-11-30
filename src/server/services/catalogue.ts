@@ -1225,7 +1225,22 @@ interface StorefrontFilters {
   includeOutOfStock?: boolean;
   /** Only these catalogue products (favourites, barcode matches). */
   productIds?: readonly string[];
+  /** docs/made-in-india-filter-2026-11: only products whose country of origin is India (the /search "Made in India" chip). */
+  madeInIndia?: boolean;
 }
+
+/**
+ * docs/made-in-india-filter-2026-11: the product's declared country of origin (the pack's
+ * Legal Metrology label) is India. Accepts the spellings imports and staff edits leave behind —
+ * "India", "IN", "IND", "Bharat", "भारत", "Made in India", "Manufactured in India.",
+ * "Product of India", "Country of origin: India", "Gujarat, India". A product with no country
+ * recorded is not counted ("Assembled in" / "Packed in India" are not "made in" either).
+ */
+export const madeInIndiaOrigin = sql<boolean>`(
+  btrim(regexp_replace(lower(coalesce(${products.countryOfOrigin}, '')), '[^a-z]+', ' ', 'g'))
+    ~ '^((made|manufactured|produced) in |(product|produce) of |country of origin )?(india|in|ind|bharat|republic of india)$'
+  OR ${products.countryOfOrigin} ~* ',[[:space:]]*india[[:space:].]*$'
+  OR btrim(coalesce(${products.countryOfOrigin}, '')) IN ('भारत', 'भारतात', 'भारत में निर्मित', 'भारतात बनलेले'))`;
 
 /** A listing a customer can put in the cart right now (the §14 rule's stock and price half). */
 const storefrontBuyable = sql<boolean>`(${shopProducts.onlineSaleEnabled}
@@ -1275,6 +1290,7 @@ function storefrontConditions(options: StorefrontFilters) {
   if (options.productId) conditions.push(eq(shopProducts.productId, options.productId));
   if (options.productIds) conditions.push(inArray(shopProducts.productId, [...options.productIds]));
   if (options.brandId) conditions.push(eq(products.brandId, options.brandId));
+  if (options.madeInIndia) conditions.push(madeInIndiaOrigin);
   if (options.subscribableOnly) conditions.push(eq(products.subscribable, true));
   if (options.onlineOnly) {
     conditions.push(eq(shopProducts.onlineSaleEnabled, true));
