@@ -6,13 +6,31 @@
  * photo is read on the device itself (src/lib/kyc/browser-ocr.ts — nothing leaves the phone),
  * the document and its number are worked out (detectUploadType, extractDocumentFields), and the
  * owner checks every number before the wizard verifies them online. A photo that cannot be read
- * (a PDF, an old browser, a blurred shot) keeps an empty row the owner types into.
+ * (a scanned PDF, an old browser, a blurred shot) keeps an empty row the owner types into.
+ * A PDF (e-certificates such as GST REG-06) is read from its own text layer on the server
+ * (/api/shops/registration-draft/read-pdf, defect 30-Nov-2026); nothing is stored.
  */
 import { useRef, useState, type ReactNode } from "react";
 
 import { Badge, Button, inputClass } from "@/components/ui";
 import { checkDocNumber, detectUploadType, extractDocumentFields } from "@/lib/kyc/document-extract";
 import { L, tr, type Lang, type Text } from "@/lib/board/i18n";
+
+const isPdf = (file: File) => file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+
+/** The text of a PDF certificate, read on the server; null when it cannot be read (the owner types the number). */
+async function readPdfOnServer(file: File): Promise<{ text: string } | null> {
+  try {
+    const form = new FormData();
+    form.append("file", file);
+    const r = await fetch("/api/shops/registration-draft/read-pdf", { method: "POST", body: form, credentials: "same-origin" });
+    if (!r.ok) return null;
+    const { text } = (await r.json()) as { text?: string };
+    return text?.trim() ? { text } : null;
+  } catch {
+    return null;
+  }
+}
 
 export const SCAN_DOC_TYPES = ["GSTIN", "PAN", "UDYAM", "FSSAI"] as const;
 export type ScanDocType = (typeof SCAN_DOC_TYPES)[number];
@@ -98,7 +116,7 @@ export function DocumentScan({
     const { readInBrowser } = await import("@/lib/kyc/browser-ocr");
     // One at a time: the reader is a single worker, and a phone has little memory to spare.
     for (const { file, row } of added) {
-      const result = await readInBrowser(file).catch(() => null);
+      const result = isPdf(file) ? await readPdfOnServer(file) : await readInBrowser(file).catch(() => null);
       const docType = result ? detectUploadType(result.text) : null;
       if (!result || !isScanType(docType)) {
         update(row.key, { state: "unread", docType: isScanType(docType) ? docType : "" });
