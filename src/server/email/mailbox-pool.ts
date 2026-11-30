@@ -16,6 +16,12 @@
  *
  * Without EMAIL_POOL nothing changes: every e-mail goes through
  * AUTH_EMAIL_SERVER and the table is never touched.
+ *
+ * Owner, 30 Nov 2026: the pool is for one-time codes only (sign-in and
+ * verification codes, magic links). Every other e-mail goes from the main
+ * mailbox (AUTH_EMAIL_SERVER / AUTH_EMAIL_FROM, the no-reply address), never
+ * from a codeN@ mailbox. EMAIL_REPLY_TO, when set, is the Reply-To of every
+ * e-mail, so replies to the no-reply sender reach a person.
  */
 import { and, gt, inArray, lt, sql } from "drizzle-orm";
 import type SMTPTransport from "nodemailer/lib/smtp-transport";
@@ -54,9 +60,12 @@ export interface PoolMail {
   cc?: string[];
   /** Called once the server accepted the message, with its Message-ID (the signed-agreement send log). */
   onSent?: (info: { messageId: string | null; mailbox: string }) => void;
+  /** A one-time code (sign-in / verification code, magic link): the only mail the EMAIL_POOL mailboxes send. */
+  oneTimeCode?: boolean;
 }
 
-type PoolEnv = Pick<ServerEnv, "AUTH_EMAIL_FROM" | "AUTH_EMAIL_SERVER" | "EMAIL_POOL" | "EMAIL_POOL_PASSWORD" | "EMAIL_POOL_DAILY_CAP">;
+type PoolEnv = Pick<ServerEnv, "AUTH_EMAIL_FROM" | "AUTH_EMAIL_SERVER" | "EMAIL_POOL" | "EMAIL_POOL_PASSWORD" | "EMAIL_POOL_DAILY_CAP"> &
+  Partial<Pick<ServerEnv, "EMAIL_REPLY_TO">>;
 
 const EMAIL_RE = /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/;
 
@@ -112,13 +121,20 @@ export function configuredMailboxes(env: PoolEnv = getEnv()): Mailbox[] {
   if (!env.AUTH_EMAIL_SERVER) return [];
   const sender = parseSender(env.AUTH_EMAIL_FROM);
   const mainAddress = urlMailbox(env.AUTH_EMAIL_SERVER) ?? sender.address?.toLowerCase() ?? "main";
-  const main: Mailbox = { address: mainAddress, connection: env.AUTH_EMAIL_SERVER, from: env.AUTH_EMAIL_FROM ?? "", main: true };
+  const replyToAll = env.EMAIL_REPLY_TO?.trim() || undefined;
+  const main: Mailbox = {
+    address: mainAddress,
+    connection: env.AUTH_EMAIL_SERVER,
+    from: env.AUTH_EMAIL_FROM ?? "",
+    ...(replyToAll ? { replyTo: replyToAll } : {}),
+    main: true,
+  };
 
   const entries = (env.EMAIL_POOL ?? "").split(/[\s,]+/).filter(Boolean);
   if (entries.length === 0) return [main];
 
   const name = quoteName(sender.name ?? "GoKesari");
-  const replyTo = sender.address ?? undefined;
+  const replyTo = replyToAll ?? sender.address ?? undefined;
   const base = serverOf(env.AUTH_EMAIL_SERVER);
   const seen = new Set([main.address]);
   const pool: Mailbox[] = [];
@@ -255,12 +271,14 @@ async function sendFrom(box: Mailbox, mail: PoolMail): Promise<void> {
 }
 
 /**
- * Sends one e-mail over SMTP: through AUTH_EMAIL_SERVER when EMAIL_POOL is
- * empty (as before), otherwise from the first mailbox with room, moving on to
- * the next when the server refuses one. Returns the mailbox used.
+ * Sends one e-mail over SMTP. Everything but a one-time code goes through
+ * AUTH_EMAIL_SERVER (the no-reply mailbox). A one-time code goes from the
+ * first EMAIL_POOL mailbox with room, moving on to the next when the server
+ * refuses one, and AUTH_EMAIL_SERVER last. Returns the mailbox used.
  */
 export async function sendThroughMailboxes(mail: PoolMail, env: PoolEnv = getEnv(), now: Date = new Date()): Promise<string> {
-  const boxes = configuredMailboxes(env);
+  const all = configuredMailboxes(env);
+  const boxes = mail.oneTimeCode ? all : all.filter((box) => box.main);
   if (boxes.length === 0) throw new Error("Email delivery is not configured.");
   if (boxes.length === 1) {
     await sendFrom(boxes[0], mail);

@@ -3,6 +3,8 @@
  * sends up to EMAIL_POOL_DAILY_CAP e-mails in a rolling 24 hours, then the
  * next one takes over; the main mailbox is last. Counts live in
  * email_mailbox_sends. The mail server itself is replaced by a fake.
+ * Since 30 Nov 2026 the rotation carries one-time codes only; every other
+ * e-mail goes from the main (no-reply) mailbox.
  */
 import { eq } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -39,7 +41,10 @@ const env = {
   EMAIL_POOL_PASSWORD: "pool-secret",
   EMAIL_POOL_DAILY_CAP: 2,
 };
-const mail = (n: number) => ({ to: `customer${n}@example.com`, subject: `Code ${n}`, text: `Your code is ${n}` });
+/** A one-time code: the only mail the code mailboxes send (owner, 30 Nov 2026). */
+const mail = (n: number) => ({ to: `customer${n}@example.com`, subject: `Code ${n}`, text: `Your code is ${n}`, oneTimeCode: true });
+/** Any other e-mail (order update, invoice, welcome kit…). */
+const notice = (n: number) => ({ to: `customer${n}@example.com`, subject: `Order ${n}`, text: `Your order ${n} is on its way` });
 
 function refusal(response: string, responseCode: number, code = "EENVELOPE") {
   return Object.assign(new Error(`Can't send mail - all recipients were rejected: ${response}`), { code, responseCode, response });
@@ -138,6 +143,42 @@ describe("sendThroughMailboxes", () => {
     await expect(sendThroughMailboxes(mail(1), env)).rejects.toMatchObject({ responseCode: 554 });
     expect((await rows()).map((r) => r.outcome)).toEqual(["REFUSED", "REFUSED", "REFUSED"]);
     await expect(sendThroughMailboxes(mail(2), env)).rejects.toBeInstanceOf(MailboxesExhaustedError);
+  });
+});
+
+describe("sendThroughMailboxes: codes only from the code mailboxes (owner, 30 Nov 2026)", () => {
+  const noReply = {
+    ...env,
+    AUTH_EMAIL_FROM: "GoKesari <no_replay@gokesari.com>",
+    AUTH_EMAIL_SERVER: "smtps://no_replay%40gokesari.com:main-secret@smtp.hostinger.com:465",
+  };
+
+  it("sends every e-mail that is not a one-time code from the no-reply mailbox, never a code mailbox", async () => {
+    for (let n = 1; n <= 3; n++) expect(await sendThroughMailboxes(notice(n), noReply)).toBe("no_replay@gokesari.com");
+    expect(smtp.sent.map((m) => [m.user, m.from])).toEqual(Array(3).fill(["no_replay@gokesari.com", "GoKesari <no_replay@gokesari.com>"]));
+    // Not counted against the code mailboxes' cap.
+    expect(await rows()).toEqual([]);
+  });
+
+  it("still sends one-time codes from the code mailboxes first", async () => {
+    expect(await sendThroughMailboxes(mail(1), noReply)).toBe("code1@gokesari.com");
+    expect(smtp.sent[0]).toMatchObject({ from: "GoKesari <code1@gokesari.com>", replyTo: "no_replay@gokesari.com" });
+  });
+
+  it("does not move other e-mail to a code mailbox when the no-reply mailbox is refused", async () => {
+    smtp.refuse.set("no_replay@gokesari.com", refusal('451 4.7.1 Ratelimit "hostinger_out_ratelimit" exceeded', 451));
+    await expect(sendThroughMailboxes(notice(1), noReply)).rejects.toMatchObject({ responseCode: 451 });
+    expect(smtp.sent).toEqual([]);
+  });
+
+  it("puts EMAIL_REPLY_TO on every e-mail when set", async () => {
+    const withReply = { ...noReply, EMAIL_REPLY_TO: "support@gokesari.com" };
+    await sendThroughMailboxes(notice(1), withReply);
+    await sendThroughMailboxes(mail(2), withReply);
+    expect(smtp.sent.map((m) => [m.user, m.replyTo])).toEqual([
+      ["no_replay@gokesari.com", "support@gokesari.com"],
+      ["code1@gokesari.com", "support@gokesari.com"],
+    ]);
   });
 });
 
