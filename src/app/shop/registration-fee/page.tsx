@@ -11,6 +11,7 @@ import { formatGstRate, formatRupeesIndian } from "@/lib/registration-fee";
 import { L, tr } from "@/lib/board/i18n";
 import { getBoardLang } from "@/server/board-lang";
 import { getCurrentUser } from "@/server/authz/guards";
+import { getAgreementStatus, MY_AGREEMENTS_URL } from "@/server/legal-agreements/requirements";
 import {
   checkRegistrationFeePayment,
   latestRegistrationFeeAttempt,
@@ -63,6 +64,13 @@ const T = {
   nextUpload: L("Next: upload documents", "आगे: दस्तावेज़ अपलोड करें", "पुढे: कागदपत्रे अपलोड करा"),
   lastFailed: L("Your last payment did not go through", "आपका पिछला भुगतान पूरा नहीं हुआ", "तुमचे मागील पेमेंट पूर्ण झाले नाही"),
   lastFailedText: L("No money was taken for it. You can try again below.", "इसके लिए कोई पैसा नहीं कटा। आप नीचे फिर कोशिश कर सकते हैं।", "त्यासाठी पैसे कापले गेले नाहीत. तुम्ही खाली पुन्हा प्रयत्न करू शकता."),
+  signFirstTitle: L("Sign your shop's agreements first", "पहले अपनी दुकान के अनुबंधों पर हस्ताक्षर करें", "आधी तुमच्या दुकानाच्या करारांवर सही करा"),
+  signFirstText: L(
+    "The registration fee opens once the agreements are signed. Review them and sign with the code sent to your mobile, then come back here to pay.",
+    "अनुबंधों पर हस्ताक्षर होने के बाद पंजीकरण शुल्क खुलता है। उन्हें देखें और अपने मोबाइल पर भेजे गए कोड से हस्ताक्षर करें, फिर भुगतान के लिए यहाँ लौटें।",
+    "करारांवर सही झाल्यावर नोंदणी शुल्क भरता येते. ते वाचा आणि तुमच्या मोबाईलवर आलेल्या कोडने सही करा, मग पैसे भरण्यासाठी इथे परत या.",
+  ),
+  signFirstButton: L("Review and sign the agreements", "अनुबंध देखें और हस्ताक्षर करें", "करार वाचा आणि सही करा"),
   checking: L("Checking your payment…", "आपका भुगतान जाँच रहे हैं…", "तुमचे पेमेंट तपासत आहोत…"),
   checkingText: L("If you completed the payment, it shows here within a minute.", "अगर आपने भुगतान पूरा किया है, तो वह एक मिनट में यहाँ दिखेगा।", "तुम्ही पेमेंट पूर्ण केले असल्यास ते एका मिनिटात इथे दिसेल."),
   refresh: L("Refresh", "रीफ़्रेश करें", "रीफ्रेश करा"),
@@ -165,6 +173,10 @@ export default async function RegistrationFeePage({
   const [gate, followUp, membership] = await Promise.all([shopDocumentGate(shop), getRule("shopDocumentFollowUp"), getRule("shopMembership")]);
   // DF-08: a wizard shop whose documents still hold the fee (FSSAI, or the promise) finishes them on the wizard's documents screen.
   if (due > 0 && !gate.canPay && shop.status === "PENDING_APPROVAL" && (await isWizardRegisteredShop(shop.id))) redirect("/shop/register");
+  // The fee is refused until the agreements are signed (assertAgreementsSignedForPayment): ask for the signature here
+  // instead of a Pay button that can only fail (Ekta Foods, prod 30-Nov-2026).
+  const agreements = due > 0 && gate.canPay ? await getAgreementStatus(shop.id, { track: false }).catch(() => null) : null;
+  const mustSignFirst = !!agreements && agreements.enabled && !agreements.noPublishedDocuments && agreements.required;
   const dateIn = (d: Date) => d.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 
   return (
@@ -275,7 +287,16 @@ export default async function RegistrationFeePage({
                 </Link>
               </Alert>
             ) : null}
-            {gate.canPay ? (
+            {gate.canPay && mustSignFirst ? (
+              <div className="space-y-3" data-testid="agreements-before-fee">
+                <Alert tone="warning" title={tr(T.signFirstTitle, lang)}>
+                  {tr(T.signFirstText, lang)}
+                </Alert>
+                <LinkButton href={`${MY_AGREEMENTS_URL}?shop=${shop.id}`} className="w-full">
+                  {tr(T.signFirstButton, lang)}
+                </LinkButton>
+              </div>
+            ) : gate.canPay ? (
               <>
                 {gate.promisedAt && gate.dueAt && gate.missing.length > 0 ? (
                   <Alert tone="info" title={tr(T.promisedBy, lang).replace("{date}", dateIn(gate.dueAt))}>
