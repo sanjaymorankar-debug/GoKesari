@@ -519,6 +519,14 @@ async function addAsNewProduct(shop: { id: string; ownerId: string }, link: Inte
       { id: shop.ownerId, role: "SHOP_OWNER" },
       true,
     );
+    // The software counts this item's stock, so its new listing counts it too (D-173): without this the
+    // listing starts as "in stock, no count" (rule uxAudit2026.stockSwitch) and the stock is never written.
+    if (item.stock != null) {
+      await db
+        .update(shopProducts)
+        .set({ trackInventory: true, updatedAt: new Date() })
+        .where(and(eq(shopProducts.shopId, shop.id), eq(shopProducts.productId, product.id), isNull(shopProducts.deletedAt)));
+    }
     if (!reusedExisting && (item.hsn || item.gstRateBp != null)) {
       await db.update(products).set({ hsnCode: item.hsn ?? null, gstRateBp: item.gstRateBp ?? null }).where(eq(products.id, product.id));
     }
@@ -544,6 +552,19 @@ export async function applyPulledItems(integration: ShopIntegration, rawItems: u
   if (!shop) return summary;
   const options = pullOptions(integration.config);
   const previous = await lastSeenOf(integration.id);
+  // Products the shop deleted on GoKesari (no live listing left): an unchanged item still gets its
+  // "You deleted this product" note the first time (D-174), so it is not skipped as "nothing to do".
+  const deletedRows = await db
+    .select({ productId: shopProducts.productId })
+    .from(shopProducts)
+    .where(
+      and(
+        eq(shopProducts.shopId, shop.id),
+        sql`${shopProducts.deletedAt} is not null`,
+        sql`not exists (select 1 from ${shopProducts} live where live.shop_id = ${shopProducts.shopId} and live.product_id = ${shopProducts.productId} and live.deleted_at is null)`,
+      ),
+    );
+  const deletedProducts = new Set(deletedRows.map((r) => r.productId));
   const counters = { priceNeeded: 0 };
   for (const raw of rawItems) {
     const parsed = canonicalItem.safeParse(raw);
@@ -578,7 +599,8 @@ export async function applyPulledItems(integration: ShopIntegration, rawItems: u
     });
     let current = link;
     // Same values as last time, already applied without a problem: nothing to do (Tally sends the whole list).
-    if (link.matchStatus === "MATCHED" && link.lastAppliedAt && !link.lastIssue && sameItem(previous.get(item.externalId), item)) {
+    const deletedNotNoted = link.productId != null && deletedProducts.has(link.productId) && link.lastNote !== DELETED_NOTE;
+    if (link.matchStatus === "MATCHED" && link.lastAppliedAt && !link.lastIssue && !deletedNotNoted && sameItem(previous.get(item.externalId), item)) {
       summary.matched += 1;
       summary.unchanged += 1;
       continue;
