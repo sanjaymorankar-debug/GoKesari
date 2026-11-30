@@ -369,10 +369,8 @@ export async function onShopMembershipRenewalCaptured(intent: PaymentIntentRef, 
 
   const finish = async () => {
     // 0210: renewal commission only while rule shopRegistrationSubscription.payCommissionOnRenewals is on (default off).
-    if ((await getRule("shopRegistrationSubscription")).payCommissionOnRenewals) {
-      const { accrueRenewalCommissionSafely } = await import("@/server/dealers/tiered");
-      await accrueRenewalCommissionSafely(recorded.payment.id, actor);
-    }
+    // 0242: the first fee paid after a free trial earns the registration-fee commission instead.
+    await (await import("./registration-trial")).afterRenewalPaid(shop.id, recorded.payment.id, actor);
     const { afterRegistrationPayment } = await import("./shop-registration-subscription");
     if (extendedTo) {
       // 0210: status + confirmation by in-app, push and e-mail (English + Marathi) with the receipt.

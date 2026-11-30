@@ -154,7 +154,8 @@ export function registrationFeeBreakdown(basePaise: number, discountPaise: numbe
 }
 
 export interface RegistrationFeeCouponTerms {
-  discountType: "FLAT" | "PERCENT";
+  /** TRIAL (owner, 30-Nov-2026): nothing to pay now — a free trial of trialDays, then the standard yearly fee. */
+  discountType: "FLAT" | "PERCENT" | "TRIAL";
   flatPaise: number | null;
   percent: number | null;
   maxDiscountPaise: number | null;
@@ -162,6 +163,8 @@ export interface RegistrationFeeCouponTerms {
 
 /** A coupon's discount on the base fee: never more than the base. */
 export function registrationCouponDiscount(coupon: RegistrationFeeCouponTerms, basePaise: number): number {
+  // A free trial: the whole fee is off now; the standard fee is charged as the renewal when the trial ends.
+  if (coupon.discountType === "TRIAL") return Math.max(0, basePaise);
   const raw =
     coupon.discountType === "FLAT" ? (coupon.flatPaise ?? 0) : Math.floor((basePaise * (coupon.percent ?? 0)) / 100);
   const capped = coupon.maxDiscountPaise != null ? Math.min(raw, coupon.maxDiscountPaise) : raw;

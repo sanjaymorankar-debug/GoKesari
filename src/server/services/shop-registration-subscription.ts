@@ -1104,6 +1104,8 @@ export async function runRegistrationSubscriptionJob(now: Date = new Date()) {
   const [rule, sub] = await Promise.all([shopMembershipRuleForFlows(), getRule("shopRegistrationSubscription")]);
   const out: Record<string, unknown> = {};
   out.statusesChanged = await syncRegistrationStatuses();
+  // 0242 (owner, 30-Nov-2026): a free trial ended and not paid after the grace days → the shop is suspended.
+  out.trials = await (await import("./registration-trial")).runTrialEnforcement(now).catch((e) => `failed: ${e instanceof Error ? e.message : String(e)}`);
   const expired = await db
     .update(shopRegistrationLinks)
     .set({ status: "EXPIRED", endedAt: now, endReason: "link validity ended" })

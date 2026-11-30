@@ -517,10 +517,14 @@ async function activeProducts(shopId: string, client: DbClient): Promise<number>
  */
 export async function checkCommissionMilestones(shopId: string, actor: Actor | null = null): Promise<DealerCommissionEntry[]> {
   const flag = await getFeatureFlag("dealer_programme_enabled");
-  const [row] = await db.select({ a: shopAttributions, shop: shops }).from(shopAttributions).innerJoin(shops, eq(shops.id, shopAttributions.shopId)).where(eq(shopAttributions.shopId, shopId));
-  if (!row || row.a.status !== "ACTIVE") return [];
+  const [found] = await db.select({ a: shopAttributions, shop: shops }).from(shopAttributions).innerJoin(shops, eq(shops.id, shopAttributions.shopId)).where(eq(shopAttributions.shopId, shopId));
+  if (!found || found.a.status !== "ACTIVE") return [];
+  // 0242 free trial: nothing is earned on the ₹0 trial; the first fee paid after it stands in for the registration fee.
+  const { shopForFeeCommission } = await import("@/server/services/registration-trial");
+  const trial = await shopForFeeCommission(found.shop);
+  const row = { a: found.a, shop: trial.shop };
   // 0226 super franchisee: GoKesari's extra share of the fee to the head of the dealer's team (own rule, own gate).
-  if (row.shop.feePaymentStatus === "PAID") await (await import("./super-franchisee")).accrueSuperShopFeeSafely(shopId, actor);
+  if (row.shop.feePaymentStatus === "PAID" && !trial.unpaidTrial) await (await import("./super-franchisee")).accrueSuperShopFeeSafely(shopId, actor);
   // Franchise brief 21-Nov-2026 §3.2: a shop in its dealer's paid franchise zone is Model B and earns even where
   // the free dealer programme is off; the franchise owner's team is paid by GoKesari directly.
   const { franchiseModelFor } = await import("@/server/franchise/model");
@@ -545,7 +549,7 @@ export async function checkCommissionMilestones(shopId: string, actor: Actor | n
   const { accrueSchemeActivation, schemeCalculated } = await import("./scheme-calculator");
   const onScheme = !franchise && !(await hasStandardCommission(db, shopId)) ? await schemeCalculated(row.a.dealerId) : null;
   if (onScheme) {
-    if (reached.includes("ACTIVATED") && !feeWaived(row.shop)) {
+    if (reached.includes("ACTIVATED") && !feeWaived(row.shop) && !trial.unpaidTrial) {
       out.push(...((await accrueSchemeActivation(row.shop, row.a.dealerId, row.a.salespersonId, feeBasePaise(row.shop), actor, { holdForDocuments: awaitingDocuments, documentsHoldNote: DOCUMENTS_HOLD_NOTE })) ?? []));
     }
   }
@@ -556,7 +560,7 @@ export async function checkCommissionMilestones(shopId: string, actor: Actor | n
   // Base % model: the whole commission is earned at activation; the other milestones earn nothing.
   const earning = tiered || settings.commissionModel === "BASE_PERCENT" ? reached.filter((m) => m === "ACTIVATED") : reached;
   // A waived fee earns the dealer nothing; the rating below still counts the shop.
-  for (const milestone of feeWaived(row.shop) || onScheme ? [] : earning) {
+  for (const milestone of feeWaived(row.shop) || onScheme || trial.unpaidTrial ? [] : earning) {
     const holdForDocuments = milestone === "ACTIVATED" && awaitingDocuments;
     out.push(
       ...(tiered
