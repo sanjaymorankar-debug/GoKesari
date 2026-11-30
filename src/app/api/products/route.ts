@@ -67,6 +67,8 @@ const schema = z
     duplicateChoice: z.enum(["USE_EXISTING", "ADD_NEW"]).optional(),
     /** Onboarding Phase 2 (WP2): a scanned barcode that is not in the catalogue yet. */
     barcode: z.string().trim().regex(/^[0-9A-Za-z]{6,32}$/, "Barcode: 6–32 digits or letters").nullish(),
+    /** docs/made-in-india-filter-2026-11: the pack's country of origin, optional ("India" for the Made in India filter). */
+    countryOfOrigin: z.string().trim().max(60, "Country of origin: up to 60 characters").nullish(),
   })
   .refine((v) => !v.onlineSaleEnabled || v.onlinePricePaise != null, {
     message: "An online price is required when online selling is enabled",
