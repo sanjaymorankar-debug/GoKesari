@@ -10,7 +10,7 @@ Owner brief "Unified Dealership & Franchise Management Platform" (23-Nov-2026).
 > **Free Dealership v2** (20% one-time + 5% of GoKesari's commission monthly for 12 months, no team commission);
 > Business Partner and Growth Partner are open; dealers who existed before stay on Free v1 (their earlier terms:
 > the standard model, or the 20 / 4 / 3 TIERED model if an admin moved them) or Territory Franchise v1 with a paid
-> zone. The test register (row 11–12 below) is not written yet.
+> zone. The test register (rows 11–12 below) was written on 30-Nov-2026, and Regional Admin areas got their admin screen.
 
 | Deliverable (brief §17) | Where |
 |---|---|
@@ -24,7 +24,7 @@ Owner brief "Unified Dealership & Franchise Management Platform" (23-Nov-2026).
 | 8. Dynamic scheme configuration specification | §7 below |
 | 9. Admin user guide | [ADMIN_GUIDE.md](ADMIN_GUIDE.md) |
 | 10. Dealer user guide | [DEALER_GUIDE.md](DEALER_GUIDE.md) |
-| 11–12. Testing documentation, test execution report | TEST_REGISTER.md — *not written yet (24-Nov-2026)* |
+| 11–12. Testing documentation, test execution report | [TEST_REGISTER.md](TEST_REGISTER.md) (30-Nov-2026: 25 of 25 scenarios pass; 344 integration tests + 19 staging UI checks) |
 | 13–14. Deployment plan, rollback plan | §8 below |
 | 15. Technical documentation | this file + the phase notes + code headers |
 

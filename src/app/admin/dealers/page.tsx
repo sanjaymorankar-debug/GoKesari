@@ -58,6 +58,7 @@ export default async function AdminDealersPage({ searchParams }: { searchParams:
         <Link className="font-semibold text-kesari-800 underline" href="/admin/dealers/earnings">Earnings report</Link> ·{" "}
         <Link className="font-semibold text-kesari-800 underline" href="/admin/dealers/promote">Promote to dealer / super dealer</Link> ·{" "}
         <Link className="font-semibold text-kesari-800 underline" href="/admin/dealers/referral-moves">Referral moves</Link> ·{" "}
+        <Link className="font-semibold text-kesari-800 underline" href="/admin/dealers/regions">Regional Admin areas</Link> ·{" "}
         <Link className="font-semibold text-kesari-800 underline" href="/admin/dealers/claims">Attribution claims</Link> — dealers who say a shop is theirs. · <Link className="font-semibold text-kesari-800 underline" href="/admin/dealers/analytics">Coverage & analytics</Link>
       </p>
       {/* Owner, 28-Nov-2026: shop owners' promotions an admin approved, waiting for a different admin or operator. */}
