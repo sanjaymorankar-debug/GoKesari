@@ -72,6 +72,8 @@ export interface V2State {
     paid: boolean;
     paidAtIst: string | null;
     paidPaise: number | null;
+    /** A free-trial coupon (0242) settled the fee step: N free days from go-live, then the standard fee + GST a year. */
+    trial?: { days: number; thenBasePaise: number } | null;
     /** 0229 (docs/fee-pay-later-2026-11): "Pay later" offered (flag), and the request made on this registration. */
     payLaterOffered: boolean;
     payLater: { status: "REQUESTED" | "APPROVED" | "REJECTED"; amountPaise: number; requestedAtIst: string; decisionNote: string | null } | null;
@@ -248,6 +250,23 @@ export function FeeStep({ v2, ownerName, onError }: { v2: V2State; ownerName: st
   const [owner, setOwner] = useState(ownerName ?? "");
   const [busy, setBusy] = useState(false);
   const chosen = v2.fee.byTurnover ? v2.fee.slabs.find((s) => s.slab === slab) ?? null : v2.fee.flat;
+  // 0242 (owner, 30-Nov-2026): a free-trial coupon is checked first, so the owner sees plainly what it means.
+  const [trialDays, setTrialDays] = useState<{ code: string; days: number } | null>(null);
+  const trial = trialDays && trialDays.code === coupon.trim().toUpperCase() ? trialDays : null;
+  async function checkCoupon() {
+    const code = coupon.trim();
+    if (!code) return;
+    setBusy(true);
+    const response = await fetch(`/api/shops/registration-fee-quote?coupon=${encodeURIComponent(code)}`).catch(() => null);
+    const payload = response ? await response.json().catch(() => null) : null;
+    setBusy(false);
+    if (!response?.ok) {
+      setTrialDays(null);
+      onError(payload?.error?.message ?? "Could not check the coupon. Please try again.", payload?.error?.details?.fields);
+      return;
+    }
+    setTrialDays(typeof payload?.trialDays === "number" ? { code: code.toUpperCase(), days: payload.trialDays } : null);
+  }
   async function pay() {
     setBusy(true);
     const result = await call(`${API}/fee`, { slab: v2.fee.byTurnover ? slab : null, couponCode: coupon.trim() || null, shopName, ownerName: owner || null });
@@ -332,9 +351,23 @@ export function FeeStep({ v2, ownerName, onError }: { v2: V2State; ownerName: st
         <Field label="Coupon code (optional)">
           <input className={`${inputClass} uppercase`} value={coupon} onChange={(e) => setCoupon(e.target.value)} maxLength={40} data-testid="v2-fee-coupon" />
         </Field>
+        <Button variant="secondary" size="sm" disabled={busy || !coupon.trim()} onClick={() => void checkCoupon()} data-testid="v2-fee-coupon-check">
+          Check the coupon
+        </Button>
       </details>
+      {trial ? (
+        <div data-testid="v2-fee-trial">
+        <Alert tone="success" title={`Free trial for ${trial.days} days`}>
+          {chosen
+            ? `Free trial for ${trial.days} days — then ${rupees(chosen.basePaise)} + GST per year. `
+            : `Free trial for ${trial.days} days — then the standard registration fee + GST per year. `}
+          Nothing to pay now. Your shop goes live as usual; the trial starts that day. Before it ends we remind you to pay
+          the yearly fee online.
+        </Alert>
+        </div>
+      ) : null}
       <Button className="w-full" disabled={busy || shopName.trim().length < 2 || !chosen} onClick={() => void pay()} data-testid="v2-fee-pay">
-        {chosen ? (coupon.trim() ? "Apply the coupon and pay" : `Pay ${rupees(chosen.totalPaise)}`) : "Choose your annual turnover"}
+        {chosen ? (trial ? `Start my ${trial.days}-day free trial` : coupon.trim() ? "Apply the coupon and pay" : `Pay ${rupees(chosen.totalPaise)}`) : "Choose your annual turnover"}
       </Button>
       {v2.fee.payLaterOffered && !rejected ? (
         laterOpen ? (
@@ -614,7 +647,13 @@ export function SlaStep({ state, busy, send, reload }: { state: V2WizardLike; bu
               {l.label}: {l.entry ? STATUS_TEXT[l.entry.status].label : v3 ? `after go-live (within ${v2.promiseDays} days)` : "—"}
             </li>
           ))}
-          {v2.fee.paidAtIst ? <li>Fee paid on {v2.fee.paidAtIst}</li> : null}
+          {v2.fee.trial ? (
+            <li data-testid="v2-trial-summary">
+              Free trial for {v2.fee.trial.days} days — then {rupees(v2.fee.trial.thenBasePaise)} + GST per year
+            </li>
+          ) : v2.fee.paidAtIst ? (
+            <li>Fee paid on {v2.fee.paidAtIst}</li>
+          ) : null}
           {!v2.fee.paidAtIst && v2.fee.payLater ? (
             <li data-testid="v2-pay-later-summary">
               Fee {rupees(v2.fee.payLater.amountPaise)}: pay later — {v2.fee.payLater.status === "APPROVED" ? "approved" : "waiting for approval by your dealer (or GoKesari)"}

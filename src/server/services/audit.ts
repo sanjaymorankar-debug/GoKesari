@@ -217,6 +217,9 @@ export const AUDIT_ACTIONS = {
   /* ------------------------------------------ registration, fees, referrals */
   REGISTRATION_FEE_CHANGED: "registration_fee.changed",
   REGISTRATION_FEE_COUPON_SAVED: "registration_fee_coupon.saved",
+  /* 0242: a free-trial coupon settled a registration's fee step (₹0), and the trial started at go-live. */
+  REGISTRATION_TRIAL_COUPON_APPLIED: "registration_fee_coupon.trial_applied",
+  SHOP_REGISTRATION_TRIAL_STARTED: "shop.registration_trial_started",
   SHOP_REGISTRATION_UPDATED: "shop.registration_updated",
   SHOP_PAYMENT_RECORDED: "shop_payment.recorded",
   SHOP_PAYMENT_REVERSED: "shop_payment.reversed",

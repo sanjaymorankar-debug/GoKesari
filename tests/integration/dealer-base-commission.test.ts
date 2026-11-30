@@ -253,3 +253,31 @@ describe("the dealer's view and the maths", () => {
     expect(percentCommissionAmount(rate, 99_900)).toEqual({ basePaise: 19_980, bonusBp: 150, bonusPaise: 1_499, totalPaise: 21_479 });
   });
 });
+
+describe("0242 free trial: no commission on the ₹0 trial, the first paid fee counts as the registration fee", () => {
+  it("earns nothing at go-live on a trial, then 40% of the first fee paid after it (before GST), never a renewal commission", async () => {
+    const dealer = await newDealer();
+    const owner = await createUser({ role: "SHOP_OWNER" });
+    const shop = await createShop(owner.id, { name: "Trial Traders", status: "PENDING_APPROVAL", shopType: "GENERAL_TRADING" as never, registrationFeePaise: 0 });
+    // A TRIAL coupon: the whole ₹1,000 base off, nothing paid; 30 free days from go-live.
+    await db
+      .update(shops)
+      .set({ registrationFeeBasePaise: 100_000, registrationFeeDiscountPaise: 100_000, registrationFeeGstPaise: 0, feePaymentStatus: "PAID", registrationTrialDays: 30 })
+      .where(eq(shops.id, shop.id));
+    await db.insert(shopAttributions).values({ shopId: shop.id, dealerId: dealer.id, source: "CODE_AT_REGISTRATION", matchKind: "NONE" });
+    for (const docType of ["PAN", "GSTIN", "SHOP_ACT"] as const) {
+      await db.insert(sellerVerifications).values({ shopId: shop.id, docType, status: "VERIFIED", providerId: "mock", verifiedAt: new Date() });
+    }
+    await approveShop(shop.id, { classification: "KESARI" }, admin);
+    await checkCommissionMilestones(shop.id);
+    expect(await entries(shop.id)).toHaveLength(0);
+
+    const [live] = await db.select().from(shops).where(eq(shops.id, shop.id));
+    expect(live.membershipValidUntil!.getTime() - live.approvedAt!.getTime()).toBe(30 * 86_400_000);
+    const quote = { basePaise: 100_000, gstRateBp: 1_800, gstPaise: 18_000, totalPaise: 118_000, source: "STANDARD_FEE" as const };
+    await recordPayment({ shopId: shop.id, paymentType: "RENEWAL", amountPaise: 118_000, method: "ONLINE", transactionId: `cf_trial_${shop.id.slice(0, 8)}`, membership: { quote, paymentIntentId: null } }, admin);
+    const after = await entries(shop.id);
+    expect(after).toHaveLength(1);
+    expect(after[0]).toMatchObject({ milestone: "ACTIVATED", amountPaise: 40_000, feePaise: 100_000 });
+  });
+});

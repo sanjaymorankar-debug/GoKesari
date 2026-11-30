@@ -1737,8 +1737,11 @@ function v2PrepaidFee(open: ShopRegistrationDraft): PrepaidRegistrationFee {
     // A registration-fee coupon used on the fee screen counts as a use on the shop, as in the original flow.
     // DEFAULT – confirm with Sanjay: its limits are checked when the fee is quoted (before payment), not again under
     // the coupon's lock at shop creation — two owners paying at the same moment could both take a coupon's last use.
+    // 0242: a ₹0 fee step (a free-trial or 100% coupon) is settled under the coupon's lock (onboarding-v2/shop-flow.ts),
+    // and a settled draft counts as a use from then on, so a free coupon's last use cannot be taken twice.
     discountPaise: quote.discountPaise ?? 0,
     couponId: quote.couponId ?? null,
     couponCode: quote.couponCode ?? null,
+    trialDays: quote.trialDays ?? null,
   };
 }

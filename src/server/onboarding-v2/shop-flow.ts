@@ -257,11 +257,34 @@ export async function startDraftFeeCheckout(
   // An unpaid choice of the old "wholesale" fee (before 27-Nov-2026) had set the shop type: the type step asks again.
   const typePatch = draft.feeKind === "WHOLESALE" ? { shopType: undefined } : {};
   const paidNow = quote.totalPaise === 0;
-  const saved = await patchDraft(
-    actor.id,
-    { v2ShopName: shopName, ...(ownerName ? { ownerName } : {}), v2Fee: quote, ...typePatch },
-    { feeKind: null, feePaise: quote.basePaise, ...(paidNow ? { feePaidAt: new Date() } : {}) },
-  );
+  const patch = { v2ShopName: shopName, ...(ownerName ? { ownerName } : {}), v2Fee: quote, ...typePatch };
+  if (paidNow && quote.couponCode) {
+    // 0242: nothing to pay with a coupon (a free trial, or 100% off) — the fee step is settled under the coupon's lock
+    // with its limits checked again, and the settled draft counts as a use (registration-fee-coupons.ts usesOf).
+    const settled = await db.transaction(async (tx) => {
+      const { lockRegistrationFeeCoupon } = await import("@/server/services/registration-fee-coupons");
+      await lockRegistrationFeeCoupon(tx, quote.couponCode!, actor.id);
+      const locked = await lockOpenDraft(tx, actor.id);
+      if (locked.flowVersion !== "v2" || locked.feePaidAt) throw conflict("The registration fee is already paid.", { reason: "FEE_PAID" });
+      const [updated] = await tx
+        .update(shopRegistrationDrafts)
+        .set({ details: { ...((locked.details as Record<string, unknown> | null) ?? {}), ...patch }, feeKind: null, feePaise: quote.basePaise, feePaidAt: new Date(), updatedAt: new Date() })
+        .where(eq(shopRegistrationDrafts.id, locked.id))
+        .returning();
+      return updated;
+    });
+    if (quote.trialDays) {
+      await recordAudit({
+        ...auditActorOf(actor),
+        action: AUDIT_ACTIONS.REGISTRATION_TRIAL_COUPON_APPLIED,
+        entityType: "shop_registration_draft",
+        entityId: settled.id,
+        newValue: { couponCode: quote.couponCode, couponId: quote.couponId, trialDays: quote.trialDays, thenBasePaise: quote.basePaise },
+      });
+    }
+    return { intentId: null, amountPaise: 0, redirectUrl: null, view: await toWizardView(settled) };
+  }
+  const saved = await patchDraft(actor.id, patch, { feeKind: null, feePaise: quote.basePaise, ...(paidNow ? { feePaidAt: new Date() } : {}) });
   if (paidNow) return { intentId: null, amountPaise: 0, redirectUrl: null, view: await toWizardView(saved) };
 
   const owner = await accountOf(actor.id);

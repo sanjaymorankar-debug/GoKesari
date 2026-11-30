@@ -13,7 +13,7 @@
  * are checked again under a row lock on the coupon when the shop is saved, so
  * two registrations can never both take the last use.
  */
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 
 import { conflict, notFound, validationFailed } from "@/lib/errors";
 import {
@@ -23,7 +23,7 @@ import {
   type RegistrationFeeBreakdown,
 } from "@/lib/registration-fee";
 import { db, type DbClient } from "@/server/db";
-import { registrationFeeCoupons, shops, type RegistrationFeeCoupon, type UserRole } from "@/server/db/schema";
+import { registrationFeeCoupons, shopRegistrationDrafts, shops, type RegistrationFeeCoupon, type UserRole } from "@/server/db/schema";
 import { istDay, platformFeeGstRateOn, statutoryResolver } from "@/server/statutory/rates";
 import { AUDIT_ACTIONS, recordAudit } from "./audit";
 import { resolveFeeForNewRegistration } from "./registration-fees";
@@ -66,22 +66,77 @@ function assertUsable(coupon: RegistrationFeeCoupon | undefined, now: Date): ass
   if (coupon.expiresAt && coupon.expiresAt <= now) throw couponError("That coupon has expired.");
 }
 
-/** Shops registered with the coupon (all, or one owner's). */
+/**
+ * Uses of the coupon (all, or one owner's): shops registered with it, plus onboarding-v2 drafts whose fee step was
+ * settled with it (paid, or ₹0 — a free trial) and whose shop row does not exist yet. The draft is the use from the
+ * fee step on, so two owners can never both take a coupon's last use while their registrations are still open.
+ */
 async function usesOf(couponId: string, ownerId: string | null, client: DbClient): Promise<number> {
-  const [row] = await client
-    .select({ n: sql<number>`count(*)::int` })
-    .from(shops)
-    .where(
-      and(
-        eq(shops.registrationFeeCouponId, couponId),
-        isNull(shops.deletedAt),
-        ownerId ? eq(shops.ownerId, ownerId) : undefined,
+  const [[row], [drafts]] = await Promise.all([
+    client
+      .select({ n: sql<number>`count(*)::int` })
+      .from(shops)
+      .where(
+        and(
+          eq(shops.registrationFeeCouponId, couponId),
+          isNull(shops.deletedAt),
+          ownerId ? eq(shops.ownerId, ownerId) : undefined,
+        ),
       ),
-    );
-  return row?.n ?? 0;
+    client
+      .select({ n: sql<number>`count(*)::int` })
+      .from(shopRegistrationDrafts)
+      .where(
+        and(
+          isNull(shopRegistrationDrafts.shopId),
+          inArray(shopRegistrationDrafts.status, ["OPEN", "SUBMITTED"]),
+          isNotNull(shopRegistrationDrafts.feePaidAt),
+          sql`${shopRegistrationDrafts.details} -> 'v2Fee' ->> 'couponId' = ${couponId}`,
+          ownerId ? eq(shopRegistrationDrafts.ownerId, ownerId) : undefined,
+        ),
+      ),
+  ]);
+  return (row?.n ?? 0) + (drafts?.n ?? 0);
+}
+
+/**
+ * 0242 (owner, 30-Nov-2026: "it cannot be reused multiple times"): one free trial per owner account and per business
+ * (PAN — a GSTIN carries its PAN), whichever coupon gave it, closed shops included. The business is the PAN on the
+ * owner's registration in progress (the fee step comes after GST / PAN); shops keep it as pan_hash.
+ */
+async function assertFirstTrial(coupon: RegistrationFeeCoupon, ownerId: string, client: DbClient) {
+  if (coupon.discountType !== "TRIAL") return;
+  const refuse = () => {
+    throw couponError("A free trial has already been used for this business or account. Please pay the registration fee.");
+  };
+  const settledTrialDraft = sql`${shopRegistrationDrafts.feePaidAt} IS NOT NULL AND (${shopRegistrationDrafts.details} -> 'v2Fee' ->> 'trialDays') IS NOT NULL`;
+  const [byOwner] = await client.select({ id: shops.id }).from(shops).where(and(eq(shops.ownerId, ownerId), isNotNull(shops.registrationTrialDays))).limit(1);
+  if (byOwner) refuse();
+  const [ownerDraft] = await client
+    .select({ id: shopRegistrationDrafts.id })
+    .from(shopRegistrationDrafts)
+    .where(and(eq(shopRegistrationDrafts.ownerId, ownerId), settledTrialDraft))
+    .limit(1);
+  if (ownerDraft) refuse();
+  const [open] = await client
+    .select({ panHash: shopRegistrationDrafts.panHash })
+    .from(shopRegistrationDrafts)
+    .where(and(eq(shopRegistrationDrafts.ownerId, ownerId), eq(shopRegistrationDrafts.status, "OPEN")))
+    .limit(1);
+  const panHash = open?.panHash ?? null;
+  if (!panHash) return;
+  const [byPan] = await client.select({ id: shops.id }).from(shops).where(and(eq(shops.panHash, panHash), isNotNull(shops.registrationTrialDays))).limit(1);
+  if (byPan) refuse();
+  const [panDraft] = await client
+    .select({ id: shopRegistrationDrafts.id })
+    .from(shopRegistrationDrafts)
+    .where(and(eq(shopRegistrationDrafts.panHash, panHash), settledTrialDraft))
+    .limit(1);
+  if (panDraft) refuse();
 }
 
 async function assertWithinLimits(coupon: RegistrationFeeCoupon, ownerId: string, client: DbClient) {
+  await assertFirstTrial(coupon, ownerId, client);
   if (coupon.usageLimit != null && (await usesOf(coupon.id, null, client)) >= coupon.usageLimit) {
     throw couponError("This coupon has been fully used.");
   }
@@ -93,6 +148,11 @@ async function assertWithinLimits(coupon: RegistrationFeeCoupon, ownerId: string
 export interface RegistrationFeeQuote extends RegistrationFeeBreakdown {
   couponCode: string | null;
   couponDescription: string | null;
+  /**
+   * A free-trial coupon (TRIAL, 0242): the days of free registration from go-live; the total is ₹0 and, after the
+   * trial, the standard fee (basePaise + GST, or Admin → Registration fee as it is then) is due as a renewal.
+   */
+  trialDays?: number | null;
 }
 
 /**
@@ -119,6 +179,7 @@ export async function quoteRegistrationFee(
     ...registrationFeeBreakdown(basePaise, registrationCouponDiscount(coupon, basePaise), gstRateBp),
     couponCode: coupon.code,
     couponDescription: coupon.description,
+    trialDays: coupon.discountType === "TRIAL" ? coupon.trialDays : null,
   };
 }
 
@@ -153,10 +214,12 @@ export async function lockRegistrationFeeCoupon(
 export interface RegistrationFeeCouponInput {
   code: string;
   description?: string | null;
-  discountType: "FLAT" | "PERCENT";
+  discountType: "FLAT" | "PERCENT" | "TRIAL";
   flatPaise?: number | null;
   percent?: number | null;
   maxDiscountPaise?: number | null;
+  /** TRIAL: free days from go-live (1–366). */
+  trialDays?: number | null;
   startsAt?: Date | null;
   expiresAt?: Date | null;
   usageLimit?: number | null;
@@ -184,6 +247,9 @@ export async function saveRegistrationFeeCoupon(input: RegistrationFeeCouponInpu
   if (input.discountType === "PERCENT" && !(input.percent && input.percent >= 1 && input.percent <= 100)) {
     throw validationFailed("Enter a percentage between 1 and 100.");
   }
+  if (input.discountType === "TRIAL" && !(Number.isInteger(input.trialDays) && input.trialDays! >= 1 && input.trialDays! <= 366)) {
+    throw validationFailed("Enter the free trial in days (1 to 366).");
+  }
   if (input.startsAt && input.expiresAt && input.expiresAt <= input.startsAt) throw validationFailed("Expiry must be after the start.");
   const values = {
     code,
@@ -192,6 +258,7 @@ export async function saveRegistrationFeeCoupon(input: RegistrationFeeCouponInpu
     flatPaise: input.discountType === "FLAT" ? input.flatPaise! : null,
     percent: input.discountType === "PERCENT" ? input.percent! : null,
     maxDiscountPaise: input.discountType === "PERCENT" ? (input.maxDiscountPaise ?? null) : null,
+    trialDays: input.discountType === "TRIAL" ? input.trialDays! : null,
     startsAt: input.startsAt ?? null,
     expiresAt: input.expiresAt ?? null,
     usageLimit: input.usageLimit ?? null,
