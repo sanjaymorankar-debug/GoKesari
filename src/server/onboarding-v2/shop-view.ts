@@ -71,6 +71,8 @@ export interface V2FeeQuote {
   gstRateBp: number;
   gstPaise: number;
   totalPaise: number;
+  /** 0242: a free-trial coupon — free days from go-live (total ₹0); then the standard fee (basePaise + GST) a year. */
+  trialDays?: number | null;
   /** Only on quotes made before 27-Nov-2026 (fee by kind). */
   kind?: V2FeeKind;
 }
@@ -141,6 +143,8 @@ export interface V2View {
     paidAt: string | null;
     paidAtIst: string | null;
     paidPaise: number | null;
+    /** 0242: a free-trial coupon settled the fee step — N free days from go-live, then the standard fee + GST a year. */
+    trial: { days: number; thenBasePaise: number } | null;
     /**
      * 0229 (docs/fee-pay-later-2026-11): flag shop_fee_pay_later_enabled — the owner may choose "Pay later";
      * `payLater` is the request made on this draft (the fee step counts as done while it is asked or approved).
@@ -205,6 +209,7 @@ export async function v2FeeQuote(input: { ownerId: string; slab: number | null; 
     gstRateBp: q.gstRateBp,
     gstPaise: q.gstPaise,
     totalPaise: q.totalPaise,
+    trialDays: q.trialDays ?? null,
   };
 }
 
@@ -349,6 +354,7 @@ export async function v2ViewOf(draft: ShopRegistrationDraft, input: V2ViewInput)
       paidAt: draft.feePaidAt?.toISOString() ?? null,
       paidAtIst: draft.feePaidAt ? formatIstStamp(draft.feePaidAt) : null,
       paidPaise: paid ? (paidIntent?.amountPaise ?? extra.v2Fee?.totalPaise ?? null) : null,
+      trial: paid && extra.v2Fee?.trialDays ? { days: extra.v2Fee.trialDays, thenBasePaise: extra.v2Fee.basePaise } : null,
       payLaterOffered,
       payLater,
       pending: !paid && Boolean(latest && isLive(latest)),
