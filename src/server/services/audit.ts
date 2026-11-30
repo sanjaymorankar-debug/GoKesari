@@ -548,6 +548,7 @@ export const AUDIT_ACTIONS = {
   DEALER_SCHEME_CHOSEN: "dealer.scheme_chosen",
   DEALER_JOINING_FEE_CHANGED: "dealer.joining_fee_changed",
   DEALER_SCHEME_CHANGED: "dealer.scheme_changed",
+  REGIONAL_ADMIN_REGIONS_SET: "staff.regional_admin_regions_set", // docs/dealer-platform: Admin → Dealers → Regional Admin areas
   SCHEME_CREATED: "dealer_scheme.created",
   SCHEME_VERSION_SAVED: "dealer_scheme.version_saved",
   SCHEME_VERSION_PUBLISHED: "dealer_scheme.version_published",
