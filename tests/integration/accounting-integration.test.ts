@@ -68,6 +68,7 @@ import { applyPulledItems } from "@/server/integrations/pull";
 import { integrationSweep } from "@/server/integrations/sweep";
 import { addToCart } from "@/server/services/cart";
 import { checkout, updateOrderStatus } from "@/server/services/orders";
+import { RULES } from "@/server/config/rules";
 import { clearRuleCache } from "@/server/services/settings";
 import { call } from "../helpers/http";
 import {
@@ -570,6 +571,24 @@ describe("shop software import (owner answers 30-Nov-2026)", () => {
     expect(setting.softwareCostPaise).toBe(3_000);
   });
 
+  it("a new product from the software counts its stock even when new listings start uncounted (D-173)", async () => {
+    await db
+      .insert(platformSettings)
+      .values({ key: "uxAudit2026", value: { ...RULES.uxAudit2026.defaults, stockSwitch: true } })
+      .onConflictDoUpdate({ target: platformSettings.key, set: { value: { ...RULES.uxAudit2026.defaults, stockSwitch: true } } });
+    clearRuleCache();
+    try {
+      const { integration } = await connected();
+      await applyPulledItems(integration, [{ externalId: "Z-2", name: "Zorvex Quillberry Jam Qx", unit: "Nos", stock: 12, pricePaise: 9_000, mrpPaise: 10_000 }]);
+      const [link] = await db.select().from(integrationItemLinks).where(eq(integrationItemLinks.externalId, "Z-2"));
+      const [listing] = await db.select().from(shopProducts).where(eq(shopProducts.id, link.shopProductId!));
+      expect(listing).toMatchObject({ trackInventory: true, onlineStock: 12 });
+    } finally {
+      await db.delete(platformSettings).where(eq(platformSettings.key, "uxAudit2026"));
+      clearRuleCache();
+    }
+  });
+
   it("never sets a price the software does not give: the price stays and the owner is told", async () => {
     const { sp, integration } = await connected();
     const before = (await db.select().from(shopProducts).where(eq(shopProducts.id, sp.id)))[0].onlinePricePaise;
@@ -588,7 +607,11 @@ describe("shop software import (owner answers 30-Nov-2026)", () => {
     const live = () => db.select().from(shopProducts).where(and(eq(shopProducts.productId, sp.productId), isNull(shopProducts.deletedAt)));
     const linkNow = async () => (await db.select().from(integrationItemLinks).where(eq(integrationItemLinks.integrationId, integration.id)))[0];
 
-    // The software still shows the old stock, then sells some of it: the product stays hidden.
+    // The software still shows the same stock (an unchanged item is not skipped: it gets the note, D-174),
+    // then sells some of it: the product stays hidden.
+    await applyPulledItems(integration, [milkRow]);
+    expect(await live()).toHaveLength(0);
+    expect((await linkNow()).lastNote).toMatch(/You deleted this product/);
     await applyPulledItems(integration, [{ ...milkRow, stock: 18 }]);
     expect(await live()).toHaveLength(0);
     expect((await linkNow()).lastNote).toMatch(/You deleted this product/);

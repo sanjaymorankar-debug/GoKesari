@@ -119,7 +119,10 @@ export async function createItemImport(shopId: string, file: { name: string; byt
   return getItemImport(shopId, row.id);
 }
 
-export async function getItemImport(shopId: string, importId: string) {
+/** Headings that hold a purchase / wholesale cost (private to the shop, owner Q6). */
+const COST_HEADING = /purchase|cost|wholesale|landing|\bp\.? ?rate\b|\bptr\b|\bpts\b/i;
+
+export async function getItemImport(shopId: string, importId: string, options: { hideCost?: boolean } = {}) {
   const [row] = await db
     .select({
       id: integrationImports.id,
@@ -137,7 +140,16 @@ export async function getItemImport(shopId: string, importId: string) {
     .from(integrationImports)
     .where(and(eq(integrationImports.id, importId), eq(integrationImports.shopId, shopId)));
   if (!row) throw notFound("Upload");
-  return { ...row, running: row.status === "APPLIED" && !row.appliedAt, fields: FIELD_LABELS };
+  let sampleRows = row.sampleRows;
+  if (options.hideCost) {
+    // Staff see the file's other columns; the purchase cost column is blanked (D-175).
+    const mapped = (row.mapping as Record<string, unknown> | null)?.cost;
+    const hidden = new Set(
+      (row.headers ?? []).flatMap((h, i) => (h === mapped || COST_HEADING.test(String(h)) ? [i] : [])),
+    );
+    if (hidden.size) sampleRows = sampleRows.map((r) => r.map((v, i) => (hidden.has(i) ? "" : v)));
+  }
+  return { ...row, sampleRows, running: row.status === "APPLIED" && !row.appliedAt, fields: FIELD_LABELS };
 }
 
 export async function listItemImports(shopId: string) {

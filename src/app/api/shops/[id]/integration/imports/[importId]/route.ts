@@ -10,11 +10,13 @@ export const dynamic = "force-dynamic";
 
 type Params = { id: string; importId: string };
 
-export const GET = route(async (_request: NextRequest, context: RouteContext<Params>) => {
+export const GET = route(async (request: NextRequest, context: RouteContext<Params>) => {
   const params = await context.params;
   const id = z.string().uuid().parse(params.id);
-  await requireIntegrationAccess(id, "view");
-  return ok(await getItemImport(id, z.string().uuid().parse(params.importId)));
+  const actor = await requireIntegrationAccess(id, "view");
+  // Owner 30-Nov-2026 (Q6): staff get the purchase cost column only with ?showCost=1.
+  const showCost = request.nextUrl.searchParams.get("showCost") === "1";
+  return ok(await getItemImport(id, z.string().uuid().parse(params.importId), { hideCost: actor.via === "SUPPORT" && !showCost }));
 });
 
 export const DELETE = route(async (_request: NextRequest, context: RouteContext<Params>) => {
