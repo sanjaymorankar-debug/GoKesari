@@ -51,6 +51,7 @@ import {
 } from "./product-categories";
 import { checkCommissionMilestonesSafely } from "@/server/dealers/commission";
 import { registrationListed } from "./shop-membership";
+import { normalizeCountry } from "@/server/pmd/normalize/attributes";
 
 /* ------------------------------------------------------------ categories */
 
@@ -308,6 +309,8 @@ export interface CreateProductForShopInput {
   confirmDuplicate?: boolean;
   /** Onboarding Phase 2 (WP2): the code the owner scanned, kept on the new product for our team's review. */
   barcode?: string | null;
+  /** docs/made-in-india-filter-2026-11: the pack's country of origin ("Made in India" is stored as "India"). */
+  countryOfOrigin?: string | null;
   /**
    * docs/flows-v3/wave2.md (flag flow_f13): the manual form asks the owner about an exact name match instead of
    * reusing it silently — 409 { exactMatch } until `duplicateChoice` says USE_EXISTING or ADD_NEW.
@@ -461,6 +464,7 @@ export async function createProductForShop(
         subscribable: input.subscribable ?? false,
         // A scanned code goes to the shop-local barcode column (not unique); our team may make it the GTIN on review.
         barcode: input.barcode ?? null,
+        countryOfOrigin: normalizeCountry(input.countryOfOrigin)?.name ?? null,
         // A SHOP_OWNER's product must not be discoverable by other shops until
         // an admin publishes it; OPERATOR/ADMIN already hold that trust.
         approvalStatus: actor.role === "SHOP_OWNER" ? "PENDING_APPROVAL" : "APPROVED",
