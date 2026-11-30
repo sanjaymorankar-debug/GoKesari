@@ -1270,7 +1270,7 @@ function VerifyStep({
           {busy ? tr({ en: "Verifying…", hi: "जाँच हो रही है…", mr: "तपासत आहे…" }, lang) : hasGst ? "Verify GSTIN" : "Verify PAN"}
         </Button>
         <details open={scanning} onToggle={(e) => setScanning((e.target as HTMLDetailsElement).open)} className="text-sm text-ink-700">
-          <summary className="cursor-pointer">📷 Read it from a photo of your {hasGst ? "GST certificate" : "PAN card"}</summary>
+          <summary className="cursor-pointer">📷 Read it from a photo or PDF of your {hasGst ? "GST certificate" : "PAN card"}</summary>
           {scanning ? (
             <div className="mt-2">
               <DocumentScan
