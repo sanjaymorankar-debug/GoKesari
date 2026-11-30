@@ -454,7 +454,11 @@ export async function previewCart(actor: Actor, input: { zoneIds: string[]; coup
   const launchEligible = launch.open && (!plan || plan.isLaunchOffer);
   const coupon = input.couponCode?.trim() && lines.length ? await checkCoupon(input.couponCode, { dealerId: owner.id, kind: "NEW", lines, launchEligible }) : null;
   const priced = lines.map((l, i) => ({ ...l, discountPaise: coupon?.discounts[i] ?? 0 }));
-  return { lines: priced, problems, coupon: coupon ? { code: coupon.coupon.code, name: coupon.coupon.name } : null, plan: plan ? { id: plan.id, code: plan.code, name: plan.name, durationMonths: plan.durationMonths } : null, ...cartAmounts(priced, config.gstRateBp) };
+  const amounts = cartAmounts(priced, config.gstRateBp);
+  // docs/franchise/INSTALMENTS.md: the instalment plans on offer for this total (none when switched off).
+  const { plansFor } = await import("./instalments");
+  const instalmentPlans = plansFor(amounts.totalPaise, config);
+  return { lines: priced, problems, coupon: coupon ? { code: coupon.coupon.code, name: coupon.coupon.name } : null, plan: plan ? { id: plan.id, code: plan.code, name: plan.name, durationMonths: plan.durationMonths } : null, ...amounts, instalmentPlans, instalmentIntervalDays: config.instalmentIntervalDays, instalmentGraceDays: config.instalmentGraceDays, instalmentReleaseDays: config.instalmentReleaseDays };
 }
 
 /**
@@ -666,7 +670,7 @@ export async function pendingPlanBookings(userId: string): Promise<PendingPlanBo
 /* ============================================================= pay */
 
 /** Opens the gateway payment for a reserved booking (amount from the booking, never from the client). */
-export async function startBookingPayment(bookingId: string, actor: Actor) {
+export async function startBookingPayment(bookingId: string, actor: Actor, options: { /** Owner 30-Nov-2026: monthly instalments after the advance; null / absent = pay in full. */ instalments?: number | null } = {}) {
   const [booking] = await db.select().from(franchiseBookings).where(eq(franchiseBookings.id, bookingId));
   if (!booking) throw notFound("Booking");
   if (booking.planId) await requireV2Buyer(actor.id);
@@ -710,15 +714,20 @@ export async function startBookingPayment(bookingId: string, actor: Actor) {
   }
   const [u] = await db.select({ name: users.name, email: users.email, phone: users.phone }).from(users).where(eq(users.id, actor.id));
   const zones = booking.kind === "NEW" ? (await db.select({ zoneId: franchiseAllocations.zoneId }).from(franchiseAllocations).where(eq(franchiseAllocations.bookingId, booking.id))).map((a) => a.zoneId) : [];
+  // docs/franchise/INSTALMENTS.md: the plan is fixed when the first payment starts (advance or the full amount).
+  const emi = await import("./instalments");
+  const firstPaise = await emi.fixPaymentPlan(booking, options.instalments ?? null, config, now);
+  const [planned] = await db.select({ instalmentCount: franchiseBookings.instalmentCount }).from(franchiseBookings).where(eq(franchiseBookings.id, booking.id));
+  const emiCount = planned?.instalmentCount ?? null;
   const { createPaymentIntent } = await import("@/server/payments/intents");
   const created = await createPaymentIntent({
     purpose: "FRANCHISE_FEE",
     referenceId: booking.id,
     userId: actor.id,
-    amountPaise: booking.totalPaise,
+    amountPaise: firstPaise,
     customer: { id: actor.id, name: u?.name ?? null, email: u?.email ?? null, phone: u?.phone ?? null },
-    description: booking.kind === "RENEWAL" ? "GoKesari franchise renewal (12 months)" : `GoKesari franchise — ${zones.join(", ")}${booking.planId ? ` (plan ${booking.planCode ?? "v2"})` : ""}${booking.couponCode ? ` (coupon ${booking.couponCode})` : ""}`,
-    idempotencyKey: `franchise-booking:${booking.id}`,
+    description: booking.kind === "RENEWAL" ? "GoKesari franchise renewal (12 months)" : `GoKesari franchise — ${zones.join(", ")}${booking.planId ? ` (plan ${booking.planCode ?? "v2"})` : ""}${booking.couponCode ? ` (coupon ${booking.couponCode})` : ""}${emiCount ? ` — advance, then ${emiCount} monthly instalments` : ""}`,
+    idempotencyKey: emiCount ? `franchise-booking:${booking.id}:emi${emiCount}` : `franchise-booking:${booking.id}`,
     mode: "CHECKOUT",
     returnPath: `/franchise/my?booking=${booking.id}`,
     ...(f21 ? { expiresAt: new Date(Math.max(booking.holdExpiresAt.getTime() + (Date.now() - now.getTime()), Date.now() + 60_000)) } : {}),
@@ -744,7 +753,7 @@ export async function startBookingPayment(bookingId: string, actor: Actor) {
         await tx.update(franchiseAllocations).set({ holdExpiresAt: heldUntil }).where(and(eq(franchiseAllocations.bookingId, booking.id), inArray(franchiseAllocations.status, ["RESERVED", "PAYMENT_PENDING_VERIFICATION"])));
       }
     }
-    await recordAudit({ actorId: actor.id, actorRole: actor.role, action: AUDIT_ACTIONS.FRANCHISE_BOOKING_CHANGED, entityType: "franchise_booking", entityId: booking.id, newValue: { paymentStarted: created.intent.id, amountPaise: booking.totalPaise } }, tx);
+    await recordAudit({ actorId: actor.id, actorRole: actor.role, action: AUDIT_ACTIONS.FRANCHISE_BOOKING_CHANGED, entityType: "franchise_booking", entityId: booking.id, newValue: { paymentStarted: created.intent.id, amountPaise: firstPaise, instalments: emiCount } }, tx);
   });
   return created;
 }
@@ -757,11 +766,20 @@ export async function startBookingPayment(bookingId: string, actor: Actor) {
  */
 export async function onFranchiseFeeCaptured(intent: PaymentIntentRef, client: DbClient, afterCommit?: (task: () => Promise<void>) => void): Promise<void> {
   const [booking] = await client.select().from(franchiseBookings).where(eq(franchiseBookings.id, intent.referenceId)).for("update");
-  if (!booking || booking.status === "PAID") return;
-  if (intent.amountPaise !== booking.totalPaise || (booking.paymentIntentId && booking.paymentIntentId !== intent.id)) {
-    await recordAudit({ action: AUDIT_ACTIONS.FRANCHISE_BOOKING_CHANGED, entityType: "franchise_booking", entityId: booking.id, newValue: { problem: "amount_or_intent_mismatch", intentId: intent.id, intentAmount: intent.amountPaise, bookingTotal: booking.totalPaise } }, client);
+  if (!booking) return;
+  // docs/franchise/INSTALMENTS.md: a later instalment of a booking paid in instalments.
+  const emi = booking.instalmentCount != null ? await import("./instalments") : null;
+  if (emi && booking.paymentIntentId !== intent.id && (await emi.onInstalmentCaptured(intent, booking, client, afterCommit))) return;
+  if (booking.status === "PAID") return;
+  // The first payment: the advance on an instalment plan, else the whole total.
+  const firstPaise = emi ? await emi.firstPaymentPaise(booking, client) : booking.totalPaise;
+  if (intent.amountPaise !== firstPaise || (booking.paymentIntentId && booking.paymentIntentId !== intent.id)) {
+    await recordAudit({ action: AUDIT_ACTIONS.FRANCHISE_BOOKING_CHANGED, entityType: "franchise_booking", entityId: booking.id, newValue: { problem: "amount_or_intent_mismatch", intentId: intent.id, intentAmount: intent.amountPaise, bookingTotal: booking.totalPaise, expectedPaise: firstPaise } }, client);
     return;
   }
+  const paidText = emi ? `Paid the advance of ${rupees(firstPaise)} (then ${booking.instalmentCount} monthly instalments — see your franchise page).` : `Paid ${rupees(booking.totalPaise)}.`;
+  // What this payment covers of the total (1 when paid in full): refunds of lost zones are in this proportion.
+  const share = (paise: number) => (emi ? Math.round((paise * firstPaise) / booking.totalPaise) : paise);
   const { config } = await franchiseConfigAt(new Date(), client);
   const now = franchiseNow(config);
   const bookingConfig = await franchiseConfigAt(booking.createdAt, client);
@@ -877,8 +895,16 @@ export async function onFranchiseFeeCaptured(intent: PaymentIntentRef, client: D
     // F21 (flag flow_f21): the money for the zones lost is refunded automatically — all of it when every zone was
     // lost, else pro rata per lost zone (its fee less its coupon share, plus GST) — through the payments refund path,
     // recorded in this transaction and sent to the gateway after the commit. The admins are alerted.
-    const autoRefund = f21 && lost.length ? await refundLostSlots(client, intent, booking, activated.length ? lostSlotsRefundPaise(booking, lostAllocs) : booking.totalPaise, `Franchise zone${lost.length > 1 ? "s" : ""} ${lost.join(", ")} taken while the payment was late`, afterCommit) : null;
+    const autoRefund = f21 && lost.length ? await refundLostSlots(client, intent, booking, activated.length ? share(lostSlotsRefundPaise(booking, lostAllocs)) : firstPaise, `Franchise zone${lost.length > 1 ? "s" : ""} ${lost.join(", ")} taken while the payment was late`, afterCommit) : null;
     const allLost = !!autoRefund && !activated.length;
+    if (emi) {
+      await emi.onAdvanceCaptured(client, booking, intent, now);
+      if (allLost || !activated.length) await emi.cancelOpenInstalments(client, booking.id, "every zone lost");
+      else if (lost.length) {
+        const lostCost = lostSlotsRefundPaise(booking, lostAllocs);
+        await emi.shrinkAfterLostZones(client, booking.id, booking.totalPaise - lostCost, firstPaise - share(lostCost));
+      }
+    }
     await client
       .update(franchiseBookings)
       .set({ status: allLost ? "REFUNDED" : "PAID", paidAt: now, failureReason: autoRefund ? `slot lost for ${lost.join(", ")} — refund of ${rupees(autoRefund.amountPaise)} started automatically` : lost.length ? `slot lost for ${lost.join(", ")} — refund due` : null, updatedAt: now })
@@ -891,16 +917,16 @@ export async function onFranchiseFeeCaptured(intent: PaymentIntentRef, client: D
       { action: AUDIT_ACTIONS.FRANCHISE_ALLOCATION_CHANGED, entityType: "franchise_booking", entityId: booking.id, newValue: { activated, lost, kycDueAt: kycDueAt?.toISOString() ?? null, plan: booking.planCode ?? null, months, activatedAt: now.toISOString(), expiresAt: expiresAt.toISOString(), tailEndAt: tail.toISOString(), intentId: intent.id, launchOffer: booking.launchOffer } },
       client,
     );
-    if (lost.length) await recordAudit({ action: AUDIT_ACTIONS.FRANCHISE_BOOKING_CHANGED, entityType: "franchise_booking", entityId: booking.id, newValue: { problem: "slot_lost_after_late_payment", zones: lost, refundDuePaise: autoRefund ? autoRefund.amountPaise : Math.round((booking.totalPaise * lost.length) / booking.areaCount), ...(autoRefund ? { refundId: autoRefund.id, automatic: true } : {}) } }, client);
+    if (lost.length) await recordAudit({ action: AUDIT_ACTIONS.FRANCHISE_BOOKING_CHANGED, entityType: "franchise_booking", entityId: booking.id, newValue: { problem: "slot_lost_after_late_payment", zones: lost, refundDuePaise: autoRefund ? autoRefund.amountPaise : share(Math.round((booking.totalPaise * lost.length) / booking.areaCount)), ...(autoRefund ? { refundId: autoRefund.id, automatic: true } : {}) } }, client);
     if (allLost) {
-      notices.push(() => tellOwner(booking.ownerDealerId, "Franchise payment refunded", `Your payment of ${rupees(booking.totalPaise)} arrived after the 15-minute hold and ${lost.join(", ")} ${lost.length === 1 ? "was" : "were"} taken meanwhile. The full amount is being refunded to your payment method automatically.`, `franchise-refund:${booking.id}`));
+      notices.push(() => tellOwner(booking.ownerDealerId, "Franchise payment refunded", `Your payment of ${rupees(firstPaise)} arrived after the 15-minute hold and ${lost.join(", ")} ${lost.length === 1 ? "was" : "were"} taken meanwhile. The full amount is being refunded to your payment method automatically.`, `franchise-refund:${booking.id}`));
     } else notices.push(() =>
       tellOwner(
         booking.ownerDealerId,
         "Franchise booking confirmed",
         kycPending
-          ? `Paid ${rupees(booking.totalPaise)}. ${activated.join(", ") || "none"} ${activated.length === 1 ? "is" : "are"} booked for you until ${formatIst(expiresAt)}.${lost.length ? ` ${lost.join(", ")} could not be held (a refund is being arranged).` : ""} Finish your dealer KYC and bank details by ${formatIst(kycDueAt!)} (/dealer/apply) — your franchise goes live as soon as they are approved.`
-          : `Paid ${rupees(booking.totalPaise)}. Active: ${activated.join(", ") || "none"} until ${formatIst(expiresAt)}.${lost.length ? ` ${lost.join(", ")} could not be held (a refund is being arranged).` : ""} Your franchise code and receipt are on your franchise page.${booking.planId && ownerRow && (!ownerRow.panHash || ownerRow.bankStatus !== "VERIFIED") ? " Add your PAN and payout bank account before your first payout (/dealer)." : ""}`,
+          ? `${paidText} ${activated.join(", ") || "none"} ${activated.length === 1 ? "is" : "are"} booked for you until ${formatIst(expiresAt)}.${lost.length ? ` ${lost.join(", ")} could not be held (a refund is being arranged).` : ""} Finish your dealer KYC and bank details by ${formatIst(kycDueAt!)} (/dealer/apply) — your franchise goes live as soon as they are approved.`
+          : `${paidText} Active: ${activated.join(", ") || "none"} until ${formatIst(expiresAt)}.${lost.length ? ` ${lost.join(", ")} could not be held (a refund is being arranged).` : ""} Your franchise code and receipt are on your franchise page.${booking.planId && ownerRow && (!ownerRow.panHash || ownerRow.bankStatus !== "VERIFIED") ? " Add your PAN and payout bank account before your first payout (/dealer)." : ""}`,
         `franchise-paid:${booking.id}`,
       ),
     );
@@ -1125,6 +1151,7 @@ export async function refundBooking(bookingId: string, reason: string, actor: Ac
       await closeAllocationCodes(tx, a, now);
     }
     await releaseRedemption(tx, bookingId, "booking refunded", now);
+    if (b.instalmentCount != null) await (await import("./instalments")).cancelOpenInstalments(tx, bookingId, "booking refunded");
     await recordAudit({ actorId: actor.id, actorRole: actor.role, action: AUDIT_ACTIONS.FRANCHISE_BOOKING_CHANGED, entityType: "franchise_booking", entityId: bookingId, newValue: { refunded: true, reason, allocations: allocs.map((a) => a.id) } }, tx);
     return allocs.map((a) => a.zoneId);
   });

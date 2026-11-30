@@ -207,6 +207,12 @@ export async function closeCommissionMonth(month: string, actor: Actor | null, n
         carried.push({ dealerId, memberId, netPaise: total, reason: `held: ${payee.missing.join(", ")}`, missing: payee.missing });
         continue;
       }
+      // docs/franchise/INSTALMENTS.md: a franchise owner still paying his fee in instalments is paid out once the last
+      // instalment is in (the commission stays earned and is paid with the first payout after that).
+      if (!memberId && (await (await import("@/server/franchise/instalments")).owesInstalments(tx, dealerId))) {
+        carried.push({ dealerId, memberId, netPaise: total, reason: "held: franchise fee instalments still due", missing: ["the remaining franchise fee instalments"] });
+        continue;
+      }
       ready.push({ dealerId, memberId, panHash: payee.panHash, bankKey: payee.bankKey, key: payee.panHash ?? `dealer:${dealerId}`, rows, total });
     }
     // One payout per PAN: a person paid in two roles (or two networks) gets one transfer.
