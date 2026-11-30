@@ -122,6 +122,8 @@ export function StockEditor({
   const [toast, setToast] = useState<string | null>(null);
   const [menuFor, setMenuFor] = useState<string | null>(null);
   const [confirmPause, setConfirmPause] = useState<string | null>(null);
+  /** The row whose country of origin is being edited (docs/made-in-india-filter-2026-11). */
+  const [originFor, setOriginFor] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
 
   const draftOf = (id: string) => drafts.get(id) ?? { price: "", stock: "", mrp: "" };
@@ -150,6 +152,7 @@ export function StockEditor({
   const pages = Math.max(1, Math.ceil(visible.length / PAGE));
   const safePage = Math.min(page, pages - 1);
   const pageRows = visible.slice(safePage * PAGE, (safePage + 1) * PAGE);
+  const priceDiffers = rows.filter((r) => r.inShopPriceDiffers);
 
   // Leaving with unsaved edits asks first: a reload or closing the tab, and any link on the page.
   useEffect(() => {
@@ -237,6 +240,68 @@ export function StockEditor({
       router.refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** In-shop price = online price for these listings (owner 30-Nov-2026). */
+  async function matchPrices(ids: string[], label?: string) {
+    if (ids.length === 0) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/shops/${shopId}/product-setup/listings/same-price`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ shopProductIds: ids }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error?.message ?? "Could not copy the prices.");
+      const out = json?.data ?? json;
+      const n: number = out?.matched ?? 0;
+      const failed: number = out?.errors?.length ?? 0;
+      setToast(
+        label && n === 1
+          ? `${label}: the in-shop price is now the same as online.`
+          : `${n} ${n === 1 ? "product now has" : "products now have"} the same price in shop and online.${failed ? ` ${failed} could not be changed.` : ""}`,
+      );
+      setSelected(new Set());
+      router.refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** Sets the country of origin for these listings, one request each. */
+  async function saveOrigin(ids: string[], countryOfOrigin: string | null) {
+    if (ids.length === 0) return;
+    setBusy(true);
+    setError(null);
+    let done = 0;
+    const failures: string[] = [];
+    try {
+      for (const id of ids) {
+        const res = await fetch(`/api/shops/${shopId}/product-setup/listings/origin`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ shopProductId: id, countryOfOrigin }),
+        });
+        if (res.ok) done++;
+        else {
+          const json = await res.json().catch(() => null);
+          const name = rows.find((r) => r.shopProductId === id)?.name ?? "A product";
+          failures.push(`${name}: ${json?.error?.message ?? "could not be changed."}`);
+        }
+      }
+      const what = countryOfOrigin ? `country of origin set to ${countryOfOrigin}` : "country of origin cleared";
+      setToast(`${done} ${done === 1 ? "product" : "products"}: ${what}.`);
+      if (failures.length) setError(failures.slice(0, 5).join(" "));
+      setOriginFor(null);
+      setSelected(new Set());
+      router.refresh();
     } finally {
       setBusy(false);
     }
@@ -468,6 +533,23 @@ export function StockEditor({
         ) : null}
       </div>
 
+      {mode === "manage" && priceDiffers.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-amber-300 bg-amber-50 p-3" data-testid="price-differs-banner">
+          <p className="min-w-0 flex-1 text-sm text-ink-800">
+            {priceDiffers.length} {priceDiffers.length === 1 ? "product has" : "products have"} a different (or no) in-shop price.
+          </p>
+          <Button
+            variant="secondary"
+            className="min-h-11"
+            disabled={busy}
+            onClick={() => matchPrices(priceDiffers.map((r) => r.shopProductId))}
+            data-testid="match-all-prices"
+          >
+            Use online price in shop for all {priceDiffers.length}
+          </Button>
+        </div>
+      ) : null}
+
       {selected.size > 0 ? (
         <div className="grid gap-3 rounded-2xl border-[1.5px] border-kesari-300 bg-kesari-50 p-3 sm:grid-cols-2" data-testid="bulk-tools">
           <p className="text-sm font-semibold text-ink-900 sm:col-span-2">
@@ -528,6 +610,16 @@ export function StockEditor({
               </div>
             </>
           ) : null}
+          {mode === "manage" ? (
+            <div className="flex flex-wrap items-end gap-2 sm:col-span-2">
+              <Button variant="secondary" className="min-h-12" disabled={busy} onClick={() => matchPrices([...selected])} data-testid="bulk-same-price">
+                Same price in shop as online
+              </Button>
+              <Button variant="secondary" className="min-h-12" disabled={busy} onClick={() => saveOrigin([...selected], "India")} data-testid="bulk-made-in-india">
+                🇮🇳 Mark as Made in India
+              </Button>
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -585,6 +677,48 @@ export function StockEditor({
                     <span className="font-medium text-ink-800">{packLine(r)}</span>
                     {[r.brandName, r.code].filter(Boolean).length ? ` · ${[r.brandName, r.code].filter(Boolean).join(" · ")}` : ""}
                   </p>
+                  {mode === "manage" ? (
+                    <p className="mt-0.5 text-xs" data-testid="row-origin">
+                      {r.countryOfOrigin === "India" ? (
+                        <span className="font-semibold text-leaf-700">🇮🇳 Made in India</span>
+                      ) : r.countryOfOrigin ? (
+                        <span className="text-ink-700">Made in {r.countryOfOrigin}</span>
+                      ) : (
+                        <span className="text-ink-500">Country of origin not set</span>
+                      )}{" "}
+                      <button
+                        type="button"
+                        className="font-semibold text-kesari-800 underline"
+                        onClick={() => setOriginFor((v) => (v === r.shopProductId ? null : r.shopProductId))}
+                        aria-label={`Change country of origin of ${r.name}`}
+                      >
+                        {r.countryOfOrigin ? "Change" : "Set"}
+                      </button>
+                    </p>
+                  ) : null}
+                  {mode === "manage" && r.inShopPriceDiffers ? (
+                    <p className="mt-0.5 text-xs text-amber-800" data-testid="row-price-differs">
+                      In shop: {r.offlinePricePaise == null ? "no price" : `₹${toRupees(r.offlinePricePaise)}`}{" "}
+                      <button
+                        type="button"
+                        disabled={busy}
+                        className="font-semibold text-kesari-800 underline"
+                        onClick={() => matchPrices([r.shopProductId], r.name)}
+                        aria-label={`Use the online price in shop for ${r.name}`}
+                      >
+                        Use online price in shop
+                      </button>
+                    </p>
+                  ) : null}
+                  {originFor === r.shopProductId ? (
+                    <OriginEditor
+                      name={r.name}
+                      current={r.countryOfOrigin}
+                      busy={busy}
+                      onSave={(value) => saveOrigin([r.shopProductId], value)}
+                      onCancel={() => setOriginFor(null)}
+                    />
+                  ) : null}
                   {packSizeLooksWrong(r) ? (
                     <p className="mt-0.5 text-xs font-medium text-amber-800" data-testid="pack-size-warning">
                       Pack size looks wrong — tell support the real size.
@@ -782,6 +916,62 @@ function RowMenu({
           )}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+/** Country of origin for one product: India, another country (typed), or not stated. */
+function OriginEditor({
+  name,
+  current,
+  busy,
+  onSave,
+  onCancel,
+}: {
+  name: string;
+  current: string | null;
+  busy: boolean;
+  onSave: (value: string | null) => void;
+  onCancel: () => void;
+}) {
+  const [choice, setChoice] = useState<"" | "India" | "OTHER">(current == null ? "" : current === "India" ? "India" : "OTHER");
+  const [other, setOther] = useState(current && current !== "India" ? current : "");
+  const value = choice === "OTHER" ? other.trim() || null : choice || null;
+  return (
+    <div className="mt-2 space-y-2 rounded-xl border border-slate-300 bg-slate-50 p-2" data-testid="origin-editor">
+      <label className="block text-sm font-medium text-ink-700">
+        Country of origin of {name}
+        <select
+          value={choice}
+          onChange={(e) => setChoice(e.target.value as "" | "India" | "OTHER")}
+          className="mt-1 h-11 w-full rounded-lg border-[1.5px] border-slate-500 bg-white px-2 text-base text-ink-900"
+          data-testid="origin-select"
+        >
+          <option value="">Not stated</option>
+          <option value="India">🇮🇳 India (Made in India)</option>
+          <option value="OTHER">Another country</option>
+        </select>
+      </label>
+      {choice === "OTHER" ? (
+        <input
+          value={other}
+          onChange={(e) => setOther(e.target.value)}
+          maxLength={60}
+          placeholder="Country, for example Nepal"
+          aria-label="Country name"
+          className="h-11 w-full rounded-lg border-[1.5px] border-slate-500 bg-white px-3 text-base"
+          data-testid="origin-other"
+        />
+      ) : null}
+      <p className="text-xs text-ink-600">As printed on the pack. Made in India products show in the customers&apos; Made in India filter.</p>
+      <div className="flex gap-2">
+        <Button size="sm" className="min-h-11" disabled={busy || (choice === "OTHER" && !other.trim())} onClick={() => onSave(value)} data-testid="origin-save">
+          Save
+        </Button>
+        <Button size="sm" variant="secondary" className="min-h-11" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
     </div>
   );
 }
