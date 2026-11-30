@@ -396,6 +396,19 @@ function ProductRow({ product }: { product: ManagedProduct }) {
               className={inputClass}
               disabled={!offlineEnabled}
             />
+            {onlinePrice.trim() && onlinePrice !== offlinePrice ? (
+              <button
+                type="button"
+                className="mt-1 text-xs font-semibold text-kesari-700 underline"
+                onClick={() => {
+                  setOfflineEnabled(true);
+                  setOfflinePrice(onlinePrice);
+                }}
+                data-testid="same-as-online"
+              >
+                Same as online price
+              </button>
+            ) : null}
           </label>
 
           <label className="text-sm text-ink-700">

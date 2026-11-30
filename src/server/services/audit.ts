@@ -441,6 +441,10 @@ export const AUDIT_ACTIONS = {
   STARTER_SHELF_PUBLISHED: "shop.starter_shelf_published",
   /** A product moved between categories (edit form or the one-time categorisation). */
   PRODUCT_CATEGORY_CHANGED: "product.category_changed",
+  /** A shop set the country of origin of a product it sells (docs/made-in-india-filter-2026-11). */
+  PRODUCT_ORIGIN_CHANGED: "product.origin_changed",
+  /** A shop copied its online prices into the in-shop price (ids and prices in newValue). */
+  SHOP_PRICES_MATCHED: "shop.prices_matched",
   RETURN_REQUESTED: "return.requested",
   RETURN_STATUS_CHANGED: "return.status_changed",
   RETURN_PICKUP_OFFERED: "return_pickup.offered",
