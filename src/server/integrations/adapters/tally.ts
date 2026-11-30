@@ -99,7 +99,7 @@ export function stockItemsXml(company: string): string {
 <STATICVARIABLES><SVEXPORTFORMAT>$$SysName:XML</SVEXPORTFORMAT><SVCURRENTCOMPANY>${xmlEscape(company)}</SVCURRENTCOMPANY></STATICVARIABLES>
 <TDL><TDLMESSAGE>
 <COLLECTION NAME="GoKesariStockItems" ISMODIFY="No"><TYPE>StockItem</TYPE>
-<FETCH>Name, Parent, BaseUnits, ClosingBalance, ClosingRate, MasterID, AlterID, GUID, PartNo, Description, Narration, LanguageName, GSTDetails, HSNDetails, MRPDetails, StandardPriceList, FullPriceList</FETCH>
+<FETCH>Name, Parent, BaseUnits, ClosingBalance, ClosingRate, MasterID, AlterID, GUID, PartNo, Description, Narration, LanguageName, GSTDetails, HSNDetails, MRPDetails, StandardPriceList, StandardCostList, FullPriceList</FETCH>
 </COLLECTION>
 </TDLMESSAGE></TDL>
 </DESC></BODY>
@@ -287,6 +287,18 @@ function leadingNumber(value: string | null): number | null {
 
 const toPaise = (rupees: number | null) => (rupees == null || !Number.isFinite(rupees) ? null : Math.round(rupees * 100));
 
+/** The rate of the latest dated entry of a Tally rate list (standard price / standard cost: DATE + RATE "50.00/Nos"). */
+function latestListRate(item: Node, listKey: string): number | null {
+  let best: { date: string; rate: number } | null = null;
+  for (const entry of findAll(item, listKey)) {
+    const rate = leadingNumber(first(entry, "RATE"));
+    if (rate == null) continue;
+    const date = first(entry, "DATE") ?? "";
+    if (!best || date >= best.date) best = { date, rate };
+  }
+  return best?.rate ?? null;
+}
+
 /** Stock items from the collection export, in the canonical shape. */
 export function parseStockItems(xml: string): CanonicalItem[] {
   const tree = parse(xml);
@@ -300,8 +312,11 @@ export function parseStockItems(xml: string): CanonicalItem[] {
     if (!name) continue;
     const closing = first(item, "CLOSINGBALANCE");
     const unit = first(item, "BASEUNITS") ?? (closing ? (/[A-Za-z][\w.]*\s*$/.exec(closing)?.[0]?.trim() ?? null) : null);
-    // Rate: the standard selling price list, else the closing rate ("50.00/Nos").
-    const price = leadingNumber(first(item, "RATE") ?? first(item, "CLOSINGRATE"));
+    // Selling price: the latest standard selling price. The closing rate is Tally's stock valuation (cost),
+    // never a selling price, so it is used only as the cost below.
+    const price = latestListRate(item, "STANDARDPRICELIST.LIST");
+    // Cost (private to the shop): the latest standard cost, else the closing valuation rate ("42.50/Nos").
+    const cost = latestListRate(item, "STANDARDCOSTLIST.LIST") ?? leadingNumber(first(item, "CLOSINGRATE"));
     const mrp = leadingNumber(first(item, "MRPRATE"));
     const hsn = first(item, "HSNCODE");
     // The integrated (IGST) rate is the full GST rate.
@@ -323,6 +338,7 @@ export function parseStockItems(xml: string): CanonicalItem[] {
       stock: leadingNumber(closing),
       pricePaise: toPaise(price),
       mrpPaise: toPaise(mrp),
+      costPaise: cost != null && cost > 0 ? toPaise(cost) : null,
       hsn: hsn && /^\d{4,8}$/.test(hsn) ? hsn : null,
       gstRateBp: gst != null ? Math.round(gst * 100) : null,
       version: first(item, "ALTERID"),

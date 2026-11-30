@@ -259,9 +259,9 @@ export const franchiseBookings = pgTable("franchise_bookings", {
   planPricePerZonePaise: money("plan_price_per_zone_paise"),
   holdExpiresAt: ts("hold_expires_at").notNull(),
   paidAt: ts("paid_at"),
-  /** 0238 (owner, 30-Nov-2026): monthly instalments after the advance; null = paid in full. */
+  /** 0239 (owner, 30-Nov-2026): monthly instalments after the advance; null = paid in full. */
   instalmentCount: smallint("instalment_count"),
-  /** 0238: when the last instalment was paid (a booking paid in full has paid_at only). */
+  /** 0239: when the last instalment was paid (a booking paid in full has paid_at only). */
   fullyPaidAt: ts("fully_paid_at"),
   failureReason: text("failure_reason"),
   isTest: boolean("is_test").notNull().default(false),
@@ -271,7 +271,7 @@ export const franchiseBookings = pgTable("franchise_bookings", {
 });
 export type FranchiseBooking = typeof franchiseBookings.$inferSelect;
 
-/** 0238: a booking's payment schedule — seq 0 is the advance, 1..n the monthly instalments. */
+/** 0239: a booking's payment schedule — seq 0 is the advance, 1..n the monthly instalments. */
 export const franchiseBookingInstalments = pgTable(
   "franchise_booking_instalments",
   {

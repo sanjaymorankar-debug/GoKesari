@@ -1,6 +1,6 @@
 /** Every accounting adapter by provider (Module 2). */
 import type { IntegrationProvider } from "@/server/db/schema";
-import { genericFileAdapter, myBillBookAdapter, vyaparAdapter } from "./adapters/file";
+import { busyAdapter, genericFileAdapter, margAdapter, myBillBookAdapter, vyaparAdapter } from "./adapters/file";
 import { odooAdapter } from "./adapters/odoo";
 import { tallyAdapter } from "./adapters/tally";
 import { zohoAdapter } from "./adapters/zoho";
@@ -12,6 +12,8 @@ export const ADAPTERS: Record<IntegrationProvider, Adapter> = {
   ZOHO_BOOKS: zohoAdapter,
   MYBILLBOOK: myBillBookAdapter,
   VYAPAR: vyaparAdapter,
+  BUSY: busyAdapter,
+  MARG: margAdapter,
   GENERIC_FILE: genericFileAdapter,
 };
 

@@ -1,6 +1,6 @@
 -- Franchise fee in instalments (owner, 30-Nov-2026; docs/franchise/INSTALMENTS.md): a new franchise is paid in
 -- full, or as an advance (25%) and then 3 or 6 monthly instalments. Additive only and safe to re-run.
--- Rollback: scripts/rollback-0238-franchise-instalments.sql.
+-- Rollback: scripts/rollback-0239-franchise-instalments.sql.
 --
 -- * franchise_bookings.instalment_count (null = paid in full) and fully_paid_at.
 -- * franchise_booking_instalments: the schedule (seq 0 = advance), each with its own payment.
@@ -32,7 +32,7 @@ CREATE INDEX IF NOT EXISTS "franchise_booking_instalments_due_idx" ON "franchise
 CREATE INDEX IF NOT EXISTS "franchise_booking_instalments_owner_idx" ON "franchise_booking_instalments" ("owner_dealer_id");
 --> statement-breakpoint
 INSERT INTO "franchise_config_versions" ("version", "effective_from", "config", "reason")
-SELECT (SELECT max("version") FROM "franchise_config_versions") + 1, now(), latest."config" || '{"instalmentsEnabled": true}'::jsonb, 'Test site: franchise fee in instalments ON (migration 0238)'
+SELECT (SELECT max("version") FROM "franchise_config_versions") + 1, now(), latest."config" || '{"instalmentsEnabled": true}'::jsonb, 'Test site: franchise fee in instalments ON (migration 0239)'
 FROM (SELECT "config" FROM "franchise_config_versions" WHERE "effective_from" <= now() ORDER BY "effective_from" DESC, "version" DESC LIMIT 1) latest
 WHERE current_database() = 'gokesari_test'
   AND NOT COALESCE((latest."config" ->> 'instalmentsEnabled')::boolean, false);

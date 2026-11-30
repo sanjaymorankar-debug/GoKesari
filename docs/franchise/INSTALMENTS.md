@@ -28,7 +28,7 @@ Every save is a new config version with a reason, and it is audited.
 | Setting | Default |
 |---|---|
 | Launch-offer zone fee for every zone (blank = each zone's own fee) | ₹1,50,000 |
-| Offer payment in instalments | **No** (gokesari.com); **Yes** on test.gokesari.com (migration 0238) |
+| Offer payment in instalments | **No** (gokesari.com); **Yes** on test.gokesari.com (migration 0239) |
 | Advance (% of the total with GST) | 25% |
 | Instalment choices after the advance | 3, 6 |
 | Days between instalments | 30 |
@@ -61,10 +61,10 @@ These are the defaults I chose. The owner can change each one.
 
 ## Technical
 
-- **Migration** `drizzle/0238_franchise_instalments.sql`:
+- **Migration** `drizzle/0239_franchise_instalments.sql`:
   - new columns `franchise_bookings.instalment_count` and `fully_paid_at`;
   - new table `franchise_booking_instalments` (seq 0 is the advance).
-  - Rollback: `scripts/rollback-0238-franchise-instalments.sql`.
+  - Rollback: `scripts/rollback-0239-franchise-instalments.sql`.
 - **Service** `src/server/franchise/instalments.ts`; the split is in
   `src/lib/franchise-instalments.ts`.
 - **Payments:** every payment, the advance included, is a `FRANCHISE_FEE` intent
