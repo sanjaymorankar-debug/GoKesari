@@ -622,7 +622,8 @@ describe("file sync (myBillBook / Vyapar / other)", () => {
     await startItemImport(shop.id, upload.id, actor);
     await expect(startItemImport(shop.id, upload.id, actor)).rejects.toMatchObject({ code: "CONFLICT" });
     const summary = await runItemImport(upload.id);
-    expect(summary).toMatchObject({ seen: 2, matched: 1, applied: 1 });
+    // "Unknown thing" is not in GoKesari: it is added as a new product (owner 30-Nov-2026, Q4).
+    expect(summary).toMatchObject({ seen: 2, matched: 2, applied: 2, created: 1 });
     const [listing] = await db.select().from(shopProducts).where(eq(shopProducts.id, sp.id));
     expect(listing).toMatchObject({ onlineStock: 25, onlinePricePaise: 10_800, gstRateBp: 500 });
 
