@@ -96,6 +96,13 @@ const lines = async (shopId: string) =>
     .sort();
 
 const thisMonth = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 7);
+/** IST start of `month` (YYYY-MM) and of the month after it. Not setUTCMonth: an IST month starts the day before in
+ * UTC (e.g. 30-Nov 18.30 UTC), so adding a UTC month lands on the wrong day whenever month lengths differ. */
+const istMonth = (month: string) => {
+  const [y, m] = month.split("-").map(Number);
+  const next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+  return { start: new Date(`${month}-01T00:00:00+05:30`), end: new Date(`${next}-01T00:00:00+05:30`) };
+};
 
 describe("calculation (pure)", () => {
   it("pays Growth Partner's team levels and keeps a non-team scheme with the dealer", async () => {
@@ -144,7 +151,7 @@ describe("calculation (database)", () => {
     const month = thisMonth();
     await db.transaction(async (tx) => {
       const { accrueSchemeRecurring } = await import("@/server/dealers/scheme-calculator");
-      const { start, end } = { start: new Date(`${month}-01T00:00:00+05:30`), end: new Date(new Date(`${month}-01T00:00:00+05:30`).setUTCMonth(new Date(`${month}-01T00:00:00+05:30`).getUTCMonth() + 1)) };
+      const { start, end } = istMonth(month);
       await accrueSchemeRecurring(tx, month, start, end, null);
       await accrueSchemeRecurring(tx, month, start, end, null); // idempotent
     });
@@ -167,7 +174,7 @@ describe("calculation (database)", () => {
     const month = thisMonth();
     await db.transaction(async (tx) => {
       const { accrueSchemeRecurring } = await import("@/server/dealers/scheme-calculator");
-      const { start, end } = { start: new Date(`${month}-01T00:00:00+05:30`), end: new Date(new Date(`${month}-01T00:00:00+05:30`).setUTCMonth(new Date(`${month}-01T00:00:00+05:30`).getUTCMonth() + 1)) };
+      const { start, end } = istMonth(month);
       await accrueSchemeRecurring(tx, month, start, end, null);
       await accrueSchemeRecurring(tx, month, start, end, null); // idempotent
     });
@@ -207,8 +214,7 @@ describe("calculation (database)", () => {
     const shop = await signedShop(d.id, null, 100_000);
     await deliver(shop.id, 500_000);
     const month = thisMonth();
-    const next = new Date(`${month}-01T00:00:00+05:30`);
-    next.setUTCMonth(next.getUTCMonth() + 1);
+    const next = istMonth(month).end;
     const result = await closeCommissionMonth(month, admin, new Date(next.getTime() + 60_000));
     expect(result).not.toBeNull();
     expect((await lines(shop.id)).sort()).toEqual(["SCHEME_ONE_TIME:DEALER:20000:APPROVED", "SCHEME_RECURRING:DEALER:500:APPROVED"]);

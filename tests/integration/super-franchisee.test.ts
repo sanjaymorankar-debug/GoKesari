@@ -85,11 +85,16 @@ const superLines = async (dealerId: string) =>
     .sort();
 
 const thisMonth = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 7);
+/** IST start of `month` (YYYY-MM) and of the month after it. Not setUTCMonth: an IST month starts the day before in
+ * UTC (e.g. 30-Nov 18.30 UTC), so adding a UTC month lands on the wrong day whenever month lengths differ. */
+const istMonth = (month: string) => {
+  const [y, m] = month.split("-").map(Number);
+  const next = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+  return { start: new Date(`${month}-01T00:00:00+05:30`), end: new Date(`${next}-01T00:00:00+05:30`) };
+};
 async function closeMonthOrders() {
   const month = thisMonth();
-  const start = new Date(`${month}-01T00:00:00+05:30`);
-  const end = new Date(start);
-  end.setUTCMonth(end.getUTCMonth() + 1);
+  const { start, end } = istMonth(month);
   await db.transaction(async (tx) => {
     await accrueSuperFranchiseeMonth(tx, month, start, end, null);
     await accrueSuperFranchiseeMonth(tx, month, start, end, null); // idempotent
