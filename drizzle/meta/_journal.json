@@ -1667,6 +1667,13 @@
       "when": 1793280000000,
       "tag": "0237_shop_staff_duty",
       "breakpoints": true
+    },
+    {
+      "idx": 238,
+      "version": "7",
+      "when": 1793366400000,
+      "tag": "0238_shop_software_cost_price",
+      "breakpoints": true
     }
   ]
 }

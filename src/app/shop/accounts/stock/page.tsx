@@ -54,6 +54,9 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
     return true;
   });
   const tile = ACCOUNTS_TILES.find((t) => t.key === "stock")!;
+  // Owner 30-Nov-2026 (Q6): GoKesari staff viewing a shop (?shop=) see its purchase costs only when they ask.
+  const staffView = shopQuery !== "";
+  const showCost = !staffView || params.showCost === "1";
 
   return (
     <div className="mx-auto w-full max-w-6xl">
@@ -144,6 +147,14 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
         </section>
       ) : null}
 
+      {staffView ? (
+        <p className="mb-2 text-xs text-ink-600">
+          {showCost ? "Purchase costs are shown. " : "Purchase costs are hidden. "}
+          <Link className="font-semibold underline" href={href({ status: filter || undefined, q: q || undefined, showCost: showCost ? undefined : "1" }, shopQuery)}>
+            {showCost ? "Hide purchase costs" : "Show purchase costs"}
+          </Link>
+        </p>
+      ) : null}
       {rows.length === 0 ? (
         <EmptyState title={summary.rows.length ? "Nothing matches" : "No products yet"} description={summary.rows.length ? "Try another search or filter." : "Add products to your shop, then confirm a purchase bill to bring in stock."} />
       ) : (
@@ -159,14 +170,16 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
                     {r.drift ? <Badge tone="danger">Check count</Badge> : null}
                   </span>
                   <span className="block truncate text-xs text-ink-600">
-                    {r.sellableUnit} · cost {formatPaise(r.unitCostPaise)}/unit
+                    {r.sellableUnit}
+                    {showCost ? ` · cost ${formatPaise(r.unitCostPaise)}/unit` : ""}
+                    {showCost && r.softwareCostPaise != null && r.lastPurchaseRatePaise == null ? " (from your software)" : ""}
                     {r.nearestExpiry ? ` · exp ${dateLabel(r.nearestExpiry)}` : ""}
                     {r.uncostedQtyMilli > 0 ? ` · ${formatMilli(r.uncostedQtyMilli)} without cost` : ""}
                   </span>
                 </span>
                 <span className="flex shrink-0 flex-col items-end">
                   <span className={clsx("text-sm font-bold tabular-nums", r.qtyMilli <= 0 ? "text-red-800" : "text-ink-900")}>{formatMilli(r.qtyMilli)}</span>
-                  <span className="text-xs tabular-nums text-ink-600">{formatPaise(r.valuePaise)}</span>
+                  {showCost ? <span className="text-xs tabular-nums text-ink-600">{formatPaise(r.valuePaise)}</span> : null}
                 </span>
               </Link>
             </li>

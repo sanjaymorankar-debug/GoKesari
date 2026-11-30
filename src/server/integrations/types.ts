@@ -90,7 +90,7 @@ export interface FileAdapter extends AdapterBase {
   presetConfirmed: boolean;
 }
 
-export const FILE_ITEM_FIELDS = ["externalId", "name", "sku", "barcode", "unit", "stock", "price", "mrp", "hsn", "gstRate"] as const;
+export const FILE_ITEM_FIELDS = ["externalId", "name", "sku", "barcode", "unit", "stock", "price", "mrp", "cost", "hsn", "gstRate"] as const;
 export type FileItemField = (typeof FILE_ITEM_FIELDS)[number];
 
 export type Adapter = ApiAdapter | ConnectorAdapter | FileAdapter;

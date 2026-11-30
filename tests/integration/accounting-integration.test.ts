@@ -9,7 +9,7 @@
  * (software wins stock and price, online orders stay reserved, never above
  * MRP), matching, file sync and change webhooks.
  */
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -36,10 +36,12 @@ import { GET as integrationGet, PUT as integrationPut } from "@/app/api/shops/[i
 import { PUT as mappingPut } from "@/app/api/shops/[id]/integration/imports/[importId]/mapping/route";
 import { POST as tokenCreate } from "@/app/api/shops/[id]/integration/tokens/route";
 import { db } from "@/server/db";
+import { removeShopProduct } from "@/server/services/catalogue";
 import {
   domainEvents,
   integrationItemLinks,
   integrationJobs,
+  invProductSettings,
   orders,
   platformSettings,
   products,
@@ -525,6 +527,88 @@ describe("pull: the shop's software decides stock and price", () => {
   });
 });
 
+describe("shop software import (owner answers 30-Nov-2026)", () => {
+  async function connected() {
+    const setup = await shopWithMilk();
+    const integration = await connectOdoo(setup.shop.id, setup.owner.id);
+    return { ...setup, integration: integration as ShopIntegration };
+  }
+  const milkRow = { externalId: "1", name: "Toned milk 1 litre", barcode: "8901262010017", stock: 20, pricePaise: 11_000, costPaise: 9_000 };
+
+  it("keeps the purchase cost in the shop's private books, and the shop's own GoKesari price until the software changes it", async () => {
+    const { sp, integration } = await connected();
+    await applyPulledItems(integration, [milkRow]);
+    const [setting] = await db.select().from(invProductSettings).where(eq(invProductSettings.shopProductId, sp.id));
+    expect(setting.softwareCostPaise).toBe(9_000);
+
+    // The owner lowers the price on GoKesari; the software then changes only the stock.
+    await db.update(shopProducts).set({ onlinePricePaise: 10_000 }).where(eq(shopProducts.id, sp.id));
+    await applyPulledItems(integration, [{ ...milkRow, stock: 18 }]);
+    let [listing] = await db.select().from(shopProducts).where(eq(shopProducts.id, sp.id));
+    expect(listing).toMatchObject({ onlinePricePaise: 10_000, onlineStock: 18 });
+
+    // A new price in the software wins again.
+    await applyPulledItems(integration, [{ ...milkRow, stock: 18, pricePaise: 10_800 }]);
+    [listing] = await db.select().from(shopProducts).where(eq(shopProducts.id, sp.id));
+    expect(listing.onlinePricePaise).toBe(10_800);
+  });
+
+  it("adds an item GoKesari does not have as a new product: live on the shop at once, waiting for the catalogue team", async () => {
+    const { integration } = await connected();
+    const summary = await applyPulledItems(integration, [
+      { externalId: "Z-1", name: "Shree Ganesh Special Agarbatti Zxq", unit: "Nos", stock: 15, pricePaise: 4_500, mrpPaise: 5_000, costPaise: 3_000 },
+    ]);
+    expect(summary.created).toBe(1);
+    const [link] = await db.select().from(integrationItemLinks).where(eq(integrationItemLinks.externalId, "Z-1"));
+    expect(link.matchStatus).toBe("MATCHED");
+    expect(link.shopProductId).toBeTruthy();
+    const [product] = await db.select().from(products).where(eq(products.id, link.productId!));
+    expect(product).toMatchObject({ approvalStatus: "PENDING_APPROVAL", mrpPaise: 5_000 });
+    const [listing] = await db.select().from(shopProducts).where(eq(shopProducts.id, link.shopProductId!));
+    expect(listing).toMatchObject({ onlinePricePaise: 4_500, onlineStock: 15, onlineSaleEnabled: true });
+    const [setting] = await db.select().from(invProductSettings).where(eq(invProductSettings.shopProductId, listing.id));
+    expect(setting.softwareCostPaise).toBe(3_000);
+  });
+
+  it("never sets a price the software does not give: the price stays and the owner is told", async () => {
+    const { sp, integration } = await connected();
+    const before = (await db.select().from(shopProducts).where(eq(shopProducts.id, sp.id)))[0].onlinePricePaise;
+    const summary = await applyPulledItems(integration, [{ externalId: "1", name: "Toned milk 1 litre", barcode: "8901262010017", stock: 9, costPaise: 9_000 }]);
+    expect(summary.priceNeeded).toBe(1);
+    const [listing] = await db.select().from(shopProducts).where(eq(shopProducts.id, sp.id));
+    expect(listing).toMatchObject({ onlinePricePaise: before, onlineStock: 9 });
+    const [link] = await db.select().from(integrationItemLinks).where(eq(integrationItemLinks.integrationId, integration.id));
+    expect(link.lastNote).toMatch(/Price needed/);
+  });
+
+  it("a deleted product leaves the shop's list but stays in the database, and comes back when the software adds stock again", async () => {
+    const { owner, sp, integration } = await connected();
+    await applyPulledItems(integration, [milkRow]);
+    await removeShopProduct(sp.id, { id: owner.id, role: "SHOP_OWNER" });
+    const live = () => db.select().from(shopProducts).where(and(eq(shopProducts.productId, sp.productId), isNull(shopProducts.deletedAt)));
+    const linkNow = async () => (await db.select().from(integrationItemLinks).where(eq(integrationItemLinks.integrationId, integration.id)))[0];
+
+    // The software still shows the old stock, then sells some of it: the product stays hidden.
+    await applyPulledItems(integration, [{ ...milkRow, stock: 18 }]);
+    expect(await live()).toHaveLength(0);
+    expect((await linkNow()).lastNote).toMatch(/You deleted this product/);
+    await applyPulledItems(integration, [{ ...milkRow, stock: 12 }]);
+    expect(await live()).toHaveLength(0);
+    // The row is kept (orders and invoices point at it).
+    const [kept] = await db.select().from(shopProducts).where(eq(shopProducts.id, sp.id));
+    expect(kept.deletedAt).not.toBeNull();
+
+    // A fresh purchase in the software: the same row comes back with the new stock.
+    const summary = await applyPulledItems(integration, [{ ...milkRow, stock: 40 }]);
+    expect(summary.applied).toBe(1);
+    const back = await live();
+    expect(back).toHaveLength(1);
+    expect(back[0]).toMatchObject({ id: sp.id, onlineStock: 40 });
+    expect(back[0].onlinePricePaise).not.toBeNull();
+    expect((await linkNow()).lastNote).toMatch(/Added back/);
+  });
+});
+
 /* ============================================================ file adapters */
 
 describe("file sync (myBillBook / Vyapar / other)", () => {
@@ -554,7 +638,8 @@ describe("file sync (myBillBook / Vyapar / other)", () => {
     await startItemImport(shop.id, upload.id, actor);
     await expect(startItemImport(shop.id, upload.id, actor)).rejects.toMatchObject({ code: "CONFLICT" });
     const summary = await runItemImport(upload.id);
-    expect(summary).toMatchObject({ seen: 2, matched: 1, applied: 1 });
+    // "Unknown thing" is not in GoKesari: it is added as a new product (owner 30-Nov-2026, Q4).
+    expect(summary).toMatchObject({ seen: 2, matched: 2, applied: 2, created: 1 });
     const [listing] = await db.select().from(shopProducts).where(eq(shopProducts.id, sp.id));
     expect(listing).toMatchObject({ onlineStock: 25, onlinePricePaise: 10_800, gstRateBp: 500 });
 

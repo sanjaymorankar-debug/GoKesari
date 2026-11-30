@@ -95,6 +95,8 @@ interface OdooProduct {
   default_code: string | false;
   barcode: string | false;
   list_price: number;
+  /** Cost (Odoo's standard price), before tax. */
+  standard_price?: number;
   qty_available: number;
   uom_id: [number, string] | false;
   taxes_id: number[];
@@ -119,7 +121,7 @@ async function readItems(ctx: AdapterContext): Promise<CanonicalItem[]> {
         ["sale_ok", "=", true],
         ["active", "=", true],
       ],
-      fields: ["name", "default_code", "barcode", "list_price", "qty_available", "uom_id", "taxes_id", "l10n_in_hsn_code"],
+      fields: ["name", "default_code", "barcode", "list_price", "standard_price", "qty_available", "uom_id", "taxes_id", "l10n_in_hsn_code"],
       limit: 500,
       offset,
       order: "id",
@@ -149,6 +151,7 @@ async function readItems(ctx: AdapterContext): Promise<CanonicalItem[]> {
       stock: p.qty_available,
       pricePaise: Math.round(gross * 100),
       mrpPaise: null,
+      costPaise: p.standard_price && p.standard_price > 0 ? Math.round(p.standard_price * 100) : null,
       hsn: str(p.l10n_in_hsn_code ?? false),
       gstRateBp: ratePct != null ? Math.round(ratePct * 100) : null,
     };

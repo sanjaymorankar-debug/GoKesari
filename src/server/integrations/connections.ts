@@ -211,8 +211,10 @@ export const syncOptionsSchema = z.object({
       tax: z.boolean().default(true),
       priceChannels: z.enum(["BOTH", "ONLINE"]).default("BOTH"),
       stockTo: z.enum(["ONLINE", "BOTH"]).default("ONLINE"),
+      cost: z.boolean().default(true),
+      addNew: z.boolean().default(true),
     })
-    .default({ stock: true, price: true, tax: true, priceChannels: "BOTH", stockTo: "ONLINE" }),
+    .default({ stock: true, price: true, tax: true, priceChannels: "BOTH", stockTo: "ONLINE", cost: true, addNew: true }),
   push: z
     .object({ invoices: z.boolean().default(true), creditNotes: z.boolean().default(true) })
     .default({ invoices: true, creditNotes: true }),
@@ -628,7 +630,8 @@ export const itemListSchema = z.object({
 
 const PAGE_SIZE = 50;
 
-export async function listItemLinks(shopId: string, query: z.infer<typeof itemListSchema>) {
+/** `hideCost`: GoKesari staff see a shop's purchase cost only when they ask (owner 30-Nov-2026, Q6). */
+export async function listItemLinks(shopId: string, query: z.infer<typeof itemListSchema>, options: { hideCost?: boolean } = {}) {
   const integration = await liveIntegration(shopId);
   if (!integration) return { items: [], total: 0, pageSize: PAGE_SIZE };
   const where = and(
@@ -675,7 +678,7 @@ export async function listItemLinks(shopId: string, query: z.infer<typeof itemLi
       externalSku: r.link.externalSku,
       externalBarcode: r.link.externalBarcode,
       externalUnit: r.link.externalUnit,
-      lastSeen: r.link.lastSeen,
+      lastSeen: options.hideCost ? { ...r.link.lastSeen, costPaise: undefined } : r.link.lastSeen,
       lastSeenAt: r.link.lastSeenAt,
       matchStatus: r.link.matchStatus,
       matchMethod: r.link.matchMethod,
@@ -684,6 +687,7 @@ export async function listItemLinks(shopId: string, query: z.infer<typeof itemLi
       listing: r.link.shopProductId ? { id: r.link.shopProductId, onlinePricePaise: r.onlinePricePaise, onlineStock: r.onlineStock } : null,
       lastAppliedAt: r.link.lastAppliedAt,
       lastIssue: r.link.lastIssue,
+      lastNote: r.link.lastNote,
     })),
   };
 }

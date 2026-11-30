@@ -52,6 +52,7 @@ export const FIELD_LABELS: Record<FileItemField, { label: string; required: bool
   stock: { label: "Stock quantity", required: false, hint: "" },
   price: { label: "Selling price (₹, incl. GST)", required: false, hint: "" },
   mrp: { label: "MRP (₹)", required: false, hint: "" },
+  cost: { label: "Purchase / wholesale price (₹)", required: false, hint: "Private: only you see it, in Accounts → Stock. Customers never see it." },
   hsn: { label: "HSN code", required: false, hint: "" },
   gstRate: { label: "GST rate (%)", required: false, hint: "" },
 };
@@ -234,6 +235,7 @@ export function rowsToItems(headers: string[], rows: string[][], mapping: Partia
       stock: parseNumber(get(row, "stock")),
       pricePaise: toPaise(get(row, "price")),
       mrpPaise: toPaise(get(row, "mrp")),
+      costPaise: toPaise(get(row, "cost")),
       hsn: hsn && /^\d{4,8}$/.test(hsn) ? hsn : null,
       gstRateBp: toRateBp(get(row, "gstRate")),
     });

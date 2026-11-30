@@ -20,12 +20,16 @@ import { errorText } from "@/lib/board/error-text";
 import { L, tr, type Lang } from "@/lib/board/i18n";
 
 /** Module 6 (docs/hindi-marathi-2026-11): the product tile's wording. Names, units and prices stay as they are. */
+/** Stock at or below this shows "Only N left" to customers. */
+const ONLY_LEFT_AT = 5;
+
 const T = {
   addFailed: L("Could not add to cart.", "कार्ट में नहीं जुड़ सका।", "कार्टमध्ये जोडता आले नाही."),
   updateFailed: L("Could not update your cart.", "आपका कार्ट अपडेट नहीं हो सका।", "तुमचे कार्ट अपडेट करता आले नाही."),
   kmAway: L("{km} km away", "{km} किमी दूर", "{km} किमी दूर"),
   online: L(" online", " ऑनलाइन", " ऑनलाइन"),
   off: L("{n}% off", "{n}% छूट", "{n}% सूट"),
+  onlyLeft: L("Only {n} left", "केवल {n} बचे हैं", "फक्त {n} शिल्लक"),
   inShop: L("in shop", "दुकान में", "दुकानात"),
   priceOnRequest: L("Price on request", "दाम पूछने पर", "किंमत विचारल्यावर"),
   compareN: L("Compare {n} prices", "{n} दाम मिलाएँ", "{n} दर तुलना करा"),
@@ -136,6 +140,9 @@ export function ProductCard({
     : line;
 
   const outOfStock = product.trackInventory && product.onlineStock <= 0;
+  // Owner 30-Nov-2026 (Q2): customers see how many are left once stock is low (packaged goods; loose goods are weights).
+  const onlyLeft =
+    product.trackInventory && product.kind !== "LOOSE" && product.onlineStock > 0 && product.onlineStock <= ONLY_LEFT_AT ? Math.floor(product.onlineStock) : null;
   const canBuyOnline =
     product.onlineSaleEnabled &&
     product.onlinePricePaise != null &&
@@ -339,6 +346,11 @@ export function ProductCard({
             <span className="text-sm font-medium text-ink-700">{tr(T.priceOnRequest, lang)}</span>
           ) : null}
         </div>
+        {onlyLeft != null && canBuyOnline ? (
+          <p className="mt-0.5 text-xs font-semibold text-kesari-700" data-testid="product-only-left">
+            {tr(T.onlyLeft, lang).replace("{n}", String(onlyLeft))}
+          </p>
+        ) : null}
         {product.offerTitle ? (
           <p className="mt-0.5 text-xs font-medium text-leaf-700" data-testid="product-offer">
             {product.offerTitle}
