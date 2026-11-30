@@ -1674,6 +1674,13 @@
       "when": 1793366400000,
       "tag": "0238_shop_software_cost_price",
       "breakpoints": true
+    },
+    {
+      "idx": 239,
+      "version": "7",
+      "when": 1793366500000,
+      "tag": "0239_franchise_instalments",
+      "breakpoints": true
     }
   ]
 }

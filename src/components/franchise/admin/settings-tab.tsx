@@ -24,6 +24,7 @@ interface Field {
 const FIELDS: Field[] = [
   { key: "bookingOpen", label: "Booking open", unit: "bool" },
   { key: "allowProvisionalSale", label: "Allow zone sale at provisional fees", unit: "bool", help: "Off: zones with a provisional fee show \"Fees being finalised\" and checkout is disabled." },
+  { key: "promoFeePaise", label: "Launch-offer zone fee ₹ for every zone (before GST; blank = none)", unit: "rupeesOrBlank", help: "While the launch offer is open every zone sells at this fee; blank = each zone's own fee." },
   { key: "standardFeePaise", label: "Standard annual fee (₹, before GST)", unit: "rupees" },
   { key: "standardBandBp", label: "Standard band ± (%)", unit: "percent", help: "Exactly ± this is Standard." },
   { key: "feeMinPaise", label: "Minimum fee ₹ (blank = off)", unit: "rupeesOrBlank" },
@@ -48,6 +49,12 @@ const FIELDS: Field[] = [
   { key: "statementHourIst", label: "Statements at (IST hour)", unit: "count" },
   { key: "payoutOnNextWorkingDay", label: "Payout date skips Sundays / holidays", unit: "bool" },
   { key: "clockOffsetDays", label: "Test clock (days; refused on gokesari.com)", unit: "count" },
+  // docs/franchise/INSTALMENTS.md (owner, 30-Nov-2026): advance + monthly instalments, besides paying in full.
+  { key: "instalmentsEnabled", label: "Offer payment in instalments (EMI)", unit: "bool", help: "Yes: buyers may pay an advance now and the rest monthly. Bookings keep the plan they chose." },
+  { key: "instalmentAdvanceBp", label: "EMI: advance (% of the total with GST)", unit: "percent" },
+  { key: "instalmentIntervalDays", label: "EMI: days between instalments", unit: "count" },
+  { key: "instalmentGraceDays", label: "EMI: days late before the franchise is suspended", unit: "count" },
+  { key: "instalmentReleaseDays", label: "EMI: days late before the zone is released", unit: "count", help: "The amount already paid is kept." },
 ];
 
 function shown(v: unknown, unit: Unit): string {
@@ -73,6 +80,7 @@ export function SettingsTab({ config, version, versions, isAdmin, act }: { confi
   const [splitMode, setSplitMode] = useState(String(config.recurringSplitMode ?? "split"));
   const [cc, setCc] = useState(((config.expiryCc as string[]) ?? []).join(", "));
   const [holidays, setHolidays] = useState(((config.bankHolidays as string[]) ?? []).join(", "));
+  const [emiCounts, setEmiCounts] = useState(((config.instalmentCounts as number[]) ?? [3, 6]).join(", "));
   const [reason, setReason] = useState("");
   const [from, setFrom] = useState("");
   const save = () => {
@@ -82,6 +90,7 @@ export function SettingsTab({ config, version, versions, isAdmin, act }: { confi
     patch.recurringSplitMode = splitMode;
     patch.expiryCc = cc.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean);
     patch.bankHolidays = holidays.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean);
+    patch.instalmentCounts = emiCounts.split(/[,\s]+/).map((s) => Number(s.trim())).filter((n) => Number.isFinite(n) && n > 0).map(Math.round);
     return act(() => call("/api/admin/franchise/config", "PUT", { patch, reason, effectiveFrom: istInputToIso(from) ?? undefined }), "Saved as a new version (money settings apply from the 1st of next month)");
   };
   return (
@@ -113,6 +122,10 @@ export function SettingsTab({ config, version, versions, isAdmin, act }: { confi
         <label className="text-sm text-ink-700">
           Expiry / notice copy to (e-mails)
           <input className={inputClass} value={cc} readOnly={!isAdmin} onChange={(e) => setCc(e.target.value)} />
+        </label>
+        <label className="text-sm text-ink-700">
+          EMI: instalment choices after the advance (comma-separated, e.g. 3, 6)
+          <input className={inputClass} value={emiCounts} readOnly={!isAdmin} inputMode="numeric" onChange={(e) => setEmiCounts(e.target.value)} data-testid="admin-emi-counts" />
         </label>
         <label className="text-sm text-ink-700">
           Bank holidays (YYYY-MM-DD, comma-separated)
