@@ -28,11 +28,11 @@ export async function assertInventorySyncEnabled(): Promise<void> {
 
 /**
  * Billing v2 (docs/billing §8 phase 2): a live connector also runs when its own
- * feature flag is on (tally_connector, zoho_connector, odoo_connector) — books
+ * feature flag is on (tally_connector, zoho_connector, odoo_connector, evital_connector) — books
  * sync is wanted even where inventory sync stays descoped. Without a provider:
  * is any live connector on.
  */
-const PROVIDER_FLAG = { TALLY: "tally_connector", ZOHO_BOOKS: "zoho_connector", ODOO: "odoo_connector" } as const;
+const PROVIDER_FLAG = { TALLY: "tally_connector", ZOHO_BOOKS: "zoho_connector", ODOO: "odoo_connector", EVITAL: "evital_connector" } as const;
 
 export async function integrationSyncEnabled(provider?: string | null): Promise<boolean> {
   if (await inventorySyncEnabled()) return true;
