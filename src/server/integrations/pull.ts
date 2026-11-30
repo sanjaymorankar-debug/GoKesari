@@ -19,6 +19,18 @@
  *    HSN and GST rate go on the listing (the shop's own classification).
  *    A matched product the shop does not list yet is added — only if the shop
  *    carries its category (adding a category would fill the whole category).
+ *
+ * Owner decisions 30-Nov-2026 (docs/shop-software-integration-2026-11/PLAN.md):
+ * - Prices are taken without asking (resolveSoftwarePrice): MRP and the shop's
+ *   own price when the software has both; one price below GoKesari's MRP is
+ *   the shop's price; one price alone becomes the MRP and the selling price,
+ *   with a tip to set a lower price.
+ * - The software's purchase / wholesale cost goes to the shop's private books
+ *   (inv_product_settings.software_cost_paise), never to a listing.
+ * - Items GoKesari does not have (no similar product at all) are added as new
+ *   products, live on the shop at once and waiting for the catalogue team.
+ * - The shop may still edit stock and price on GoKesari: a value is applied
+ *   only when it changed in the software since the last sync.
  */
 import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
 
@@ -28,6 +40,8 @@ import { db } from "@/server/db";
 import {
   integrationItemLinks,
   integrationJobs,
+  invProductSettings,
+  shopProductCategories,
   orderItems,
   orders,
   products,
@@ -38,7 +52,9 @@ import {
   type ShopIntegration,
   type ShopProduct,
 } from "@/server/db/schema";
-import { createShopProduct, updateShopProduct } from "@/server/services/catalogue";
+import { createProductForShop, createShopProduct, updateShopProduct } from "@/server/services/catalogue";
+import { unitFor } from "@/server/product-import/preview-checks";
+import type { ImportFields } from "@/server/product-import/fields";
 import { OPEN_ORDER_STATUSES } from "@/server/services/inventory-alerts";
 import { canonicalItem, type CanonicalItem } from "./canonical";
 import { logSync } from "./jobs";
@@ -52,6 +68,10 @@ export interface PullOptions {
   priceChannels: "BOTH" | "ONLINE";
   /** Which GoKesari stock the software's stock sets. */
   stockTo: "ONLINE" | "BOTH";
+  /** Keep the software's purchase cost in the shop's private books. */
+  cost: boolean;
+  /** Add items GoKesari does not have as new products (owner 30-Nov-2026: yes). */
+  addNew: boolean;
 }
 
 export function pullOptions(config: Record<string, unknown>): PullOptions {
@@ -62,6 +82,59 @@ export function pullOptions(config: Record<string, unknown>): PullOptions {
     tax: pull.tax !== false,
     priceChannels: pull.priceChannels === "ONLINE" ? "ONLINE" : "BOTH",
     stockTo: pull.stockTo === "BOTH" ? "BOTH" : "ONLINE",
+    cost: pull.cost !== false,
+    addNew: pull.addNew !== false,
+  };
+}
+
+/* ---------------------------------------------------------------- prices */
+
+export interface ResolvedPrice {
+  /** The shop's selling price to set (null = leave it). */
+  price: number | null;
+  /** The MRP the software says (null = it does not say). */
+  mrp: number | null;
+  /** A tip for the owner, not a problem. */
+  note: string | null;
+}
+
+const rs = (p: number) => `₹${(p / 100).toFixed(2)}`;
+
+/**
+ * Owner 30-Nov-2026 (Q1), applied without asking:
+ * 1. MRP and a selling price in the software → both as they are (a price above MRP is lowered to MRP).
+ * 2. Only one price, below GoKesari's MRP → MRP stays, that price is the shop's price.
+ * 3. Only one price, no lower MRP known → it is the MRP and the selling price; the owner gets a tip.
+ * 4. Only the MRP → sold at MRP; the owner gets a tip.
+ */
+export function resolveSoftwarePrice(item: Pick<CanonicalItem, "pricePaise" | "mrpPaise">, gokesariMrp: number | null): ResolvedPrice {
+  const sp = item.pricePaise && item.pricePaise > 0 ? item.pricePaise : null;
+  const sm = item.mrpPaise && item.mrpPaise > 0 ? item.mrpPaise : null;
+  const tip = (mrp: number) =>
+    `Your software has one price (${rs(mrp)}), shown as the MRP. If you sell below MRP, set your selling price in your software or on GoKesari.`;
+  if (sp != null && sm != null) {
+    if (sp <= sm) return { price: sp, mrp: sm, note: null };
+    return { price: sm, mrp: sm, note: `Selling price ${rs(sp)} in your software is above its MRP ${rs(sm)}; customers see the MRP.` };
+  }
+  if (sm != null) return { price: sm, mrp: sm, note: tip(sm) };
+  if (sp != null) {
+    if (gokesariMrp != null && sp < gokesariMrp) return { price: sp, mrp: null, note: null };
+    if (gokesariMrp != null && sp > gokesariMrp) {
+      return { price: gokesariMrp, mrp: null, note: `Price ${rs(sp)} in your software is above the MRP ${rs(gokesariMrp)}; customers see the MRP.` };
+    }
+    return { price: sp, mrp: gokesariMrp == null ? sp : null, note: tip(sp) };
+  }
+  return { price: null, mrp: null, note: null };
+}
+
+/** Which values changed in the software since the last sync (all of them the first time). */
+export function changedFields(before: Record<string, unknown> | undefined, after: CanonicalItem) {
+  const diff = (k: keyof CanonicalItem) => !before || (before[k] ?? null) !== (after[k] ?? null);
+  return {
+    stock: diff("stock"),
+    price: diff("pricePaise") || diff("mrpPaise"),
+    tax: diff("hsn") || diff("gstRateBp"),
+    cost: diff("costPaise"),
   };
 }
 
@@ -75,6 +148,8 @@ export interface PullSummary {
   applied: number;
   unchanged: number;
   issues: number;
+  /** Items added to GoKesari as new products. */
+  created: number;
 }
 
 /* -------------------------------------------------------------- matching */
@@ -175,9 +250,14 @@ async function applyToListing(
   link: IntegrationItemLink,
   item: CanonicalItem,
   options: PullOptions,
+  before?: Record<string, unknown>,
 ): Promise<"applied" | "unchanged" | "issue"> {
   const owner = { id: shop.ownerId, role: "SHOP_OWNER" as const };
   const issues: string[] = [];
+  const notes: string[] = [];
+  // Q8: only what changed in the software is applied, so the shop's own GoKesari edits stay until then.
+  // First apply, or a value that failed last time: everything.
+  const changed = changedFields(link.lastAppliedAt && !link.lastIssue ? before : undefined, item);
   let listing = link.shopProductId
     ? await db.query.shopProducts.findFirst({ where: and(eq(shopProducts.id, link.shopProductId), isNull(shopProducts.deletedAt)) })
     : undefined;
@@ -186,13 +266,33 @@ async function applyToListing(
       where: and(eq(shopProducts.shopId, shop.id), eq(shopProducts.productId, link.productId), isNull(shopProducts.deletedAt)),
     });
   }
-  const price = options.price && item.pricePaise && item.pricePaise > 0 ? item.pricePaise : null;
   // Whole units of a packaged product; a loose one keeps the software's decimals (2.5 kg, D-95).
   const productId = listing?.productId ?? link.productId;
-  const [kindRow] = productId ? await db.select({ kind: products.kind }).from(products).where(eq(products.id, productId)) : [];
-  const loose = kindRow?.kind === "LOOSE";
+  const [productRow] = productId
+    ? await db
+        .select({ kind: products.kind, mrp: products.mrpPaise, mrpStatus: products.mrpVerificationStatus, approval: products.approvalStatus })
+        .from(products)
+        .where(eq(products.id, productId))
+    : [];
+  const loose = productRow?.kind === "LOOSE";
+  const resolved = resolveSoftwarePrice(item, productRow?.mrp ?? null);
+  const price = options.price && changed.price ? resolved.price : null;
+  if (options.price && resolved.note) notes.push(resolved.note);
   const stock =
-    options.stock && item.stock != null ? (loose ? roundStock(Math.max(0, item.stock)) : Math.max(0, Math.floor(item.stock))) : null;
+    options.stock && changed.stock && item.stock != null ? (loose ? roundStock(Math.max(0, item.stock)) : Math.max(0, Math.floor(item.stock))) : null;
+
+  // The software's MRP: copied onto a product the shop added (waiting for the catalogue team, MRP not
+  // verified); a shared product's MRP belongs to the catalogue and is only compared.
+  if (options.price && changed.price && productId && productRow && resolved.mrp != null && resolved.mrp !== productRow.mrp) {
+    if (productRow.mrpStatus !== "VERIFIED" && productRow.approval === "PENDING_APPROVAL") {
+      await db
+        .update(products)
+        .set({ mrpPaise: resolved.mrp, mrpSource: "SELLER_SUBMITTED", mrpVerificationStatus: "PENDING_VERIFICATION", mrpUpdatedAt: new Date() })
+        .where(eq(products.id, productId));
+    } else if (productRow.mrp != null) {
+      notes.push(`MRP in your software is ${rupees(resolved.mrp)}; GoKesari has ${rupees(productRow.mrp)}. Report it from the product page if GoKesari's is wrong.`);
+    }
+  }
 
   if (!listing && link.productId) {
     try {
@@ -236,37 +336,40 @@ async function applyToListing(
     }
   }
 
-  let changed = false;
+  let changed_ = false;
   if (Object.keys(patch).length + Object.keys(pricePatch).length > 0) {
     try {
       await updateShopProduct(listing.id, { ...patch, ...pricePatch }, owner);
-      changed = true;
+      changed_ = true;
     } catch (error) {
       // Usually the price is above the verified MRP: keep the stock, report the price.
       if (error instanceof AppError && Object.keys(pricePatch).length > 0) {
         issues.push(`Price ${rupees(price!)} not applied: ${error.message}`);
         if (Object.keys(patch).length > 0) {
           await updateShopProduct(listing.id, patch, owner);
-          changed = true;
+          changed_ = true;
         }
       } else {
         throw error;
       }
     }
   }
-  if (options.tax && (item.hsn || item.gstRateBp != null)) {
+  if (options.tax && changed.tax && (item.hsn || item.gstRateBp != null)) {
     const hsn = item.hsn ?? listing.hsnCode;
     const rate = item.gstRateBp ?? listing.gstRateBp;
     if (hsn !== listing.hsnCode || rate !== listing.gstRateBp) {
       await db.update(shopProducts).set({ hsnCode: hsn, gstRateBp: rate, updatedAt: new Date() }).where(eq(shopProducts.id, listing.id));
-      changed = true;
+      changed_ = true;
     }
   }
-  if (item.mrpPaise) {
-    const [product] = await db.select({ mrp: products.mrpPaise }).from(products).where(eq(products.id, listing.productId));
-    if (product?.mrp != null && product.mrp !== item.mrpPaise) {
-      issues.push(`MRP in your software is ${rupees(item.mrpPaise)}; GoKesari has ${rupees(product.mrp)}. Report it from the product page if GoKesari's is wrong.`);
-    }
+  // The purchase / wholesale cost: the shop's private books only (owner 30-Nov-2026, Q6: never customers).
+  if (options.cost && changed.cost && item.costPaise != null && item.costPaise > 0) {
+    await upsertRow(db, invProductSettings, {
+      keys: [invProductSettings.shopProductId],
+      values: { shopProductId: listing.id, shopId: shop.id, softwareCostPaise: item.costPaise, softwareCostAt: new Date() },
+      set: { softwareCostPaise: item.costPaise, softwareCostAt: new Date(), updatedAt: new Date() },
+    });
+    changed_ = true;
   }
   await db.update(shopProducts).set({ externalSyncedAt: new Date() }).where(eq(shopProducts.id, listing.id));
   await db
@@ -275,14 +378,15 @@ async function applyToListing(
       shopProductId: listing.id,
       lastAppliedAt: new Date(),
       lastIssue: issues.length ? issues.join(" ") : null,
+      lastNote: notes.length ? notes.join(" ") : null,
       updatedAt: new Date(),
     })
     .where(eq(integrationItemLinks.id, link.id));
   if (issues.length) return "issue";
-  return changed ? "applied" : "unchanged";
+  return changed_ ? "applied" : "unchanged";
 }
 
-const COMPARED: (keyof CanonicalItem)[] = ["name", "sku", "barcode", "unit", "stock", "pricePaise", "mrpPaise", "hsn", "gstRateBp", "cessBp"];
+const COMPARED: (keyof CanonicalItem)[] = ["name", "sku", "barcode", "unit", "stock", "pricePaise", "mrpPaise", "costPaise", "hsn", "gstRateBp", "cessBp"];
 
 function sameItem(before: Record<string, unknown> | undefined, after: CanonicalItem): boolean {
   if (!before) return false;
@@ -297,9 +401,57 @@ async function lastSeenOf(integrationId: string): Promise<Map<string, Record<str
   return new Map(rows.map((r) => [r.externalId, r.lastSeen]));
 }
 
+/** The category a new product from the software goes into: the shop's busiest category, else General. */
+async function defaultCategoryOf(shopId: string): Promise<string | undefined> {
+  const [row] = await db
+    .select({ categoryId: shopProductCategories.categoryId, n: sql<number>`(select count(*) from ${shopProducts} sp join ${products} p on p.id = sp.product_id where sp.shop_id = ${shopId} and sp.deleted_at is null and p.category_id = ${shopProductCategories.categoryId})` })
+    .from(shopProductCategories)
+    .where(eq(shopProductCategories.shopId, shopId))
+    .orderBy(sql`2 DESC`)
+    .limit(1);
+  return row?.categoryId;
+}
+
+/**
+ * Adds an item GoKesari does not have as a new product (PENDING_APPROVAL for the catalogue team, sold by
+ * the shop at once, as an Excel upload does) and links it. Prices and stock follow in applyToListing.
+ */
+async function addAsNewProduct(shop: { id: string; ownerId: string }, link: IntegrationItemLink, item: CanonicalItem): Promise<IntegrationItemLink | null> {
+  try {
+    const { product, reusedExisting } = await createProductForShop(
+      {
+        shopId: shop.id,
+        categoryId: (await defaultCategoryOf(shop.id)) ?? null,
+        name: item.name,
+        unit: unitFor({ unit: item.unit ?? undefined } as ImportFields),
+        barcode: item.barcode ?? null,
+        // autoMatch found nothing similar; an exact name in the category is reused, not duplicated.
+        confirmDuplicate: true,
+      },
+      { id: shop.ownerId, role: "SHOP_OWNER" },
+      true,
+    );
+    if (!reusedExisting && (item.hsn || item.gstRateBp != null)) {
+      await db.update(products).set({ hsnCode: item.hsn ?? null, gstRateBp: item.gstRateBp ?? null }).where(eq(products.id, product.id));
+    }
+    const [updated] = await db
+      .update(integrationItemLinks)
+      .set({ matchStatus: "MATCHED", matchMethod: "NAME", productId: product.id, lastIssue: null, updatedAt: new Date() })
+      .where(eq(integrationItemLinks.id, link.id))
+      .returning();
+    return updated;
+  } catch (error) {
+    await db
+      .update(integrationItemLinks)
+      .set({ lastIssue: `Could not add it to GoKesari: ${error instanceof Error ? error.message : String(error)}`, updatedAt: new Date() })
+      .where(eq(integrationItemLinks.id, link.id));
+    return null;
+  }
+}
+
 /** Records, matches and applies a batch of items from the shop's software. */
 export async function applyPulledItems(integration: ShopIntegration, rawItems: unknown[]): Promise<PullSummary> {
-  const summary: PullSummary = { seen: 0, invalid: 0, matched: 0, suggested: 0, unmatched: 0, ignored: 0, applied: 0, unchanged: 0, issues: 0 };
+  const summary: PullSummary = { seen: 0, invalid: 0, matched: 0, suggested: 0, unmatched: 0, ignored: 0, applied: 0, unchanged: 0, issues: 0, created: 0 };
   const [shop] = await db.select({ id: shops.id, ownerId: shops.ownerId }).from(shops).where(eq(shops.id, integration.shopId));
   if (!shop) return summary;
   const options = pullOptions(integration.config);
@@ -354,13 +506,21 @@ export async function applyPulledItems(integration: ShopIntegration, rawItems: u
       summary.ignored += 1;
       continue;
     }
+    // Q4 (owner 30-Nov-2026): an item with no similar GoKesari product at all is added as a new one.
+    if (current.matchStatus === "UNMATCHED" && options.addNew && current.matchMethod !== "MANUAL") {
+      const created = await addAsNewProduct(shop, current, item);
+      if (created) {
+        current = created;
+        summary.created += 1;
+      }
+    }
     if (current.matchStatus !== "MATCHED") {
       summary[current.matchStatus === "SUGGESTED" ? "suggested" : "unmatched"] += 1;
       continue;
     }
     summary.matched += 1;
     try {
-      const outcome = await applyToListing(integration.id, shop, current, item, options);
+      const outcome = await applyToListing(integration.id, shop, current, item, options, previous.get(item.externalId));
       summary[outcome === "issue" ? "issues" : outcome] += 1;
     } catch (error) {
       summary.issues += 1;
@@ -376,6 +536,7 @@ export async function applyPulledItems(integration: ShopIntegration, rawItems: u
     event: "pull.applied",
     message:
       `Items read: ${summary.seen}. Updated: ${summary.applied}, no change: ${summary.unchanged}` +
+      (summary.created ? `, ${summary.created} added to GoKesari as new products` : "") +
       (needsOwner ? `, ${needsOwner} need matching` : "") +
       (summary.issues ? `, ${summary.issues} with a problem` : "") +
       ".",

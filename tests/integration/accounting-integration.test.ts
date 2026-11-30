@@ -40,6 +40,7 @@ import {
   domainEvents,
   integrationItemLinks,
   integrationJobs,
+  invProductSettings,
   orders,
   platformSettings,
   products,
@@ -522,6 +523,50 @@ describe("pull: the shop's software decides stock and price", () => {
     // Ignored items stay ignored on the next pull.
     await updateItemLink(shop.id, link.id, { action: "ignore" }, ownerActor(owner.id));
     expect(await applyPulledItems(integration, [{ externalId: "P-9", name: "Loose paneer (fresh, 1 kg)", stock: 1, pricePaise: 1 }])).toMatchObject({ ignored: 1 });
+  });
+});
+
+describe("shop software import (owner answers 30-Nov-2026)", () => {
+  async function connected() {
+    const setup = await shopWithMilk();
+    const integration = await connectOdoo(setup.shop.id, setup.owner.id);
+    return { ...setup, integration: integration as ShopIntegration };
+  }
+  const milkRow = { externalId: "1", name: "Toned milk 1 litre", barcode: "8901262010017", stock: 20, pricePaise: 11_000, costPaise: 9_000 };
+
+  it("keeps the purchase cost in the shop's private books, and the shop's own GoKesari price until the software changes it", async () => {
+    const { sp, integration } = await connected();
+    await applyPulledItems(integration, [milkRow]);
+    const [setting] = await db.select().from(invProductSettings).where(eq(invProductSettings.shopProductId, sp.id));
+    expect(setting.softwareCostPaise).toBe(9_000);
+
+    // The owner lowers the price on GoKesari; the software then changes only the stock.
+    await db.update(shopProducts).set({ onlinePricePaise: 10_000 }).where(eq(shopProducts.id, sp.id));
+    await applyPulledItems(integration, [{ ...milkRow, stock: 18 }]);
+    let [listing] = await db.select().from(shopProducts).where(eq(shopProducts.id, sp.id));
+    expect(listing).toMatchObject({ onlinePricePaise: 10_000, onlineStock: 18 });
+
+    // A new price in the software wins again.
+    await applyPulledItems(integration, [{ ...milkRow, stock: 18, pricePaise: 10_800 }]);
+    [listing] = await db.select().from(shopProducts).where(eq(shopProducts.id, sp.id));
+    expect(listing.onlinePricePaise).toBe(10_800);
+  });
+
+  it("adds an item GoKesari does not have as a new product: live on the shop at once, waiting for the catalogue team", async () => {
+    const { integration } = await connected();
+    const summary = await applyPulledItems(integration, [
+      { externalId: "Z-1", name: "Shree Ganesh Special Agarbatti Zxq", unit: "Nos", stock: 15, pricePaise: 4_500, mrpPaise: 5_000, costPaise: 3_000 },
+    ]);
+    expect(summary.created).toBe(1);
+    const [link] = await db.select().from(integrationItemLinks).where(eq(integrationItemLinks.externalId, "Z-1"));
+    expect(link.matchStatus).toBe("MATCHED");
+    expect(link.shopProductId).toBeTruthy();
+    const [product] = await db.select().from(products).where(eq(products.id, link.productId!));
+    expect(product).toMatchObject({ approvalStatus: "PENDING_APPROVAL", mrpPaise: 5_000 });
+    const [listing] = await db.select().from(shopProducts).where(eq(shopProducts.id, link.shopProductId!));
+    expect(listing).toMatchObject({ onlinePricePaise: 4_500, onlineStock: 15, onlineSaleEnabled: true });
+    const [setting] = await db.select().from(invProductSettings).where(eq(invProductSettings.shopProductId, listing.id));
+    expect(setting.softwareCostPaise).toBe(3_000);
   });
 });
 

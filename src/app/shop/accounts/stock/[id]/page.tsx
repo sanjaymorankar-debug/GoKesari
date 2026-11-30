@@ -43,7 +43,11 @@ function DocRef({ line, shopQuery }: { line: LedgerLine; shopQuery: string }) {
 /** docs/inventory-accounting-2026-10, Part 1: every movement of one product, with the owner's stock actions. */
 export default async function StockLedgerPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { id } = await params;
-  const { shop, lang, shopQuery } = await loadAccountsPage(await searchParams);
+  const query = await searchParams;
+  const { shop, lang, shopQuery } = await loadAccountsPage(query);
+  // Owner 30-Nov-2026 (Q6): GoKesari staff see a shop's purchase costs only when they ask (?showCost=1).
+  const showCost = shopQuery === "" || query.showCost === "1";
+  const hidden = "Hidden";
   if (!UUID.test(id)) notFound();
   const [listing] = await listListings(shop.id, [id]);
   if (!listing) notFound();
@@ -81,11 +85,11 @@ export default async function StockLedgerPage({ params, searchParams }: { params
         </li>
         <li className="flex min-h-14 flex-col justify-center rounded-xl border border-[var(--gk-line)] bg-white px-3 py-1.5">
           <span className="text-xs font-semibold text-ink-600">Cost per unit</span>
-          <span className="text-lg font-bold tabular-nums">{row ? formatPaise(row.unitCostPaise) : "—"}</span>
+          <span className="text-lg font-bold tabular-nums">{!showCost ? hidden : row ? formatPaise(row.unitCostPaise) : "—"}</span>
         </li>
         <li className="flex min-h-14 flex-col justify-center rounded-xl border border-[var(--gk-line)] bg-white px-3 py-1.5">
           <span className="text-xs font-semibold text-ink-600">Value ({summary.method === "FIFO" ? "FIFO" : "avg cost"})</span>
-          <span className="text-lg font-bold tabular-nums">{row ? formatPaise(row.valuePaise) : "—"}</span>
+          <span className="text-lg font-bold tabular-nums">{!showCost ? hidden : row ? formatPaise(row.valuePaise) : "—"}</span>
         </li>
       </ul>
 
@@ -152,7 +156,7 @@ export default async function StockLedgerPage({ params, searchParams }: { params
                       {formatMilli(Math.abs(l.qtyMilli))}
                     </td>
                     <td className="px-3 py-2 text-right">{formatMilli(l.balanceMilli)}</td>
-                    <td className="px-3 py-2 text-right">{l.unitCostPaise != null ? formatPaise(l.unitCostPaise) : "—"}</td>
+                    <td className="px-3 py-2 text-right">{!showCost ? hidden : l.unitCostPaise != null ? formatPaise(l.unitCostPaise) : "—"}</td>
                     <td className="px-3 py-2">
                       <DocRef line={l} shopQuery={shopQuery} />
                     </td>

@@ -25,6 +25,12 @@ export const canonicalItem = z.object({
   /** Selling price incl. GST, per `unit`. */
   pricePaise: paise.nullish(),
   mrpPaise: paise.nullish(),
+  /**
+   * What one `unit` cost the shop (purchase / wholesale / standard cost), as
+   * the software keeps it — usually before GST. Private: it is kept in the
+   * shop's own books (inv_product_settings) and never shown to customers.
+   */
+  costPaise: paise.nullish(),
   hsn: z.string().max(10).nullish(),
   gstRateBp: rateBp.nullish(),
   cessBp: z.number().int().min(0).max(100_000).nullish(),

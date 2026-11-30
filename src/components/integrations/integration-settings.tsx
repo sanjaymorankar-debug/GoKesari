@@ -198,6 +198,17 @@ export function IntegrationSettings({ shopId, providers, integration, tokens, re
         </Card>
       )}
 
+      {canManage ? (
+        <SupportHelpCard
+          defaultSoftware={provider?.label ?? integration?.label ?? ""}
+          busy={busy}
+          onAsk={(software, details) => act(async () => {
+            const r = await call(`${base}/help`, "POST", { software, details: details || undefined });
+            return `Request sent to GoKesari support${r.ticketNumber ? ` (ticket ${r.ticketNumber})` : ""}. They will contact you to connect ${software}.`;
+          })}
+        />
+      ) : null}
+
       {provider && canManage ? (
         <ConnectForm
           key={`${provider.provider}-${integration?.id ?? "new"}`}
@@ -387,6 +398,8 @@ function ConnectForm({
     tax: pull.tax !== false,
     priceChannels: (pull.priceChannels as string) ?? "BOTH",
     stockTo: (pull.stockTo as string) ?? "ONLINE",
+    cost: pull.cost !== false,
+    addNew: pull.addNew !== false,
     invoices: push.invoices !== false,
     creditNotes: push.creditNotes !== false,
   });
@@ -423,7 +436,7 @@ function ConnectForm({
       }
     }
     if (provider.oauth && values.organizationId) config.organizationId = values.organizationId;
-    config.pull = { stock: sync.stock, price: sync.price, tax: sync.tax, priceChannels: sync.priceChannels, stockTo: sync.stockTo };
+    config.pull = { stock: sync.stock, price: sync.price, tax: sync.tax, priceChannels: sync.priceChannels, stockTo: sync.stockTo, cost: sync.cost, addNew: sync.addNew };
     config.push = { invoices: sync.invoices, creditNotes: sync.creditNotes };
     onSave({
       provider: provider.provider,
@@ -492,6 +505,8 @@ function ConnectForm({
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sync.stock} onChange={(e) => setSync({ ...sync, stock: e.target.checked })} /> Take stock from my software</label>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sync.price} onChange={(e) => setSync({ ...sync, price: e.target.checked })} /> Take selling prices from my software</label>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sync.tax} onChange={(e) => setSync({ ...sync, tax: e.target.checked })} /> Take HSN and GST rate from my software</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sync.cost} onChange={(e) => setSync({ ...sync, cost: e.target.checked })} /> Keep my purchase prices (only I see them, in Accounts → Stock)</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sync.addNew} onChange={(e) => setSync({ ...sync, addNew: e.target.checked })} /> Add items GoKesari does not have yet as new products</label>
           <div className="grid gap-2 sm:grid-cols-2">
             <Field label="Price goes to">
               <select className={inputClass} value={sync.priceChannels} onChange={(e) => setSync({ ...sync, priceChannels: e.target.value })}>
@@ -506,10 +521,45 @@ function ConnectForm({
               </select>
             </Field>
           </div>
-          <p className="text-xs text-ink-500">Your software decides stock and price. Online stock = stock in your software minus items already sold online and not yet in your software. A price above the product&apos;s MRP is not used and is shown as a problem.</p>
+          <p className="text-xs text-ink-500">Your software decides stock and price. Online stock = stock in your software minus items already sold online and not yet in your software. If your software has MRP and your own price, both are used; one price below MRP becomes your selling price; a price above MRP is never shown. Change stock or price on GoKesari any time: it stays until that value changes in your software.</p>
         </fieldset>
         <Button type="submit" disabled={busy}>{integration ? "Save settings" : "Connect"}</Button>
       </form>
+    </Card>
+  );
+}
+
+/** Owner 30-Nov-2026 (Q7): connect it yourself above, or ask GoKesari support to do it with you. */
+function SupportHelpCard({ defaultSoftware, busy, onAsk }: { defaultSoftware: string; busy: boolean; onAsk: (software: string, details: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [software, setSoftware] = useState(defaultSoftware);
+  const [details, setDetails] = useState("");
+  return (
+    <Card className="p-4">
+      <h2 className="text-base font-semibold text-ink-900">Need help connecting?</h2>
+      <p className="mt-1 text-sm text-ink-500">
+        Our support team can connect your software for you, including software made only for your shop. Your products, MRP, prices, purchase prices
+        and stock then come into GoKesari automatically.
+      </p>
+      {open ? (
+        <form
+          className="mt-3 space-y-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            onAsk(software.trim(), details.trim());
+          }}
+        >
+          <Field label="Which software do you use?" hint="For example Tally, Busy, Marg, Vyapar, or the name of your own software.">
+            <input className={inputClass} value={software} onChange={(e) => setSoftware(e.target.value)} required minLength={2} maxLength={80} />
+          </Field>
+          <Field label="Anything we should know? (optional)" hint="Best time to call, who manages the software, whether it has an API.">
+            <textarea className={inputClass} rows={3} value={details} onChange={(e) => setDetails(e.target.value)} maxLength={2000} />
+          </Field>
+          <Button type="submit" disabled={busy}>Ask GoKesari support</Button>
+        </form>
+      ) : (
+        <Button type="button" variant="secondary" className="mt-3" onClick={() => setOpen(true)}>Ask GoKesari support to help</Button>
+      )}
     </Card>
   );
 }

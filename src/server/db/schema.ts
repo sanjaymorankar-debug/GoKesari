@@ -6829,7 +6829,7 @@ export type ExcelUploadItem = typeof excelUploadItems.$inferSelect;
  * most one live connection. Credentials are stored encrypted (AES-256-GCM,
  * INTEGRATION_ENCRYPTION_KEY) and never returned by the API.
  */
-export const INTEGRATION_PROVIDERS = ["TALLY", "ODOO", "ZOHO_BOOKS", "MYBILLBOOK", "VYAPAR", "GENERIC_FILE"] as const;
+export const INTEGRATION_PROVIDERS = ["TALLY", "ODOO", "ZOHO_BOOKS", "MYBILLBOOK", "VYAPAR", "BUSY", "MARG", "GENERIC_FILE"] as const;
 export type IntegrationProvider = (typeof INTEGRATION_PROVIDERS)[number];
 
 export const shopIntegrations = pgTable(
@@ -6918,6 +6918,8 @@ export const integrationItemLinks = pgTable(
     lastAppliedAt: timestamp("last_applied_at", { withTimezone: true }),
     /** Why the last values were not applied (e.g. price above MRP), for the error screen. */
     lastIssue: text("last_issue"),
+    /** 0238: a tip for the owner that is not a problem (e.g. "one price only: set your selling price below MRP"). */
+    lastNote: text("last_note"),
     confirmedBy: uuid("confirmed_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -8295,6 +8297,13 @@ export const invProductSettings = pgTable(
     lastPurchaseRatePaise: bigint("last_purchase_rate_paise", { mode: "number" }),
     lastPurchaseAt: timestamp("last_purchase_at", { withTimezone: true }),
     lastSupplierId: uuid("last_supplier_id"),
+    /**
+     * 0238 (docs/shop-software-integration-2026-11): cost of one sellable unit as the shop's own
+     * software keeps it (Tally standard cost / closing rate, Zoho purchase rate, Odoo cost, a
+     * "purchase price" column). Private to the shop; the fallback cost when no purchase is entered.
+     */
+    softwareCostPaise: bigint("software_cost_paise", { mode: "number" }),
+    softwareCostAt: timestamp("software_cost_at", { withTimezone: true }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("inv_product_settings_shop_idx").on(t.shopId)],
