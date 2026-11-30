@@ -373,7 +373,7 @@ describe("DF-08 (owner, 21-Nov-2026 night): GST/PAN and FSSAI are must-have; the
     expect(await shopRow(shopId)).toMatchObject({ status: "PENDING_APPROVAL" });
   });
 
-  it("with the new onboarding on (onboarding_v2), a food shop begun on the original form pays first; FSSAI follows (owner, 29-Nov-2026)", async () => {
+  it("with the new onboarding on (onboarding_v2), a food shop begun on the original form pays first and goes live; FSSAI follows (owner, 29/30-Nov-2026)", async () => {
     const { setFeatureFlag } = await import("@/server/services/feature-flags");
     // Begun on the original form; the new onboarding is switched on afterwards (Ekta Foods, 26 → 29-Nov).
     const submitted = await dairyAtDocuments();
@@ -383,9 +383,16 @@ describe("DF-08 (owner, 21-Nov-2026 night): GST/PAN and FSSAI are must-have; the
     await promiseShopDocuments(shopId, owner, "SIGNUP_WIZARD");
     const checkout = await startRegistrationFeeCheckout(shopId, owner);
     expect(checkout.amountPaise).toBeGreaterThan(0);
-    // Go-live still needs the licence on file, or an admin's "Approve without documents".
     expect(await fssaiBlocksRegistration({ id: shopId, shopType: "DAIRY" })).not.toBeNull();
-    expect(await shopRow(shopId)).toMatchObject({ status: "PENDING_APPROVAL" });
+    // Owner, 30-Nov-2026: paid means live — FSSAI follows on the documents follow-up (promise, reminders, suspension).
+    await payInSandbox(shopId);
+    const live = await shopRow(shopId);
+    expect(live).toMatchObject({ status: "APPROVED", feePaymentStatus: "PAID" });
+    expect(live.documentsPromisedAt).toBeTruthy();
+    expect(live.documentsDueAt!.getTime()).toBeGreaterThan(Date.now() + 80 * 86_400_000);
+    const notices = await db.select().from(notifications).where(eq(notifications.type, "shop.licence_grace_notice"));
+    expect(notices).toHaveLength(1);
+    expect(notices[0].body).toMatch(/FSSAI/);
   });
 
   it("with FSSAI verified, the Shop Act is promised on the screen; the shop pays and goes live with the promise on record", async () => {
