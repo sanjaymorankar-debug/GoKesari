@@ -8,7 +8,7 @@
  * iPhone apps (the web view): file inputs offer files, photos and the camera; Scan opens the camera directly.
  * Times are shown in IST.
  */
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { AgreementsSigner } from "@/components/agreements/agreements-signer";
 import { SellerUndertakingClauses } from "@/components/legal/seller-undertaking-clauses";
@@ -706,6 +706,38 @@ export function SlaStep({ state, busy, send, reload }: { state: V2WizardLike; bu
   );
 }
 
+/**
+ * The agreement text in a sandboxed srcdoc frame (no scripts). Defect 30-Nov-2026: loading the text with
+ * <iframe src> was refused by the browser ("This content is blocked") because every page is sent with
+ * frame-ancestors 'none' / X-Frame-Options DENY and frame-src does not list the site itself. Fetching the HTML
+ * and showing it with srcDoc, as the Agreements screen does (agreements-signer.tsx), keeps those headers intact.
+ */
+function AgreementTextFrame({ title, src, testId }: { title: string; src: string; testId: string }) {
+  const [html, setHtml] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    fetch(src, { credentials: "same-origin" })
+      .then(async (r) => {
+        if (!r.ok) throw new Error(((await r.json().catch(() => null)) as { error?: { message?: string } } | null)?.error?.message ?? "Could not load the agreement.");
+        return r.text();
+      })
+      .then((text) => !cancelled && setHtml(text))
+      .catch((e: Error) => !cancelled && setError(e.message));
+    return () => {
+      cancelled = true;
+    };
+  }, [src]);
+  if (error) return <Alert tone="danger">{error}</Alert>;
+  if (html === null)
+    return (
+      <div className="flex h-80 items-center justify-center rounded border border-[var(--gk-line)] bg-white text-sm text-ink-500" data-testid={testId}>
+        Loading the agreement…
+      </div>
+    );
+  return <iframe title={title} sandbox="" srcDoc={html} className="h-80 w-full rounded border border-[var(--gk-line)] bg-white" data-testid={testId} />;
+}
+
 /* ---------------------------------------- 0231: v3 — agreement at step 2, licences after go-live */
 
 /**
@@ -749,12 +781,11 @@ export function V3AgreementStep({ v2, busy, fields, send, ownerName }: { v2: V2S
             </div>
           </div>
           {reading?.docType === d.docType ? (
-            <iframe
+            <AgreementTextFrame
+              key={`${d.docType}-${reading.lang}`}
               title={d.title}
-              sandbox=""
-              className="h-80 w-full rounded border border-[var(--gk-line)] bg-white"
               src={`${API}/agreement?doc=${d.docType}&lang=${reading.lang}`}
-              data-testid={`v3-agreement-${d.docType}-text`}
+              testId={`v3-agreement-${d.docType}-text`}
             />
           ) : (
             <button type="button" className="min-h-11 text-sm font-semibold text-kesari-700 underline" onClick={() => setReading({ docType: d.docType, lang: "en" })}>

@@ -12357,7 +12357,7 @@
   "role": "Shop Owner",
   "method": "UI",
   "preconditions": "Signed in on test.gokesari.com as a new test user with no shop. A clear test photo of a GST certificate and a blurred one (test documents only).",
-  "steps": "1. Click “📷 Read it from a photo of your GST certificate” (on the PAN route: “📷 Read it from a photo of your PAN card”)\n2. Click “Take a photo or choose files” and choose the clear photo\n3. Check the number found and click “These numbers are right — check them online”\n4. Repeat with the blurred photo",
+  "steps": "1. Click “📷 Read it from a photo or PDF of your GST certificate” (on the PAN route: “📷 Read it from a photo or PDF of your PAN card”)\n2. Click “Take a photo or choose files” and choose the clear photo\n3. Check the number found and click “These numbers are right — check them online”\n4. Repeat with the blurred photo",
   "expected": "The photo is read on the device: the clear photo's row shows “Number found — please check” and, after “These numbers are right — check them online”, the number fills the GST number / PAN field — nothing is checked until “Verify GSTIN” / “Verify PAN”. The blurred photo's row shows “Couldn't read — type it” (and “Choose which document this is.” when the document was not recognised); the GST number / PAN field stays unchanged.",
   "source": "Added 20-Nov-2026: feature on staging after the 08-Nov plan (test scenario TS-ONB-12; docs/testing/manual/README.md)"
  },
