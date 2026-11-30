@@ -9,7 +9,7 @@
  * (software wins stock and price, online orders stay reserved, never above
  * MRP), matching, file sync and change webhooks.
  */
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -36,6 +36,7 @@ import { GET as integrationGet, PUT as integrationPut } from "@/app/api/shops/[i
 import { PUT as mappingPut } from "@/app/api/shops/[id]/integration/imports/[importId]/mapping/route";
 import { POST as tokenCreate } from "@/app/api/shops/[id]/integration/tokens/route";
 import { db } from "@/server/db";
+import { removeShopProduct } from "@/server/services/catalogue";
 import {
   domainEvents,
   integrationItemLinks,
@@ -567,6 +568,28 @@ describe("shop software import (owner answers 30-Nov-2026)", () => {
     expect(listing).toMatchObject({ onlinePricePaise: 4_500, onlineStock: 15, onlineSaleEnabled: true });
     const [setting] = await db.select().from(invProductSettings).where(eq(invProductSettings.shopProductId, listing.id));
     expect(setting.softwareCostPaise).toBe(3_000);
+  });
+
+  it("never sets a price the software does not give: the price stays and the owner is told", async () => {
+    const { sp, integration } = await connected();
+    const before = (await db.select().from(shopProducts).where(eq(shopProducts.id, sp.id)))[0].onlinePricePaise;
+    const summary = await applyPulledItems(integration, [{ externalId: "1", name: "Toned milk 1 litre", barcode: "8901262010017", stock: 9, costPaise: 9_000 }]);
+    expect(summary.priceNeeded).toBe(1);
+    const [listing] = await db.select().from(shopProducts).where(eq(shopProducts.id, sp.id));
+    expect(listing).toMatchObject({ onlinePricePaise: before, onlineStock: 9 });
+    const [link] = await db.select().from(integrationItemLinks).where(eq(integrationItemLinks.integrationId, integration.id));
+    expect(link.lastNote).toMatch(/Price needed/);
+  });
+
+  it("a product the shop deleted on GoKesari is never added back by the sync", async () => {
+    const { owner, sp, integration } = await connected();
+    await applyPulledItems(integration, [milkRow]);
+    await removeShopProduct(sp.id, { id: owner.id, role: "SHOP_OWNER" });
+    await applyPulledItems(integration, [{ ...milkRow, stock: 30 }]);
+    const live = await db.select().from(shopProducts).where(and(eq(shopProducts.productId, sp.productId), isNull(shopProducts.deletedAt)));
+    expect(live).toHaveLength(0);
+    const [link] = await db.select().from(integrationItemLinks).where(eq(integrationItemLinks.integrationId, integration.id));
+    expect(link.matchStatus).toBe("IGNORED");
   });
 });
 

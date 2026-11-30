@@ -162,6 +162,8 @@ export const NOTIFICATION_TYPES = {
   /* ------------------------------- Module 2: accounting integration */
   /** To the owner: an invoice / credit note / sync could not be sent to their accounting software. */
   INTEGRATION_SYNC_FAILED: "shop.integration_sync_failed",
+  /** To the owner: items from their software have no usable selling price; GoKesari does not set one (30-Nov-2026). */
+  INTEGRATION_PRICE_NEEDED: "shop.integration_price_needed",
   /** Module 3: a self-registered shop is approved (to the owner: SMS, WhatsApp, email when there is one). */
   SHOP_SELF_REGISTERED: "shop.self_registered",
   REFERRAL_REWARDED: "referral.rewarded",

@@ -187,7 +187,7 @@ Each phase: own PR → staging queue → tested on test.gokesari.com with the fl
 
 | # | Question | Owner's answer | Built as |
 |---|---|---|---|
-| Q1 | Price customers pay | Automatic, never ask | MRP + own price in the software → both copied; one price below GoKesari's MRP → MRP stays, that price is the shop's price; one price alone → published as MRP and selling price, owner gets a tip to set a lower price; never above MRP (`resolveSoftwarePrice`) |
+| Q1 | Price customers pay | Automatic, never ask | MRP + own price in the software → both copied; one price below GoKesari's MRP → MRP stays, that price is the shop's price; one price alone → published as MRP and selling price, owner gets a tip to set a lower price; no selling price or above MRP → not set, owner notified (`resolveSoftwarePrice`) |
 | Q2 | "Only N left" | Yes | Product cards show "Only N left" at 5 or fewer (packaged goods) |
 | Q3 | Which software | Any software, custom included: product details, MRP, a lower own price (automatic), purchase price | Generic file + named presets now; custom-software API in phase 2 |
 | Q4 | Items not in GoKesari | Add them and show them | An item with no similar GoKesari product is added (live on the shop, waiting for the catalogue team, as an Excel upload); a similar-name item waits for one tap from the owner so no duplicates are made |
@@ -195,6 +195,7 @@ Each phase: own PR → staging queue → tested on test.gokesari.com with the fl
 | Q6 | Admin sees purchase price | Allowed, hidden by default | Hidden for GoKesari staff on Accounts → Stock and the mapping screen; "Show purchase costs" switch (`?showCost=1`) |
 | Q7 | Rollout | Per shop; every shop can connect itself or ask support | Settings → Accounting software for every shop; "Ask GoKesari support to help" opens a help-desk ticket |
 | Q8 | Shop edits on GoKesari | Allowed | A value is applied only when it changed in the software since the last sync; the shop's own edit stays until then |
+| Follow-up | No automatic prices; deleted means deleted | GoKesari never makes up a price; a deleted product must not come back | No selling price in the software (only MRP, only Tally's closing rate) or one above MRP → GoKesari price left as it is, owner notified (at most once a day, "Set prices for items from your software"). A product the owner deletes on GoKesari is marked "deleted by you" in the sync and never added back; the owner can bring it back from Match items. The row is kept (hidden) only because past orders and invoices refer to it. |
 
 Detail: a shared GoKesari product's MRP belongs to the catalogue (every shop sells it), so a different MRP in one shop's software is shown to the owner, not copied. For products the shop itself added, the software's MRP is copied as it is.
 

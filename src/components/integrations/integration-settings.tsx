@@ -521,7 +521,7 @@ function ConnectForm({
               </select>
             </Field>
           </div>
-          <p className="text-xs text-ink-500">Your software decides stock and price. Online stock = stock in your software minus items already sold online and not yet in your software. If your software has MRP and your own price, both are used; one price below MRP becomes your selling price; a price above MRP is never shown. Change stock or price on GoKesari any time: it stays until that value changes in your software.</p>
+          <p className="text-xs text-ink-500">Your software decides stock and price. Online stock = stock in your software minus items already sold online and not yet in your software. If your software has MRP and your own price, both are used; one price below MRP becomes your selling price. GoKesari never makes up a price: when your software has no selling price, or one above MRP, the price is left for you to set and you get a notice. Change stock or price on GoKesari any time: it stays until that value changes in your software.</p>
         </fieldset>
         <Button type="submit" disabled={busy}>{integration ? "Save settings" : "Connect"}</Button>
       </form>

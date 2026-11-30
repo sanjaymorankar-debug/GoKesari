@@ -58,6 +58,8 @@ import type { ImportFields } from "@/server/product-import/fields";
 import { OPEN_ORDER_STATUSES } from "@/server/services/inventory-alerts";
 import { canonicalItem, type CanonicalItem } from "./canonical";
 import { logSync } from "./jobs";
+import { NOTIFICATION_TYPES } from "@/server/notifications/types";
+import { notify } from "@/server/services/notifications";
 import { upsertRow } from "@/server/db/upsert";
 
 export interface PullOptions {
@@ -90,41 +92,48 @@ export function pullOptions(config: Record<string, unknown>): PullOptions {
 /* ---------------------------------------------------------------- prices */
 
 export interface ResolvedPrice {
-  /** The shop's selling price to set (null = leave it). */
+  /** The shop's selling price to set (null = leave the GoKesari price as it is). */
   price: number | null;
   /** The MRP the software says (null = it does not say). */
   mrp: number | null;
   /** A tip for the owner, not a problem. */
   note: string | null;
+  /** The owner must set the price themself: the software gives no usable selling price. */
+  needsPrice: string | null;
 }
 
 const rs = (p: number) => `₹${(p / 100).toFixed(2)}`;
 
 /**
- * Owner 30-Nov-2026 (Q1), applied without asking:
- * 1. MRP and a selling price in the software → both as they are (a price above MRP is lowered to MRP).
- * 2. Only one price, below GoKesari's MRP → MRP stays, that price is the shop's price.
+ * Owner 30-Nov-2026 (Q1 and follow-up): only the software's own selling price is ever copied,
+ * GoKesari never makes one up.
+ * 1. MRP and a selling price at or below it → both as they are.
+ * 2. Only one price, below GoKesari's MRP → that is the shop's price; MRP stays.
  * 3. Only one price, no lower MRP known → it is the MRP and the selling price; the owner gets a tip.
- * 4. Only the MRP → sold at MRP; the owner gets a tip.
+ * 4. No selling price (only an MRP, or nothing — Tally's closing rate is a cost, never a price), or a
+ *    price above MRP → the GoKesari price is left as it is and the owner is asked to set it.
  */
 export function resolveSoftwarePrice(item: Pick<CanonicalItem, "pricePaise" | "mrpPaise">, gokesariMrp: number | null): ResolvedPrice {
   const sp = item.pricePaise && item.pricePaise > 0 ? item.pricePaise : null;
   const sm = item.mrpPaise && item.mrpPaise > 0 ? item.mrpPaise : null;
-  const tip = (mrp: number) =>
-    `Your software has one price (${rs(mrp)}), shown as the MRP. If you sell below MRP, set your selling price in your software or on GoKesari.`;
+  const none = { price: null, note: null };
   if (sp != null && sm != null) {
-    if (sp <= sm) return { price: sp, mrp: sm, note: null };
-    return { price: sm, mrp: sm, note: `Selling price ${rs(sp)} in your software is above its MRP ${rs(sm)}; customers see the MRP.` };
+    if (sp <= sm) return { price: sp, mrp: sm, note: null, needsPrice: null };
+    return { ...none, mrp: sm, needsPrice: `Selling price ${rs(sp)} in your software is above its MRP ${rs(sm)}. Set the right price.` };
   }
-  if (sm != null) return { price: sm, mrp: sm, note: tip(sm) };
   if (sp != null) {
-    if (gokesariMrp != null && sp < gokesariMrp) return { price: sp, mrp: null, note: null };
+    if (gokesariMrp != null && sp < gokesariMrp) return { price: sp, mrp: null, note: null, needsPrice: null };
     if (gokesariMrp != null && sp > gokesariMrp) {
-      return { price: gokesariMrp, mrp: null, note: `Price ${rs(sp)} in your software is above the MRP ${rs(gokesariMrp)}; customers see the MRP.` };
+      return { ...none, mrp: null, needsPrice: `Price ${rs(sp)} in your software is above the MRP ${rs(gokesariMrp)}. Set the right price.` };
     }
-    return { price: sp, mrp: gokesariMrp == null ? sp : null, note: tip(sp) };
+    return {
+      price: sp,
+      mrp: gokesariMrp == null ? sp : null,
+      note: `Your software has one price (${rs(sp)}), shown as the MRP. If you sell below MRP, set your selling price in your software or on GoKesari.`,
+      needsPrice: null,
+    };
   }
-  return { price: null, mrp: null, note: null };
+  return { ...none, mrp: sm, needsPrice: "Your software has no selling price for this item. Set the price you sell it at." };
 }
 
 /** Which values changed in the software since the last sync (all of them the first time). */
@@ -150,6 +159,8 @@ export interface PullSummary {
   issues: number;
   /** Items added to GoKesari as new products. */
   created: number;
+  /** Items whose price the owner must set (no usable selling price in the software). */
+  priceNeeded?: number;
 }
 
 /* -------------------------------------------------------------- matching */
@@ -251,6 +262,7 @@ async function applyToListing(
   item: CanonicalItem,
   options: PullOptions,
   before?: Record<string, unknown>,
+  counters?: { priceNeeded: number },
 ): Promise<"applied" | "unchanged" | "issue"> {
   const owner = { id: shop.ownerId, role: "SHOP_OWNER" as const };
   const issues: string[] = [];
@@ -278,6 +290,11 @@ async function applyToListing(
   const resolved = resolveSoftwarePrice(item, productRow?.mrp ?? null);
   const price = options.price && changed.price ? resolved.price : null;
   if (options.price && resolved.note) notes.push(resolved.note);
+  if (options.price && resolved.needsPrice) {
+    notes.push(`Price needed: ${resolved.needsPrice}`);
+    // Counted once per item (until its software values change), for the owner's daily notice.
+    if (changed.price && counters) counters.priceNeeded += 1;
+  }
   const stock =
     options.stock && changed.stock && item.stock != null ? (loose ? roundStock(Math.max(0, item.stock)) : Math.max(0, Math.floor(item.stock))) : null;
 
@@ -294,6 +311,27 @@ async function applyToListing(
     }
   }
 
+  // Owner 30-Nov-2026: a product the shop deleted on GoKesari stays deleted — the sync never adds it back.
+  if (!listing && link.productId) {
+    const [deleted] = await db
+      .select({ id: shopProducts.id })
+      .from(shopProducts)
+      .where(and(eq(shopProducts.shopId, shop.id), eq(shopProducts.productId, link.productId), sql`${shopProducts.deletedAt} is not null`))
+      .limit(1);
+    if (deleted) {
+      await db
+        .update(integrationItemLinks)
+        .set({
+          matchStatus: "IGNORED",
+          matchMethod: "MANUAL",
+          lastIssue: null,
+          lastNote: "You deleted this product on GoKesari, so it is not added again. Match it here if you want it back.",
+          updatedAt: new Date(),
+        })
+        .where(eq(integrationItemLinks.id, link.id));
+      return "unchanged";
+    }
+  }
   if (!listing && link.productId) {
     try {
       listing = await createShopProduct(
@@ -401,6 +439,21 @@ async function lastSeenOf(integrationId: string): Promise<Map<string, Record<str
   return new Map(rows.map((r) => [r.externalId, r.lastSeen]));
 }
 
+/**
+ * Owner 30-Nov-2026: GoKesari never sets a price the software does not give — the owner is told
+ * instead. At most one notice a day per connection; the items are on the match-items screen.
+ */
+async function notifyPriceNeeded(integration: ShopIntegration, shop: { id: string; ownerId: string }, count: number): Promise<void> {
+  const day = new Date().toISOString().slice(0, 10);
+  await notify({
+    userId: shop.ownerId,
+    type: NOTIFICATION_TYPES.INTEGRATION_PRICE_NEEDED,
+    vars: { count: String(count) },
+    actionUrl: `/shop/settings/integrations/mapping?shop=${shop.id}`,
+    dedupeKey: `integration-price-needed:${integration.id}:${day}`,
+  });
+}
+
 /** The category a new product from the software goes into: the shop's busiest category, else General. */
 async function defaultCategoryOf(shopId: string): Promise<string | undefined> {
   const [row] = await db
@@ -456,6 +509,7 @@ export async function applyPulledItems(integration: ShopIntegration, rawItems: u
   if (!shop) return summary;
   const options = pullOptions(integration.config);
   const previous = await lastSeenOf(integration.id);
+  const counters = { priceNeeded: 0 };
   for (const raw of rawItems) {
     const parsed = canonicalItem.safeParse(raw);
     if (!parsed.success) {
@@ -520,7 +574,7 @@ export async function applyPulledItems(integration: ShopIntegration, rawItems: u
     }
     summary.matched += 1;
     try {
-      const outcome = await applyToListing(integration.id, shop, current, item, options, previous.get(item.externalId));
+      const outcome = await applyToListing(integration.id, shop, current, item, options, previous.get(item.externalId), counters);
       summary[outcome === "issue" ? "issues" : outcome] += 1;
     } catch (error) {
       summary.issues += 1;
@@ -530,6 +584,8 @@ export async function applyPulledItems(integration: ShopIntegration, rawItems: u
         .where(eq(integrationItemLinks.id, current.id));
     }
   }
+  summary.priceNeeded = counters.priceNeeded;
+  if (counters.priceNeeded > 0) await notifyPriceNeeded(integration, shop, counters.priceNeeded);
   const needsOwner = summary.suggested + summary.unmatched;
   await logSync(integration, {
     level: summary.issues > 0 ? "WARN" : "INFO",
@@ -537,6 +593,7 @@ export async function applyPulledItems(integration: ShopIntegration, rawItems: u
     message:
       `Items read: ${summary.seen}. Updated: ${summary.applied}, no change: ${summary.unchanged}` +
       (summary.created ? `, ${summary.created} added to GoKesari as new products` : "") +
+      (counters.priceNeeded ? `, ${counters.priceNeeded} need a price from you` : "") +
       (needsOwner ? `, ${needsOwner} need matching` : "") +
       (summary.issues ? `, ${summary.issues} with a problem` : "") +
       ".",

@@ -11,39 +11,39 @@ import { rowsToItems } from "@/server/integrations/file-sync";
 import { changedFields, resolveSoftwarePrice } from "@/server/integrations/pull";
 import { ADAPTERS } from "@/server/integrations/registry";
 
-describe("price rules (owner Q1)", () => {
+describe("price rules (owner Q1; GoKesari never makes up a price)", () => {
   it("copies MRP and the shop's own price when the software has both", () => {
-    expect(resolveSoftwarePrice({ mrpPaise: 5_000, pricePaise: 4_500 }, 5_000)).toEqual({ price: 4_500, mrp: 5_000, note: null });
+    expect(resolveSoftwarePrice({ mrpPaise: 5_000, pricePaise: 4_500 }, 5_000)).toEqual({ price: 4_500, mrp: 5_000, note: null, needsPrice: null });
   });
 
-  it("never shows a price above MRP: the MRP is used and the owner is told", () => {
+  it("a price above MRP is not used: the price is left alone and the owner is asked", () => {
     const r = resolveSoftwarePrice({ mrpPaise: 5_000, pricePaise: 5_500 }, null);
-    expect(r.price).toBe(5_000);
-    expect(r.note).toMatch(/above its MRP/);
+    expect(r.price).toBeNull();
+    expect(r.needsPrice).toMatch(/above its MRP/);
   });
 
   it("one price below GoKesari's MRP becomes the shop's price, MRP untouched", () => {
-    expect(resolveSoftwarePrice({ pricePaise: 4_200 }, 5_000)).toEqual({ price: 4_200, mrp: null, note: null });
+    expect(resolveSoftwarePrice({ pricePaise: 4_200 }, 5_000)).toEqual({ price: 4_200, mrp: null, note: null, needsPrice: null });
   });
 
   it("one price with no lower MRP known is published as MRP and the owner gets a tip", () => {
     const r = resolveSoftwarePrice({ pricePaise: 6_000 }, null);
-    expect(r).toMatchObject({ price: 6_000, mrp: 6_000 });
+    expect(r).toMatchObject({ price: 6_000, mrp: 6_000, needsPrice: null });
     expect(r.note).toMatch(/one price/);
-    const same = resolveSoftwarePrice({ pricePaise: 5_000 }, 5_000);
-    expect(same).toMatchObject({ price: 5_000, mrp: null });
-    expect(same.note).toMatch(/one price/);
+    expect(resolveSoftwarePrice({ pricePaise: 5_000 }, 5_000)).toMatchObject({ price: 5_000, mrp: null });
   });
 
-  it("one price above GoKesari's MRP: customers see the MRP", () => {
+  it("one price above GoKesari's MRP: left alone, the owner is asked", () => {
     const r = resolveSoftwarePrice({ pricePaise: 6_000 }, 5_000);
-    expect(r.price).toBe(5_000);
-    expect(r.note).toMatch(/above the MRP/);
+    expect(r.price).toBeNull();
+    expect(r.needsPrice).toMatch(/above the MRP/);
   });
 
-  it("only the MRP: sold at MRP with a tip; nothing at all: leave the price", () => {
-    expect(resolveSoftwarePrice({ mrpPaise: 3_000 }, null)).toMatchObject({ price: 3_000, mrp: 3_000 });
-    expect(resolveSoftwarePrice({}, 3_000)).toEqual({ price: null, mrp: null, note: null });
+  it("no selling price (only an MRP, or nothing): the price is never set, the owner is asked", () => {
+    const onlyMrp = resolveSoftwarePrice({ mrpPaise: 3_000 }, null);
+    expect(onlyMrp).toMatchObject({ price: null, mrp: 3_000 });
+    expect(onlyMrp.needsPrice).toMatch(/no selling price/);
+    expect(resolveSoftwarePrice({}, 3_000)).toMatchObject({ price: null, mrp: null });
   });
 });
 
