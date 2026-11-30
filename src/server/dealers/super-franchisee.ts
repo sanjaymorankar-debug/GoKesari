@@ -148,6 +148,10 @@ export async function accrueSuperShopFee(client: DbClient, shopId: string, actor
   if (!rule.enabled) return [];
   const [row] = await client.select({ a: shopAttributions, shop: shops }).from(shopAttributions).innerJoin(shops, eq(shops.id, shopAttributions.shopId)).where(eq(shopAttributions.shopId, shopId));
   if (!row || row.a.status !== "ACTIVE" || row.shop.feePaymentStatus !== "PAID" || feeWaived(row.shop)) return [];
+  // 0242 free trial: nothing on the ₹0 trial; the first fee paid after it counts as the registration fee.
+  const trial = await (await import("@/server/services/registration-trial")).shopForFeeCommission(row.shop, client);
+  if (trial.unpaidTrial) return [];
+  row.shop = trial.shop;
   const team = await teamAt(client, row.a.dealerId, at);
   if (!team || team.sf.status !== "ACTIVE") return [];
   const base = feeBasePaise(row.shop);

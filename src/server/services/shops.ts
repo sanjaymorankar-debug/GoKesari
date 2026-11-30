@@ -172,6 +172,8 @@ export interface PrepaidRegistrationFee {
   discountPaise?: number;
   couponId?: string | null;
   couponCode?: string | null;
+  /** 0242: a free-trial coupon's days (the fee is then ₹0). */
+  trialDays?: number | null;
 }
 
 /**
@@ -514,6 +516,8 @@ export async function registerShop(
           registrationFeeGstRateBp: fee?.gstRateBp ?? prepaid?.gstRateBp ?? null,
           registrationFeeCouponId: coupon?.id ?? prepaid?.couponId ?? null,
           registrationFeeCouponCode: coupon?.code ?? prepaid?.couponCode ?? null,
+          // 0242: a free-trial coupon — the trial starts at the first go-live (services/registration-trial.ts).
+          registrationTrialDays: coupon ? (coupon.discountType === "TRIAL" ? coupon.trialDays : null) : (prepaid?.trialDays ?? null),
           annualTurnoverRupees: turnover,
           feePaymentStatus: registrationFeePaise > 0 ? "PENDING" : "PAID",
           slug: uniqueSlug(input.name),
@@ -1270,6 +1274,8 @@ function approveShopTransaction(
     }
     // docs/flows-v3/wave3.md (flag flow_f6): on a first go-live the 1-year subscription starts today, not at payment.
     await (await import("@/server/flows/f6-subscription")).anchorSubscriptionAtGoLive(tx, shop, updated.approvedAt ?? new Date());
+    // 0242 (owner, 30-Nov-2026): registered with a free-trial coupon — the registration runs N days from go-live.
+    await (await import("./registration-trial")).startRegistrationTrialAtGoLive(tx, shop, updated.approvedAt ?? new Date());
 
     // An automatic approval has nobody to record as the changer; its audit row says what was assigned.
     if (actor.id) {

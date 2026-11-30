@@ -187,7 +187,7 @@ export interface RenewalQuote {
   gstPaise: number;
   totalPaise: number;
   /** RULE: rule renewalFeePaise. SHOP_BASE: the shop's registration base fee. SHOP_TOTAL: its registration total (no breakdown kept). */
-  source: "RULE" | "SHOP_BASE" | "SHOP_TOTAL" | "SHOP_TYPE" | "SHOP_OVERRIDE";
+  source: "RULE" | "SHOP_BASE" | "SHOP_TOTAL" | "SHOP_TYPE" | "SHOP_OVERRIDE" | "STANDARD_FEE";
 }
 
 /** The renewal fee: base (rule, else the shop's registration base without its coupon), plus GST when addGst. */
@@ -226,7 +226,12 @@ export function renewalQuoteFrom(
 
 /** The renewal fee today: GST at the registration fee's rate in force (Admin → Statutory), else the shop's own rate. */
 export async function renewalFeeQuote(
-  shop: Pick<Shop, "registrationFeeBasePaise" | "registrationFeePaise" | "registrationFeeGstRateBp"> & { renewalFeePaise?: number | null; shopType?: string | null },
+  shop: Pick<Shop, "registrationFeeBasePaise" | "registrationFeePaise" | "registrationFeeGstRateBp"> & {
+    renewalFeePaise?: number | null;
+    shopType?: string | null;
+    registrationTrialDays?: number | null;
+    annualTurnoverRupees?: number | null;
+  },
   at: Date = new Date(),
   client: DbClient = db,
 ): Promise<RenewalQuote> {
@@ -234,6 +239,18 @@ export async function renewalFeeQuote(
   let rate = shop.registrationFeeGstRateBp ?? 0;
   const typeFee = shop.shopType ? sub.renewalFeeByShopType[shop.shopType] : undefined;
   const fixedBase = (shop.renewalFeePaise ?? 0) > 0 || (typeFee ?? 0) > 0 || rule.renewalFeePaise > 0;
+  if (!fixedBase && shop.registrationTrialDays) {
+    // 0242 (owner, 30-Nov-2026): a shop registered on a free trial pays the standard yearly fee as it is then
+    // (Admin → Registration fee, or its turnover band), never the ₹0 it registered with; GST at today's rate.
+    const coupons = await import("./registration-fee-coupons");
+    const [{ basePaise }, gstRateBp] = await Promise.all([
+      coupons.baseRegistrationFee(shop.annualTurnoverRupees ?? null, client),
+      coupons.registrationFeeGstRateBp(at, client).catch(() => rate),
+    ]);
+    const gstRate = rule.addGst ? Math.max(0, gstRateBp) : 0;
+    const gstPaise = Math.round((basePaise * gstRate) / 10_000);
+    return { basePaise, gstRateBp: gstRate, gstPaise, totalPaise: basePaise + gstPaise, source: "STANDARD_FEE" };
+  }
   if (rule.addGst && (fixedBase || shop.registrationFeeBasePaise != null)) {
     try {
       const { registrationFeeGstRateBp } = await import("./registration-fee-coupons");
@@ -262,7 +279,8 @@ export function periodsToRollBack<P extends { id: string; kind: string; feePaise
   let balance = unallocatedPaise;
   for (const p of newestFirst) {
     if (balance >= 0) break;
-    if (p.kind === "LEGACY") break;
+    // LEGACY periods (before 0189) and a free trial (0242, fee 0) are never taken back.
+    if (p.kind === "LEGACY" || p.kind === "TRIAL") break;
     out.push(p);
     balance += p.feePaise;
   }
@@ -356,7 +374,12 @@ export interface MembershipSettlement {
  */
 export async function settleMembershipAfterPayment(
   tx: DbClient,
-  shop: Pick<Shop, "id" | "registrationFeePaise" | "registrationFeeBasePaise" | "registrationFeeGstRateBp"> & { renewalFeePaise?: number | null; shopType?: string | null },
+  shop: Pick<Shop, "id" | "registrationFeePaise" | "registrationFeeBasePaise" | "registrationFeeGstRateBp"> & {
+    renewalFeePaise?: number | null;
+    shopType?: string | null;
+    registrationTrialDays?: number | null;
+    annualTurnoverRupees?: number | null;
+  },
   payment: Pick<ShopPayment, "id" | "paidAt">,
   options: { quote?: RenewalQuote | null; paymentIntentId?: string | null } = {},
 ): Promise<MembershipSettlement> {

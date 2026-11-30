@@ -1046,6 +1046,11 @@ export const shops = pgTable(
     /** The registration-fee coupon applied, if any (registration_fee_coupons). */
     registrationFeeCouponId: uuid("registration_fee_coupon_id"),
     registrationFeeCouponCode: text("registration_fee_coupon_code"),
+    /**
+     * 0242: registered with a free-trial coupon — its days, snapshotted. At the first go-live the registration runs
+     * from that day for these days (a TRIAL period, fee 0); the standard fee is then due as a renewal.
+     */
+    registrationTrialDays: integer("registration_trial_days"),
     referralCodeId: uuid("referral_code_id"),
     /**
      * Module 3 (docs/three-modules-2026-10): how the shop came in. SELF_SERVICE
@@ -2940,7 +2945,8 @@ export const shopSuspensions = pgTable(
     policy: jsonb("policy").$type<Record<string, string>>().notNull().default({}),
     impact: jsonb("impact").$type<Record<string, number>>().notNull().default({}),
     /** 0220: what suspended the shop — DOCUMENT_FOLLOW_UP (reinstated automatically with onboarding_v2), else null. */
-    source: text("source", { enum: ["DOCUMENT_FOLLOW_UP"] }),
+    /** 0242: TRIAL_UNPAID — a free trial ended and the standard fee was not paid within the grace days. */
+    source: text("source", { enum: ["DOCUMENT_FOLLOW_UP", "TRIAL_UNPAID"] }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -4416,7 +4422,12 @@ export const registrationFeeCoupons = pgTable(
     /** Stored upper-case; matched case-insensitively. */
     code: text("code").notNull(),
     description: text("description"),
-    discountType: text("discount_type", { enum: ["FLAT", "PERCENT"] }).notNull(),
+    discountType: text("discount_type", { enum: ["FLAT", "PERCENT", "TRIAL"] }).notNull(),
+    /**
+     * TRIAL (0242, owner 30-Nov-2026): nothing to pay at registration; the shop's registration is valid for this
+     * many days from go-live, then the standard yearly fee is due as a renewal.
+     */
+    trialDays: integer("trial_days"),
     /** FLAT: paise off the base fee. */
     flatPaise: bigint("flat_paise", { mode: "number" }),
     /** PERCENT: whole percent off the base fee (1–100), optionally capped. */
@@ -4437,7 +4448,7 @@ export const registrationFeeCoupons = pgTable(
     uniqueIndex("registration_fee_coupons_code_uq").on(t.code),
     check(
       "registration_fee_coupons_amount_valid",
-      sql`(${t.discountType} = 'FLAT' AND ${t.flatPaise} > 0) OR (${t.discountType} = 'PERCENT' AND ${t.percent} BETWEEN 1 AND 100)`,
+      sql`(${t.discountType} = 'FLAT' AND ${t.flatPaise} > 0) OR (${t.discountType} = 'PERCENT' AND ${t.percent} BETWEEN 1 AND 100) OR (${t.discountType} = 'TRIAL' AND ${t.trialDays} BETWEEN 1 AND 366)`,
     ),
   ],
 );
@@ -4566,7 +4577,8 @@ export const shopMembershipPeriods = pgTable(
     shopId: uuid("shop_id")
       .notNull()
       .references(() => shops.id),
-    kind: text("kind", { enum: ["REGISTRATION", "RENEWAL", "LEGACY"] }).notNull(),
+    /** TRIAL (0242): a free-trial coupon's period from go-live, fee 0; the first paid fee after it is a RENEWAL. */
+    kind: text("kind", { enum: ["REGISTRATION", "RENEWAL", "LEGACY", "TRIAL"] }).notNull(),
     periodStart: timestamp("period_start", { withTimezone: true }).notNull(),
     periodEnd: timestamp("period_end", { withTimezone: true }).notNull(),
     /** shops.membership_valid_until before this period: restored when the period is rolled back while it is the latest. */

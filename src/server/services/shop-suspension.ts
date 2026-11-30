@@ -120,7 +120,8 @@ export async function suspendShopWithPolicy(
     /** The owner's notice is sent even with shop e-mails switched off (the documents follow-up). */
     mandatoryNotice?: boolean;
     /** 0220: DOCUMENT_FOLLOW_UP — the documents follow-up (reinstated automatically once the documents are given, onboarding v2). */
-    source?: "DOCUMENT_FOLLOW_UP" | null;
+    /** 0242: TRIAL_UNPAID — a free trial ended unpaid (reinstated automatically once the fee is paid). */
+    source?: "DOCUMENT_FOLLOW_UP" | "TRIAL_UNPAID" | null;
   },
   actor: Actor | null,
 ): Promise<SuspensionResult> {
@@ -265,7 +266,7 @@ export async function reactivateShop(shopId: string, note: string, actor: Actor)
  * for review back to the shop, an audit row. `actor` null: reinstated automatically (no person). `onlySource`: lift
  * only an active suspension of that source — any other suspension is left as it is (null returned).
  */
-async function liftSuspension(shopId: string, note: string, actor: Actor | null, onlySource?: "DOCUMENT_FOLLOW_UP"): Promise<Shop | null> {
+async function liftSuspension(shopId: string, note: string, actor: Actor | null, onlySource?: "DOCUMENT_FOLLOW_UP" | "TRIAL_UNPAID"): Promise<Shop | null> {
   return db.transaction(async (tx) => {
     if (onlySource) {
       const [active] = await tx
@@ -315,6 +316,16 @@ async function liftSuspension(shopId: string, note: string, actor: Actor | null,
  */
 export async function reactivateShopAfterDocuments(shopId: string, note: string): Promise<Shop | null> {
   const shop = await liftSuspension(shopId, note, null, "DOCUMENT_FOLLOW_UP");
+  if (shop) await notifyEvent(NOTIFICATION_TYPES.SHOP_REACTIVATED, shop.ownerId, { shopName: shop.name }, { actionUrl: "/shop", mandatory: true });
+  return shop;
+}
+
+/**
+ * 0242: a shop suspended because its free trial ended unpaid (source TRIAL_UNPAID) is reinstated with no person once
+ * its registration is paid up. Any other suspension is left alone. The owner is told.
+ */
+export async function reactivateShopAfterTrialFee(shopId: string, note: string): Promise<Shop | null> {
+  const shop = await liftSuspension(shopId, note, null, "TRIAL_UNPAID");
   if (shop) await notifyEvent(NOTIFICATION_TYPES.SHOP_REACTIVATED, shop.ownerId, { shopName: shop.name }, { actionUrl: "/shop", mandatory: true });
   return shop;
 }

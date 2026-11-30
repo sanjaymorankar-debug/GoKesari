@@ -34,10 +34,8 @@ import {
   type MembershipSettlement,
   type RenewalQuote,
 } from "./shop-membership";
-import { getRule } from "./settings";
 import { autoApproveShopIfReady } from "./shops";
 import { reverseShopCommissionSafely, reverseWaivedFeeCommissionSafely } from "@/server/dealers/commission";
-import { accrueRenewalCommissionSafely } from "@/server/dealers/tiered";
 
 interface Actor {
   id: string;
@@ -165,6 +163,9 @@ export async function recordPayment(
         // 0210: the shop's own / its type's renewal fee.
         renewalFeePaise: shops.renewalFeePaise,
         shopType: shops.shopType,
+        // 0242: after a free trial the renewal is the standard fee as it is then.
+        registrationTrialDays: shops.registrationTrialDays,
+        annualTurnoverRupees: shops.annualTurnoverRupees,
       })
       .from(shops)
       .where(and(eq(shops.id, input.shopId), isNull(shops.deletedAt)))
@@ -266,8 +267,9 @@ export async function recordPayment(
   if (input.paymentType === "REFUND" && client === db) await reverseShopCommissionSafely(input.shopId, "registration fee refunded", actor);
   // TIERED (0136): a paid renewal of a shop still active earns its direct earner the renewal commission.
   // 0210: only while rule shopRegistrationSubscription.payCommissionOnRenewals is on (owner brief 25-Nov-2026, default off).
-  if (input.paymentType === "RENEWAL" && client === db && (await getRule("shopRegistrationSubscription")).payCommissionOnRenewals) {
-    await accrueRenewalCommissionSafely(recorded.payment.id, actor);
+  // 0242: the first fee paid after a free trial earns the registration-fee commission instead (registration-trial.ts).
+  if (input.paymentType === "RENEWAL" && client === db) {
+    await (await import("./registration-trial")).afterRenewalPaid(input.shopId, recorded.payment.id, actor);
   }
   // 0210: the stored registration status follows every fee payment, refund and reversal (after commit).
   if (client === db) await refreshRegistrationStatusSafely(input.shopId);
