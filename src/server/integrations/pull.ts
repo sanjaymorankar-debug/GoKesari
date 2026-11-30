@@ -253,6 +253,11 @@ async function reservedUnits(integrationId: string, listing: ShopProduct): Promi
   return milliToStockUnits(Number(row.milli), row.size, row.kind);
 }
 
+/** Shown on the item while a product the shop deleted stays off its list. */
+export const DELETED_NOTE =
+  "You deleted this product on GoKesari, so it is hidden from your shop. It comes back by itself when your software shows new stock for it, or add it again on GoKesari.";
+export const ADDED_BACK_NOTE = "Added back to your shop: your software shows new stock for this product you had deleted.";
+
 const rupees = (p: number) => `₹${(p / 100).toFixed(2)}`;
 
 async function applyToListing(
@@ -311,25 +316,55 @@ async function applyToListing(
     }
   }
 
-  // Owner 30-Nov-2026: a product the shop deleted on GoKesari stays deleted — the sync never adds it back.
+  // Owner 30-Nov-2026: a product the shop deleted on GoKesari leaves the shop's list but its row stays
+  // in the database (orders and invoices point at it). The sync does not bring it back while the
+  // software only repeats or sells down the old stock; it comes back by itself when the software shows
+  // the item added again (its stock goes up: a fresh purchase or restock), with that new stock.
+  let addedBack = false;
   if (!listing && link.productId) {
     const [deleted] = await db
-      .select({ id: shopProducts.id })
+      .select({ id: shopProducts.id, onlinePricePaise: shopProducts.onlinePricePaise })
       .from(shopProducts)
       .where(and(eq(shopProducts.shopId, shop.id), eq(shopProducts.productId, link.productId), sql`${shopProducts.deletedAt} is not null`))
       .limit(1);
     if (deleted) {
-      await db
-        .update(integrationItemLinks)
-        .set({
-          matchStatus: "IGNORED",
-          matchMethod: "MANUAL",
-          lastIssue: null,
-          lastNote: "You deleted this product on GoKesari, so it is not added again. Match it here if you want it back.",
-          updatedAt: new Date(),
-        })
-        .where(eq(integrationItemLinks.id, link.id));
-      return "unchanged";
+      const firstSeenDeleted = link.lastNote !== DELETED_NOTE;
+      const prevStock = typeof before?.stock === "number" ? before.stock : null;
+      const addedAgain = !firstSeenDeleted && item.stock != null && item.stock > 0 && (prevStock == null || item.stock > prevStock);
+      if (!addedAgain) {
+        await db
+          .update(integrationItemLinks)
+          .set({ lastIssue: null, lastNote: DELETED_NOTE, updatedAt: new Date() })
+          .where(eq(integrationItemLinks.id, link.id));
+        return "unchanged";
+      }
+      // Added again: the same row comes back (createShopProduct revives a removed listing) with the
+      // software's stock; the price is the software's own if it gives one, else the shop's last price.
+      const backPrice = (options.price ? resolved.price : null) ?? deleted.onlinePricePaise ?? null;
+      const backStock = loose ? roundStock(Math.max(0, item.stock!)) : Math.max(0, Math.floor(item.stock!));
+      try {
+        listing = await createShopProduct(
+          {
+            shopId: shop.id,
+            productId: link.productId,
+            onlinePricePaise: backPrice,
+            offlinePricePaise: backPrice && options.priceChannels === "BOTH" ? backPrice : null,
+            onlineSaleEnabled: backPrice != null,
+            offlineSaleEnabled: backPrice != null && options.priceChannels === "BOTH",
+            onlineStock: options.stock ? backStock : 0,
+            offlineStock: options.stock && options.stockTo === "BOTH" ? backStock : 0,
+          },
+          owner,
+        );
+      } catch (error) {
+        await db
+          .update(integrationItemLinks)
+          .set({ lastIssue: error instanceof Error ? error.message : "Could not add the product back to the shop.", updatedAt: new Date() })
+          .where(eq(integrationItemLinks.id, link.id));
+        return "issue";
+      }
+      notes.push(ADDED_BACK_NOTE);
+      addedBack = true;
     }
   }
   if (!listing && link.productId) {
@@ -374,7 +409,7 @@ async function applyToListing(
     }
   }
 
-  let changed_ = false;
+  let changed_ = addedBack;
   if (Object.keys(patch).length + Object.keys(pricePatch).length > 0) {
     try {
       await updateShopProduct(listing.id, { ...patch, ...pricePatch }, owner);

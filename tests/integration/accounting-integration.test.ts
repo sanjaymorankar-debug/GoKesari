@@ -581,15 +581,31 @@ describe("shop software import (owner answers 30-Nov-2026)", () => {
     expect(link.lastNote).toMatch(/Price needed/);
   });
 
-  it("a product the shop deleted on GoKesari is never added back by the sync", async () => {
+  it("a deleted product leaves the shop's list but stays in the database, and comes back when the software adds stock again", async () => {
     const { owner, sp, integration } = await connected();
     await applyPulledItems(integration, [milkRow]);
     await removeShopProduct(sp.id, { id: owner.id, role: "SHOP_OWNER" });
-    await applyPulledItems(integration, [{ ...milkRow, stock: 30 }]);
-    const live = await db.select().from(shopProducts).where(and(eq(shopProducts.productId, sp.productId), isNull(shopProducts.deletedAt)));
-    expect(live).toHaveLength(0);
-    const [link] = await db.select().from(integrationItemLinks).where(eq(integrationItemLinks.integrationId, integration.id));
-    expect(link.matchStatus).toBe("IGNORED");
+    const live = () => db.select().from(shopProducts).where(and(eq(shopProducts.productId, sp.productId), isNull(shopProducts.deletedAt)));
+    const linkNow = async () => (await db.select().from(integrationItemLinks).where(eq(integrationItemLinks.integrationId, integration.id)))[0];
+
+    // The software still shows the old stock, then sells some of it: the product stays hidden.
+    await applyPulledItems(integration, [{ ...milkRow, stock: 18 }]);
+    expect(await live()).toHaveLength(0);
+    expect((await linkNow()).lastNote).toMatch(/You deleted this product/);
+    await applyPulledItems(integration, [{ ...milkRow, stock: 12 }]);
+    expect(await live()).toHaveLength(0);
+    // The row is kept (orders and invoices point at it).
+    const [kept] = await db.select().from(shopProducts).where(eq(shopProducts.id, sp.id));
+    expect(kept.deletedAt).not.toBeNull();
+
+    // A fresh purchase in the software: the same row comes back with the new stock.
+    const summary = await applyPulledItems(integration, [{ ...milkRow, stock: 40 }]);
+    expect(summary.applied).toBe(1);
+    const back = await live();
+    expect(back).toHaveLength(1);
+    expect(back[0]).toMatchObject({ id: sp.id, onlineStock: 40 });
+    expect(back[0].onlinePricePaise).not.toBeNull();
+    expect((await linkNow()).lastNote).toMatch(/Added back/);
   });
 });
 
