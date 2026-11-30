@@ -14,6 +14,7 @@ import { getCurrentUser } from "@/server/authz/guards";
 import { codeQrSvg, shareLinkFor, whatsappShareFor } from "@/server/dealers/codes";
 import { originFromHeaders } from "@/server/dealers/http";
 import { pendingPlanBookings } from "@/server/franchise/booking";
+import { instalmentViews } from "@/server/franchise/instalments";
 import { ownerDashboard } from "@/server/franchise/dashboard";
 import { flow4On } from "@/server/flows/wave4";
 import { onboardingV2Enabled } from "@/server/onboarding-v2/roles";
@@ -47,6 +48,8 @@ export default async function MyFranchisePage({ searchParams }: { searchParams: 
   const maps = ("maps" in d ? d.maps : []) as AreaShape[];
   const justPaid = sp.booking ? d.bookings.find((b) => b.id === sp.booking) : null;
   const pending = d.bookings.filter((b) => b.status === "RESERVED" || b.status === "PAYMENT_PENDING");
+  // docs/franchise/INSTALMENTS.md: the schedule of each booking paid in instalments.
+  const schedules = await instalmentViews(d.bookings.filter((b) => b.status === "PAID").map((b) => b.id));
   // docs/flows-v3/wave4.md F21 (flag flow_f21): a live countdown on each hold.
   const countdown = await flow4On("flow_f21");
   return (
@@ -295,6 +298,44 @@ export default async function MyFranchisePage({ searchParams }: { searchParams: 
           </Alert>
         ) : null}
       </Card>
+
+      {[...schedules.entries()].map(([bookingId, rows]) => {
+        const b = d.bookings.find((x) => x.id === bookingId);
+        const next = rows.find((r) => r.status === "DUE");
+        const paid = rows.filter((r) => r.status === "PAID").reduce((t, r) => t + r.amountPaise, 0);
+        const owed = rows.filter((r) => r.status === "DUE").reduce((t, r) => t + r.amountPaise, 0);
+        return (
+          <Card key={bookingId} className="space-y-2 p-4" data-testid={`franchise-instalments-${bookingId}`}>
+            <h2 className="text-base font-bold text-ink-900">Instalments · {b?.zones.join(", ") ?? "franchise"}</h2>
+            <p className="text-sm text-ink-700">
+              Paid {rupees(paid)}{owed ? ` · still due ${rupees(owed)}` : " · fully paid"}. {owed ? "Your commission is paid out once the last instalment is in." : ""}
+            </p>
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-ink-600">
+                  <th className="py-1 pr-2">#</th>
+                  <th className="py-1 pr-2">Due</th>
+                  <th className="py-1 pr-2 text-right">Amount</th>
+                  <th className="py-1">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r) => (
+                  <tr key={r.seq} className="border-t border-cream-200">
+                    <td className="py-1 pr-2">{r.seq === 0 ? "Advance" : r.seq}</td>
+                    <td className="py-1 pr-2">{r.dueIst}</td>
+                    <td className="py-1 pr-2 text-right">{rupees(r.amountPaise)}</td>
+                    <td className="py-1">
+                      {r.status === "PAID" ? <Badge tone="success">Paid {r.paidIst}</Badge> : r.status === "DUE" ? <Badge tone={r.overdue ? "danger" : "neutral"}>{r.overdue ? "Overdue" : "Due"}</Badge> : <Badge tone="neutral">{r.status === "WAIVED" ? "Waived" : "Cancelled"}</Badge>}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {next ? <FranchiseActions kind="instalment" id={bookingId} label={`Pay instalment ${next.seq} — ${rupees(next.amountPaise)}`} /> : null}
+          </Card>
+        );
+      })}
 
       {d.bookings.filter((b) => b.status === "PAID").length ? (
         <Card className="space-y-1 p-4">
