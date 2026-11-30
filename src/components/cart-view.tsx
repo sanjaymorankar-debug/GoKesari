@@ -164,6 +164,11 @@ const T = {
     "ठरलेल्या डिलिव्हरीसाठी वेळ निवडा",
   ),
   addMoneyWallet: L("Add money to wallet", "वॉलेट में पैसे जोड़ें", "वॉलेटमध्ये पैसे भरा"),
+  walletShort: L(
+    "Wallet balance is short by {amount} for this order.",
+    "इस ऑर्डर के लिए वॉलेट में {amount} कम हैं।",
+    "या ऑर्डरसाठी वॉलेटमध्ये {amount} कमी आहेत.",
+  ),
   continueShopping: L("Continue shopping", "खरीदारी जारी रखें", "खरेदी सुरू ठेवा"),
   noSlots: L(
     "No delivery times are left in the coming days — choose another delivery option.",
@@ -939,7 +944,22 @@ export function CartView({
                   />
                   {tr(T.wallet, lang)}
                 </label>
-              ) : null}
+              ) : (
+                // The wallet does not cover this order: show it greyed out with a way to top it up, instead of
+                // hiding it (a customer whose shop takes no cash and with online payment off had no way to pay).
+                <div data-testid="wallet-short-option">
+                  <label className="flex items-center gap-2 text-ink-500">
+                    <input type="radio" name="payment-method" disabled checked={false} onChange={() => {}} />
+                    {tr(T.wallet, lang)}
+                  </label>
+                  <p className="ml-6 text-xs text-ink-500">
+                    {tr(T.walletShort, lang).replace("{amount}", `₹${(shortfall / 100).toFixed(shortfall % 100 === 0 ? 0 : 2)}`)}{" "}
+                    <Link href="/wallet" className="font-medium text-kesari-700 underline" data-testid="wallet-topup-link">
+                      {tr(T.addMoneyWallet, lang)}
+                    </Link>
+                  </p>
+                </div>
+              )}
               <label className={`flex items-center gap-2 ${codPossible ? "" : "text-ink-500"}`}>
                 <input
                   type="radio"

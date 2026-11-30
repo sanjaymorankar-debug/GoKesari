@@ -114,9 +114,15 @@ export function assertCodAllowedForOrder(
   totalPaise: number,
   /** Live rule `cod.maxOrderPaise` (getCodEligibility returns it). */
   maxOrderPaise: number = COD_LIMITS.maxOrderPaise,
+  /**
+   * Owner 27-Nov-2026: cash is also allowed when the customer picks the order up from the shop. A shop that
+   * does not deliver (pickup-only) can still take cash at its counter, so delivery is checked only when the
+   * order is to be delivered.
+   */
+  pickupAtShop = false,
 ): void {
   if (!shop.codEnabled) throw validationFailed(`${shop.name} does not accept cash on delivery.`);
-  if (!shop.deliveryAvailable) throw validationFailed(`${shop.name} does not deliver, so cash on delivery is not available.`);
+  if (!pickupAtShop && !shop.deliveryAvailable) throw validationFailed(`${shop.name} does not deliver, so cash on delivery is not available.`);
   if (totalPaise > maxOrderPaise) {
     throw validationFailed(
       `Cash on delivery is available up to ${formatPaise(maxOrderPaise)} per order — ${shop.name}'s order is ${formatPaise(totalPaise)}.`,

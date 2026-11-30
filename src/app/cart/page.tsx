@@ -119,7 +119,9 @@ export default async function CartPage({ searchParams }: { searchParams?: Promis
   const openOrders = cart.groups.length > 0 ? await listOpenOrdersForCheckout(user.id, cartShopIds) : [];
   // GS-030: why cash on delivery is unavailable for this cart, if it is.
   const tooLarge = cart.groups.find((g) => g.totalPaise > codEligibility.maxOrderPaise);
-  const noCodShop = cartShops.find((s) => !s.codEnabled || !s.deliveryAvailable);
+  // Owner 27-Nov-2026: cash is fine for a pickup-only shop (paid at its counter), so only the shop's own
+  // "accepts cash" switch blocks it here; checkout still refuses cash delivery from a shop that does not deliver.
+  const noCodShop = cartShops.find((s) => !s.codEnabled);
   const lang = await getBoardLang();
   const ux = await uxAuditFlags();
   const codUnavailableReason = !codEligibility.allowed
