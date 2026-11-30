@@ -207,8 +207,10 @@ describe("calculation (database)", () => {
     const shop = await signedShop(d.id, null, 100_000);
     await deliver(shop.id, 500_000);
     const month = thisMonth();
-    const next = new Date(`${month}-01T00:00:00+05:30`);
-    next.setUTCMonth(next.getUTCMonth() + 1);
+    // The first day of the next month, IST. (Adding a month to the UTC time of IST midnight on the 1st landed on
+    // the 30th when the month before had 30 days — 1-Dec-2026 staging CI: "December 2026 is not over yet".)
+    const [y, m] = month.split("-").map(Number);
+    const next = new Date(`${m === 12 ? y + 1 : y}-${String(m === 12 ? 1 : m + 1).padStart(2, "0")}-01T00:00:00+05:30`);
     const result = await closeCommissionMonth(month, admin, new Date(next.getTime() + 60_000));
     expect(result).not.toBeNull();
     expect((await lines(shop.id)).sort()).toEqual(["SCHEME_ONE_TIME:DEALER:20000:APPROVED", "SCHEME_RECURRING:DEALER:500:APPROVED"]);
