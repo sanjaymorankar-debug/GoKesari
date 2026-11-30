@@ -1688,6 +1688,13 @@
       "when": 1793452800000,
       "tag": "0240_evital_connector",
       "breakpoints": true
+    },
+    {
+      "idx": 241,
+      "version": "7",
+      "when": 1793539200000,
+      "tag": "0241_puja_samagri_shop_category",
+      "breakpoints": true
     }
   ]
 }
