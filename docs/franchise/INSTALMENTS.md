@@ -28,7 +28,7 @@ Every save is a new config version with a reason, and it is audited.
 | Setting | Default |
 |---|---|
 | Launch-offer zone fee for every zone (blank = each zone's own fee) | ₹1,50,000 |
-| Offer payment in instalments | **No** (gokesari.com); **Yes** on test.gokesari.com (migration 0239) |
+| Offer payment in instalments | **Yes** on test.gokesari.com and gokesari.com (migration 0239; owner, 30-Nov-2026). Code default **No** elsewhere |
 | Advance (% of the total with GST) | 25% |
 | Instalment choices after the advance | 3, 6 |
 | Days between instalments | 30 |
@@ -82,5 +82,5 @@ These are the defaults I chose. The owner can change each one.
 
 Each instalment is a separate receipt of money. GST on an advance for a service
 is due when it is received, so every instalment needs its own tax document. The
-CA should confirm how the receipts are invoiced before the switch is turned on
-for gokesari.com.
+owner switched EMI on for gokesari.com on 30-Nov-2026; the CA should still
+confirm how the instalment receipts are invoiced.
