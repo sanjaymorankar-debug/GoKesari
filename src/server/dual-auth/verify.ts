@@ -264,6 +264,7 @@ export async function sendEmailFactorLink(userId: string, email: string | null |
   const url = `${siteBase()}/account/verify/email?t=${id}.${token}&return=${encodeURIComponent(safeReturn)}`;
   await sendEmail({
     to: target,
+    oneTimeCode: true,
     subject: "Verify your e-mail for GoKesari",
     text: `Open this link to verify ${target} for your GoKesari account:\n\n${url}\n\nIt works once and expires in ${EMAIL_LINK_MINUTES} minutes. If you did not ask for it, ignore this e-mail.\n`,
     html: `<p>Open this link to verify <strong>${target}</strong> for your GoKesari account:</p><p><a href="${url}">Verify my e-mail</a></p><p>It works once and expires in ${EMAIL_LINK_MINUTES} minutes. If you did not ask for it, ignore this e-mail.</p>`,

@@ -27,6 +27,8 @@ export interface OutboundEmail {
    * (the staging QA sign-in reads these codes from the accounts' mailboxes).
    */
   keepRecipient?: boolean;
+  /** A one-time code: may go out from the EMAIL_POOL code mailboxes (owner, 30 Nov 2026). Everything else uses the main no-reply mailbox. */
+  oneTimeCode?: boolean;
   /** docs/seller-agreements-2026-11: copied recipients. Dropped (and named in the note) when the test site redirects mail. */
   cc?: string[];
   /** Called with the SMTP Message-ID once the server accepted the message (console mode: null). */
@@ -120,6 +122,7 @@ export async function sendEmail(original: OutboundEmail): Promise<void> {
       attachments: message.attachments,
       cc: message.cc,
       onSent: message.onSent,
+      oneTimeCode: message.oneTimeCode,
     },
     env,
   );
