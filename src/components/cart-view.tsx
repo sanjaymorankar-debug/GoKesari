@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PICKUP_ASAP, pickupSlotGroups } from "@/lib/pickup-slots";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
@@ -164,6 +165,11 @@ const T = {
     "ठरलेल्या डिलिव्हरीसाठी वेळ निवडा",
   ),
   addMoneyWallet: L("Add money to wallet", "वॉलेट में पैसे जोड़ें", "वॉलेटमध्ये पैसे भरा"),
+  walletShort: L(
+    "Wallet balance is short by {amount} for this order.",
+    "इस ऑर्डर के लिए वॉलेट में {amount} कम हैं।",
+    "या ऑर्डरसाठी वॉलेटमध्ये {amount} कमी आहेत.",
+  ),
   continueShopping: L("Continue shopping", "खरीदारी जारी रखें", "खरेदी सुरू ठेवा"),
   noSlots: L(
     "No delivery times are left in the coming days — choose another delivery option.",
@@ -298,7 +304,7 @@ export function CartView({
   const [couponError, setCouponError] = useState<string | null>(null);
   // TC-CART-017: an optional note for the shop (gate code, "ring twice"); the checkout API takes up to 500 characters.
   const [notes, setNotes] = useState("");
-  const [pickupTime, setPickupTime] = useState("As soon as it is ready");
+  const [pickupTime, setPickupTime] = useState(PICKUP_ASAP);
 
   const [checks, setChecks] = useState<ShopCartCheck[]>(initialChecks);
   // Adopt fresh server data when the prop changes (render-time sync, not an effect).
@@ -852,19 +858,24 @@ export function CartView({
               ))}
               <fieldset data-testid="pickup-time">
                 <legend className="mb-1 text-sm font-medium text-ink-700">When will you pick it up?</legend>
-                <div className="flex gap-2 overflow-x-auto pb-1">
-                  {pickupSlots().map((slot) => (
-                    <button
-                      key={slot}
-                      type="button"
-                      aria-pressed={pickupTime === slot}
-                      onClick={() => setPickupTime(slot)}
-                      className={`inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 text-sm font-semibold ${pickupTime === slot ? "border-[#C2410C] bg-[#C2410C] text-white" : "border-[#F1E4D6] bg-white text-[#1C1917]"}`}
-                    >
-                      {slot}
-                    </button>
-                  ))}
-                </div>
+                {pickupSlotGroups().map((group) => (
+                  <div key={group.day} className="mt-1" data-testid="pickup-day">
+                    <p className="text-xs font-semibold text-ink-600">{group.day}</p>
+                    <div className="flex gap-2 overflow-x-auto pb-1">
+                      {group.slots.map((slot) => (
+                        <button
+                          key={slot}
+                          type="button"
+                          aria-pressed={pickupTime === slot}
+                          onClick={() => setPickupTime(slot)}
+                          className={`inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 text-sm font-semibold ${pickupTime === slot ? "border-[#C2410C] bg-[#C2410C] text-white" : "border-[#F1E4D6] bg-white text-[#1C1917]"}`}
+                        >
+                          {group.day === "Today" ? slot : slot.slice(group.day.length + 2).replace(/^a/, "A")}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
               </fieldset>
             </div>
           ) : null}
@@ -939,7 +950,22 @@ export function CartView({
                   />
                   {tr(T.wallet, lang)}
                 </label>
-              ) : null}
+              ) : (
+                // The wallet does not cover this order: show it greyed out with a way to top it up, instead of
+                // hiding it (a customer whose shop takes no cash and with online payment off had no way to pay).
+                <div data-testid="wallet-short-option">
+                  <label className="flex items-center gap-2 text-ink-500">
+                    <input type="radio" name="payment-method" disabled checked={false} onChange={() => {}} />
+                    {tr(T.wallet, lang)}
+                  </label>
+                  <p className="ml-6 text-xs text-ink-500">
+                    {tr(T.walletShort, lang).replace("{amount}", `₹${(shortfall / 100).toFixed(shortfall % 100 === 0 ? 0 : 2)}`)}{" "}
+                    <Link href="/wallet" className="font-medium text-kesari-700 underline" data-testid="wallet-topup-link">
+                      {tr(T.addMoneyWallet, lang)}
+                    </Link>
+                  </p>
+                </div>
+              )}
               <label className={`flex items-center gap-2 ${codPossible ? "" : "text-ink-500"}`}>
                 <input
                   type="radio"
@@ -1249,15 +1275,3 @@ function lineQuantity(line: CartSummary["groups"][number]["lines"][number]): str
   return line.kind === "LOOSE" ? formatQuantity(quantityToMilli(line.quantity, line.unitSizeMilli), line.unit) : line.quantity;
 }
 
-/** docs/ux-audit-2026-11 (A3): "As soon as it is ready" and the next four whole hours (IST, the shop's clock). */
-function pickupSlots(now: Date = new Date()): string[] {
-  const ist = new Date(now.getTime() + (330 + now.getTimezoneOffset()) * 60_000);
-  const out = ["As soon as it is ready"];
-  for (let i = 1; i <= 4; i += 1) {
-    const h = (ist.getHours() + i) % 24;
-    if (h < 7 || h > 22) continue;
-    const label = `${h % 12 === 0 ? 12 : h % 12}:00 ${h < 12 ? "AM" : "PM"}`;
-    out.push(`Around ${label}`);
-  }
-  return out;
-}

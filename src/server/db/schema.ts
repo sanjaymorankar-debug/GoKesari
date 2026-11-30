@@ -11184,7 +11184,7 @@ export const FEATURE_FLAG_KEYS = [
   "tally_connector",
   "zoho_connector",
   "odoo_connector",
-  // docs/shop-software-integration-2026-11/EVITAL.md (0239): eVitalRx pharmacy software, item sync over its API.
+  // docs/shop-software-integration-2026-11/EVITAL.md (0240): eVitalRx pharmacy software, item sync over its API.
   "evital_connector",
   "ondc_mode",
   // docs/delta CF-006: riders ask to join a society's rider list; the society admin approves. Off: no page, API answers 404.

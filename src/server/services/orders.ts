@@ -700,7 +700,7 @@ export async function checkout(input: CheckoutInput): Promise<CheckoutResult> {
         // INTRA / INTER changes only how the tax divides (CGST + SGST or IGST), not the amounts recorded.
         { chargesGst: chargesGst(shopRow) && (await registeredGstin(shopRow, tx)) != null, applyCess: invoicingRule.applyCess, supply: "INTRA" },
       );
-      if (paymentMethod === "COD") assertCodAllowedForOrder(shopRow, totalPaise, codMaxOrderPaise);
+      if (paymentMethod === "COD") assertCodAllowedForOrder(shopRow, totalPaise, codMaxOrderPaise, Boolean(input.pickupAtShop));
 
       // GS-027: the customer's chosen time slot, re-checked under the day's lock.
       if (chosenSlotKey) {
