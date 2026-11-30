@@ -29,9 +29,16 @@ Code: `madeInIndiaOrigin` and the `madeInIndia` option in
 ## Data caveat
 
 The filter is only as good as the country of origin on each product. Products from the
-product master (PMD) and from bulk imports carry it; products a shop owner adds by hand
-usually do not, and those are left out until catalogue staff fill it in
+product master (PMD) and from bulk imports carry it. Products a shop owner added by hand
+before 30-Nov-2026 usually do not, and stay out until catalogue staff fill it in
 (staff master-data editor, field "countryOfOrigin").
+
+**Shop owners (30-Nov-2026, follow-up PR):** the "Create New Product" form
+(`src/components/add-product-panel.tsx`) has an optional **Country of origin** choice —
+Not stated / 🇮🇳 India (Made in India) / Another country (typed). `POST /api/products` takes
+`countryOfOrigin`; it is stored normalised (`normalizeCountry`: "Made in India" → "India",
+"made in sweden" → "Sweden"). Owners set it only on products they create: shared catalogue
+products stay staff-edited. Test: `tests/integration/made-in-india-origin.test.ts`.
 
 ## Tests
 

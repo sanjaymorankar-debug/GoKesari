@@ -223,6 +223,9 @@ function NewProductForm({
   const [categoryId, setCategoryId] = useState("");
   const [subCategory, setSubCategory] = useState("");
   const [unit, setUnit] = useState("");
+  // docs/made-in-india-filter-2026-11: "" = not stated, "India", or "OTHER" with the country typed below.
+  const [origin, setOrigin] = useState("");
+  const [otherOrigin, setOtherOrigin] = useState("");
   const [onlinePrice, setOnlinePrice] = useState("");
   const [offlinePrice, setOfflinePrice] = useState("");
   const [onlineEnabled, setOnlineEnabled] = useState(true);
@@ -296,6 +299,7 @@ function NewProductForm({
         specifications: specifications || null,
         subCategory: subCategory || null,
         unit: unit.trim(),
+        countryOfOrigin: origin === "OTHER" ? otherOrigin.trim() || null : origin || null,
         onlineSaleEnabled: onlineEnabled,
         offlineSaleEnabled: offlineEnabled,
         onlinePricePaise: onlinePrice ? rupeesToPaise(Number(onlinePrice)) : null,
@@ -452,7 +456,27 @@ function NewProductForm({
             ))}
           </select>
         </label>
-        <div />
+        <label className="text-sm text-ink-700">
+          Country of origin (optional)
+          <select value={origin} onChange={(e) => setOrigin(e.target.value)} className={inputClass} data-testid="add-product-origin">
+            <option value="">Not stated</option>
+            <option value="India">🇮🇳 India (Made in India)</option>
+            <option value="OTHER">Another country</option>
+          </select>
+          {origin === "OTHER" ? (
+            <input
+              value={otherOrigin}
+              onChange={(e) => setOtherOrigin(e.target.value)}
+              placeholder="Country printed on the pack"
+              maxLength={60}
+              className={`${inputClass} mt-2`}
+              aria-label="Country of origin"
+            />
+          ) : null}
+          <span className="mt-1 block text-xs text-ink-500">
+            As printed on the pack. Products made in India show up in the &quot;Made in India&quot; search filter.
+          </span>
+        </label>
 
         <div className="text-sm text-ink-700 sm:col-span-2">
           Photos (optional)
