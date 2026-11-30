@@ -257,6 +257,8 @@ export async function runFranchiseJob(real: Date = new Date()): Promise<Record<s
   out.kyc = await kycSweep(now, config).catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }));
   // Onboarding v2: paid plan bookings whose go-live (dealer approval, GKF code) did not finish at capture.
   out.v2GoLive = await (await import("@/server/onboarding-v2/franchise")).retryV2GoLive().catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }));
+  // docs/franchise/INSTALMENTS.md: instalment reminders, suspension after the grace days, release after the release days.
+  out.instalments = await (await import("./instalments")).sweepInstalments(now, config).catch((e: unknown) => ({ error: e instanceof Error ? e.message : String(e) }));
   out.expired = await expireAreas(now, config);
   out.reminded = await sendReminders(now, config);
   out.digest = await sendDigest(now, config);

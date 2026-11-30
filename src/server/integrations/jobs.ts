@@ -110,6 +110,7 @@ export async function enqueueJob(input: EnqueueInput, client: DbClient = db): Pr
 }
 
 const pushEnabled = (integration: ShopIntegration, what: "invoices" | "creditNotes") =>
+  adapterFor(integration.provider).pushSupported !== false &&
   ((integration.config.push ?? {}) as Record<string, unknown>)[what] !== false;
 
 /** Order delivered → its invoice goes to the shop's software (if the shop has a connection). */

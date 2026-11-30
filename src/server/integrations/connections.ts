@@ -33,7 +33,8 @@ import {
   type UserRole,
 } from "@/server/db/schema";
 import { AUDIT_ACTIONS, recordAudit } from "@/server/services/audit";
-import { CREDENTIALS_KEY_VERSION, encryptCredentials, isCredentialEncryptionConfigured } from "./credentials";
+import { integrationSyncEnabled } from "./inventory-sync-flag";
+import { CREDENTIALS_KEY_VERSION, decryptCredentials, encryptCredentials, isCredentialEncryptionConfigured } from "./credentials";
 import { asIntegrationError, describeError } from "./errors";
 import { contextFor, enqueueJob, liveIntegration, logSync, scheduleDispatch } from "./jobs";
 import { applyLinkNow, rematchLinks } from "./pull";
@@ -102,6 +103,8 @@ export interface ProviderInfo {
   oauth: boolean;
   /** File presets only: whether the column guess is checked against a real export. */
   presetConfirmed: boolean | null;
+  /** False: item sync only, GoKesari's invoices are not sent to this software. */
+  pushSupported: boolean;
 }
 
 export function providerCatalogue(): ProviderInfo[] {
@@ -112,9 +115,10 @@ export function providerCatalogue(): ProviderInfo[] {
       label: a.label,
       description: a.description,
       transport: a.transport,
-      secretFields: provider === "ODOO" ? ["apiKey"] : [],
+      secretFields: provider === "ODOO" ? ["apiKey"] : provider === "EVITAL" ? ["apiKey", "reportsApiKey"] : [],
       oauth: provider === "ZOHO_BOOKS",
       presetConfirmed: isFileAdapter(a) ? a.presetConfirmed : null,
+      pushSupported: a.pushSupported !== false,
     };
   });
 }
@@ -249,6 +253,9 @@ export async function saveIntegration(shopId: string, input: SaveIntegrationInpu
   if (existing && existing.provider !== input.provider) {
     throw conflict(`This shop is connected to ${adapterFor(existing.provider).label}. Disconnect it first to switch software.`);
   }
+  if (input.provider === "EVITAL" && existing?.provider !== "EVITAL" && !(await integrationSyncEnabled("EVITAL"))) {
+    throw validationFailed("eVitalRx is not available yet. Ask GoKesari support to help you connect.");
+  }
   if (input.provider === "ZOHO_BOOKS") {
     if (input.credentials) throw validationFailed("Zoho Books is connected with the Connect Zoho button, not by typing keys.");
     if (!existing) throw validationFailed("Press Connect Zoho Books first.");
@@ -257,13 +264,20 @@ export async function saveIntegration(shopId: string, input: SaveIntegrationInpu
   const config = validateConfig(input.provider, { ...(existing?.config ?? {}), ...input.config });
   let credentialsEncrypted = existing?.credentialsEncrypted ?? null;
   if (input.credentials) {
-    const creds = adapter.credentialsSchema.safeParse(input.credentials);
+    // A key typed now is added to the ones already saved (eVitalRx: the reports key can come later).
+    let saved: Record<string, unknown> = {};
+    try {
+      saved = existing?.provider === input.provider ? decryptCredentials(existing.credentialsEncrypted) : {};
+    } catch {
+      saved = {};
+    }
+    const creds = adapter.credentialsSchema.safeParse({ ...saved, ...input.credentials });
     if (!creds.success) throw validationFailed(`Check the key — ${issuesText(creds.error)}`);
     if (!isCredentialEncryptionConfigured()) encryptCredentials({}); // throws the owner-facing message
     credentialsEncrypted = encryptCredentials(creds.data);
   }
-  if (isApiAdapter(adapter) && input.provider === "ODOO" && !credentialsEncrypted) {
-    throw validationFailed("Enter the Odoo API key.");
+  if (isApiAdapter(adapter) && (input.provider === "ODOO" || input.provider === "EVITAL") && !credentialsEncrypted) {
+    throw validationFailed(`Enter the ${adapter.label} API key.`);
   }
   const now = new Date();
   const paused = input.paused ?? existing?.status === "PAUSED";
@@ -436,7 +450,7 @@ export async function testIntegration(shopId: string): Promise<TestOutcome> {
  * Asks for the software's items now (Sync now, a new connection, a change
  * webhook). One pull at a time: while one is waiting, asking again is a no-op.
  */
-export async function requestPull(shopId: string, reason: "owner" | "connected" | "webhook" | "connector"): Promise<{ jobId: string; queued: boolean }> {
+export async function requestPull(shopId: string, reason: "owner" | "connected" | "webhook" | "connector" | "schedule"): Promise<{ jobId: string; queued: boolean }> {
   const integration = await requireLive(shopId);
   const adapter = adapterFor(integration.provider);
   if (isFileAdapter(adapter)) throw validationFailed("This connection syncs by file: upload your item export instead.");

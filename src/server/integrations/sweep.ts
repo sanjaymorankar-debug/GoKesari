@@ -17,7 +17,8 @@ import { emitEvent } from "@/server/events/emit";
 import { retryFailedEinvoices } from "@/server/gst/einvoice";
 import { describeError } from "./errors";
 import { dispatchDueJobs, enqueueCreditNotePush, enqueueInvoicePush, logSync, type DispatchSummary } from "./jobs";
-import { CONNECTOR_ONLINE_SECONDS } from "./connections";
+import { CONNECTOR_ONLINE_SECONDS, requestPull } from "./connections";
+import { ADAPTERS } from "./registry";
 
 const LOOKBACK_DAYS = 7;
 const OFFLINE_ALERT_MINUTES = 30;
@@ -28,6 +29,7 @@ export interface SweepSummary {
   requeuedCreditNotes: number;
   connectorsOffline: number;
   einvoicesGenerated: number;
+  scheduledPulls: number;
 }
 
 export async function integrationSweep(): Promise<SweepSummary> {
@@ -99,6 +101,33 @@ export async function integrationSweep(): Promise<SweepSummary> {
     }).catch((e) => console.error("[integrations] offline notice failed", e));
   }
 
+  // API software with no item webhooks (eVitalRx): GoKesari pulls the items itself every pollMinutes.
+  let scheduledPulls = 0;
+  for (const [provider, adapter] of Object.entries(ADAPTERS)) {
+    if (adapter.transport !== "API" || !adapter.pollMinutes) continue;
+    const due = new Date(Date.now() - adapter.pollMinutes * 60_000);
+    const rows = await db
+      .select({ shopId: shopIntegrations.shopId })
+      .from(shopIntegrations)
+      .where(
+        and(
+          eq(shopIntegrations.provider, provider as (typeof shopIntegrations.$inferSelect)["provider"]),
+          eq(shopIntegrations.status, "ACTIVE"),
+          or(isNull(shopIntegrations.lastPullAt), lt(shopIntegrations.lastPullAt, due)),
+          // At most one try per period, also when the last one failed (it is retried by its own backoff).
+          sql`not exists (select 1 from ${integrationJobs} j where j.integration_id = ${shopIntegrations.id} and j.kind = 'PULL_ITEMS' and j.created_at > ${due.toISOString()}::timestamptz)`,
+        ),
+      )
+      .limit(100);
+    for (const row of rows) {
+      try {
+        if ((await requestPull(row.shopId, "schedule")).queued) scheduledPulls += 1;
+      } catch (error) {
+        console.error("[integrations] scheduled pull failed", error);
+      }
+    }
+  }
+
   const einvoicesGenerated = await retryFailedEinvoices();
-  return { dispatched, requeuedInvoices: invoices.length, requeuedCreditNotes: notes.length, connectorsOffline, einvoicesGenerated };
+  return { dispatched, requeuedInvoices: invoices.length, requeuedCreditNotes: notes.length, connectorsOffline, einvoicesGenerated, scheduledPulls };
 }

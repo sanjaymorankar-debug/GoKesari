@@ -9,6 +9,7 @@ import { z } from "zod";
 import { forbidden, validationFailed } from "@/lib/errors";
 import { istMonth, istMonthBounds } from "@/lib/franchise";
 import type { BonusSettings } from "@/lib/franchise-bonus";
+import type { InstalmentSettings } from "@/lib/franchise-instalments";
 import { DEFAULT_TIER_DISPLAY, DEFAULT_TIER_SETTINGS, TIER_NAME_CHOICES, parityProblems, type OneTimeRates, type TierDisplay, type TierSettings } from "@/lib/franchise-zones";
 import { db, type DbClient } from "@/server/db";
 import { franchiseConfigVersions, type UserRole } from "@/server/db/schema";
@@ -86,7 +87,20 @@ export const franchiseConfigSchema = z
     bankHolidays: z.array(isoDate).max(200),
     /** Test server only: shift "now" by this many days for expiry / renewal / tail tests. Refused on production. */
     clockOffsetDays: int(-3650, 3650),
+    /** Owner, 30-Nov-2026: a new franchise may be paid as an advance + monthly instalments (EMI), besides in full.
+     * Off by default (gokesari.com stays off until the owner says). A booking keeps the schedule made at payment. */
+    instalmentsEnabled: z.boolean(),
+    /** The advance, in basis points of the total with GST (2500 = 25%). */
+    instalmentAdvanceBp: int(500, 9_000),
+    /** Instalment counts the buyer may choose after the advance (owner: 3 and 6). */
+    instalmentCounts: z.array(int(1, 24)).min(1).max(6),
+    instalmentIntervalDays: int(7, 90),
+    /** After a missed due date: suspended after the grace days, the zone released after the release days. */
+    instalmentGraceDays: int(0, 60),
+    instalmentReleaseDays: int(1, 365),
   })
+  .refine((c) => new Set(c.instalmentCounts).size === c.instalmentCounts.length, { message: "Each instalment count once only.", path: ["instalmentCounts"] })
+  .refine((c) => c.instalmentReleaseDays > c.instalmentGraceDays, { message: "The zone is released only after the grace days.", path: ["instalmentReleaseDays"] })
   .refine((c) => c.recurringBaseBp + c.bonusMaxBp <= 10_000, { message: "Share plus bonus cannot pass 100%.", path: ["bonusMaxBp"] })
   .refine((c) => c.feeMinPaise == null || c.feeMaxPaise == null || c.feeMinPaise <= c.feeMaxPaise, { message: "The minimum fee cannot be above the maximum.", path: ["feeMinPaise"] })
   .refine((c) => (Object.keys(TIER_NAME_CHOICES) as (keyof typeof TIER_NAME_CHOICES)[]).every((t) => TIER_NAME_CHOICES[t].includes(c.tierNames[t])), { message: "Each tier name must be one of its pair (Premier / Platinum, Standard / Established, Emerging / Developing).", path: ["tierNames"] });
@@ -144,7 +158,24 @@ export const FRANCHISE_DEFAULTS: FranchiseConfig = {
   payoutOnNextWorkingDay: true,
   bankHolidays: [],
   clockOffsetDays: 0,
+  // Owner, 30-Nov-2026: 25% advance, then 3 or 6 monthly instalments; 7 days' grace, zone released after 30.
+  instalmentsEnabled: false,
+  instalmentAdvanceBp: 2500,
+  instalmentCounts: [3, 6],
+  instalmentIntervalDays: 30,
+  instalmentGraceDays: 7,
+  instalmentReleaseDays: 30,
 };
+
+/** The instalment settings of a config (src/lib/franchise-instalments.ts). */
+export const instalmentSettingsOf = (c: FranchiseConfig): InstalmentSettings => ({
+  enabled: c.instalmentsEnabled,
+  advanceBp: c.instalmentAdvanceBp,
+  counts: c.instalmentCounts,
+  intervalDays: c.instalmentIntervalDays,
+  graceDays: c.instalmentGraceDays,
+  releaseDays: c.instalmentReleaseDays,
+});
 
 /** The tier settings of a config (src/lib/franchise-zones.ts). */
 export const tierSettingsOf = (c: FranchiseConfig): TierSettings => ({ standardFeePaise: c.standardFeePaise, standardBandBp: c.standardBandBp, feeMinPaise: c.feeMinPaise, feeMaxPaise: c.feeMaxPaise });

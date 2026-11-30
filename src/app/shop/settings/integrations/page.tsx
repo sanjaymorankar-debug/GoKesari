@@ -27,6 +27,9 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
     );
   }
   const integration = await getIntegrationView(shop.id);
+  // eVitalRx is offered only while its own flag (or rule inventorySync) is on, or to a shop already connected to it.
+  const evitalOn = integration?.provider === "EVITAL" || (await integrationSyncEnabled("EVITAL"));
+  const providers = providerCatalogue().filter((p) => p.provider !== "EVITAL" || evitalOn);
   const tokens = integration?.transport === "CONNECTOR" ? await listConnectorTokens(shop.id) : [];
   const recent = integration?.transport === "FILE" ? await listItemImports(shop.id) : [];
   const zoho = typeof params.zoho === "string" ? { outcome: params.zoho, reason: typeof params.reason === "string" ? params.reason : null } : null;
@@ -36,11 +39,11 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
     <div className="mx-auto max-w-3xl space-y-4">
       <PageHeader
         title="Accounting software"
-        description={`${shop.name} — connect Tally, Busy, Marg, Vyapar, myBillBook, Zoho Books, Odoo or any software that uses Excel. Delivered orders go to it as invoices; your stock and prices come from it.`}
+        description={`${shop.name} — connect Tally, Busy, Marg, Vyapar, myBillBook, Zoho Books, Odoo${evitalOn ? ", eVitalRx (pharmacies)" : ""} or any software that uses Excel. Delivered orders go to it as invoices; your stock and prices come from it.`}
       />
       <IntegrationSettings
         shopId={shop.id}
-        providers={providerCatalogue()}
+        providers={providers}
         integration={integration ? plain(integration) : null}
         tokens={plain(tokens)}
         ready={{ encryption: isCredentialEncryptionConfigured(), zoho: Boolean(process.env.ZOHO_CLIENT_ID && process.env.ZOHO_CLIENT_SECRET) }}

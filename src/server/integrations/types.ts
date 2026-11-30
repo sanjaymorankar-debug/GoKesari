@@ -50,6 +50,10 @@ interface AdapterBase {
   description: string;
   configSchema: z.ZodType<Record<string, unknown>>;
   credentialsSchema: z.ZodType<Record<string, unknown>>;
+  /** False when the software cannot take GoKesari's invoices / credit notes (item sync only, e.g. eVitalRx). */
+  pushSupported?: boolean;
+  /** API software with no item webhooks: GoKesari pulls the items itself this often (minutes). */
+  pollMinutes?: number;
 }
 
 export interface ApiAdapter extends AdapterBase {
