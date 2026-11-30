@@ -220,14 +220,14 @@ qa("TC-ONB-054", "Referral code stops at 32 characters and is upper-cased; “Em
   }
 }, { ...signed, partial: "the dealer programme in its other state (the flag switched on and off) is proven in the local tier" });
 
-qa("TC-ONB-055", "“📷 Read it from a photo of your GST certificate”: a clear photo fills the GST number field (not verified); a blurred one says “Couldn't read — type it” and leaves it unchanged", async ({ browser }) => {
+qa("TC-ONB-055", "“📷 Read it from a photo or PDF of your GST certificate”: a clear photo fills the GST number field (not verified); a blurred one says “Couldn't read — type it” and leaves it unchanged", async ({ browser }) => {
   const { context, page } = await pageAs(browser, await shopFreeAccount());
   try {
     const stopped = await guardWizardWrites(page);
     await openIdentityScreen(page);
     const field = page.getByTestId("gstin-input");
     await field.fill("");
-    const opener = page.getByText("📷 Read it from a photo of your GST certificate", { exact: true });
+    const opener = page.getByText("📷 Read it from a photo or PDF of your GST certificate", { exact: true });
     const photos = page.getByLabel("Photos of your documents");
     // Blurred first, on an empty field.
     await opener.click();
