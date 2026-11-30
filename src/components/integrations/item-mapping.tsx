@@ -17,13 +17,15 @@ export interface MappingItem {
   externalSku: string | null;
   externalBarcode: string | null;
   externalUnit: string | null;
-  lastSeen: { stock?: number | null; pricePaise?: number | null; mrpPaise?: number | null; hsn?: string | null; gstRateBp?: number | null };
+  lastSeen: { stock?: number | null; pricePaise?: number | null; mrpPaise?: number | null; costPaise?: number | null; hsn?: string | null; gstRateBp?: number | null };
   matchStatus: "MATCHED" | "SUGGESTED" | "UNMATCHED" | "IGNORED";
   matchMethod: string | null;
   suggestions: { productId: string; name: string; score: number }[];
   product: { id: string; name: string | null; code: string | null } | null;
   listing: { id: string; onlinePricePaise: number | null; onlineStock: number | null } | null;
   lastIssue: string | null;
+  /** A tip, not a problem (e.g. one price only). */
+  lastNote?: string | null;
 }
 
 const TABS: [string, string][] = [
@@ -119,7 +121,8 @@ export function ItemMapping({ shopId, items, total, page, pageSize, status, q }:
                 {[item.externalSku && `Code ${item.externalSku}`, item.externalBarcode && `Barcode ${item.externalBarcode}`, item.externalUnit].filter(Boolean).join(" · ")}
               </p>
               <p className="text-xs text-ink-500">
-                Stock {item.lastSeen.stock ?? "–"} · Price {rupees(item.lastSeen.pricePaise)} · MRP {rupees(item.lastSeen.mrpPaise)} · HSN {item.lastSeen.hsn ?? "–"} · GST {item.lastSeen.gstRateBp != null ? `${item.lastSeen.gstRateBp / 100}%` : "–"}
+                Stock {item.lastSeen.stock ?? "–"} · Price {rupees(item.lastSeen.pricePaise)} · MRP {rupees(item.lastSeen.mrpPaise)} ·{" "}
+                {item.lastSeen.costPaise != null ? <>Purchase {rupees(item.lastSeen.costPaise)} (only you see this) · </> : null} HSN {item.lastSeen.hsn ?? "–"} · GST {item.lastSeen.gstRateBp != null ? `${item.lastSeen.gstRateBp / 100}%` : "–"}
               </p>
             </div>
             <Badge tone={item.matchStatus === "MATCHED" ? "success" : item.matchStatus === "SUGGESTED" ? "info" : item.matchStatus === "IGNORED" ? "neutral" : "warning"}>
@@ -127,6 +130,7 @@ export function ItemMapping({ shopId, items, total, page, pageSize, status, q }:
             </Badge>
           </div>
           {item.lastIssue ? <Alert tone="warning">{item.lastIssue}</Alert> : null}
+          {item.lastNote ? <Alert tone="info">{item.lastNote}</Alert> : null}
           {item.matchStatus === "MATCHED" && item.product ? (
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
               <span>

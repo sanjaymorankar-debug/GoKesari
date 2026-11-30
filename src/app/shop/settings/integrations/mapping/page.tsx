@@ -9,13 +9,14 @@ export const dynamic = "force-dynamic";
 /** Module 2: match the shop software's items to GoKesari products. */
 export default async function MappingPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
-  const { shop } = await integrationPageShop(params.shop);
+  const { shop, actor } = await integrationPageShop(params.shop);
   const query = itemListSchema.parse({
     status: typeof params.status === "string" && params.status ? params.status : undefined,
     q: typeof params.q === "string" && params.q ? params.q : undefined,
     page: typeof params.page === "string" ? params.page : undefined,
   });
-  const result = await listItemLinks(shop.id, query);
+  // Owner 30-Nov-2026 (Q6): GoKesari staff see purchase costs only with ?showCost=1.
+  const result = await listItemLinks(shop.id, query, { hideCost: actor.via === "SUPPORT" && params.showCost !== "1" });
   return (
     <div className="mx-auto max-w-3xl">
       <PageHeader

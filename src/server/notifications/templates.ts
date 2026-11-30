@@ -183,6 +183,10 @@ export const TEMPLATES: Record<string, Template> = {
     "Your shop is live on GoKesari",
     "{{shopName}} is approved — shop no. {{registrationNumber}}. Sign in with your mobile number {{mobile}} to complete your profile and add products. Fee receipt {{receiptNumber}}.",
   ),
+  [T.INTEGRATION_PRICE_NEEDED]: t(
+    "Set prices for items from your software",
+    "{{count}} item(s) from your software have no selling price (or one above MRP). GoKesari has not changed their price: please set it.",
+  ),
   [T.INTEGRATION_SYNC_FAILED]: t(
     "Could not send to your accounting software",
     "{{shopName}}: {{what}} — {{reason}} {{fix}}",

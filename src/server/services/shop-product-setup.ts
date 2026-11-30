@@ -360,6 +360,11 @@ export interface ListingRow {
   onlineStock: number;
   ownerPaused: boolean;
   status: ListingStatus;
+  /** The catalogue's country of origin ("India" counts for the Made in India filter); null when not stated. */
+  countryOfOrigin: string | null;
+  /** True when the in-shop price is missing, off, or differs from the online price. */
+  inShopPriceDiffers: boolean;
+  offlinePricePaise: number | null;
 }
 
 export async function listShopListings(shopId: string, options: { shopProductIds?: string[] } = {}): Promise<ListingRow[]> {
@@ -378,6 +383,7 @@ export async function listShopListings(shopId: string, options: { shopProductIds
       categoryName: productCategories.name,
       productImage: products.imageUrl,
       masterMrpPaise: products.mrpPaise,
+      countryOfOrigin: products.countryOfOrigin,
       shopMrpPaise: shopListingDetails.mrpPaise,
       categoryCarried: sql<boolean>`${shopCarriesProductCategory(shopProducts.shopId, products.categoryId)}`,
     })
@@ -415,6 +421,10 @@ export async function listShopListings(shopId: string, options: { shopProductIds
       onlineStock: r.sp.onlineStock,
       ownerPaused: r.sp.ownerPaused,
       status,
+      countryOfOrigin: r.countryOfOrigin?.trim() || null,
+      inShopPriceDiffers:
+        r.sp.onlinePricePaise != null && (r.sp.offlinePricePaise !== r.sp.onlinePricePaise || !r.sp.offlineSaleEnabled),
+      offlinePricePaise: r.sp.offlinePricePaise,
     };
   });
 }

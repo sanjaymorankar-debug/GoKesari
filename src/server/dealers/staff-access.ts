@@ -4,13 +4,14 @@
  * permissions src/server/authz/permissions.ts gives them. A Regional Admin acts only on dealers in his own states /
  * districts (staff_region_scopes).
  */
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 
 import { stateCodeFromName } from "@/lib/indian-states";
-import { forbidden } from "@/lib/errors";
+import { forbidden, notFound, validationFailed } from "@/lib/errors";
 import { can, PERMISSIONS, type Permission } from "@/server/authz/permissions";
 import { db } from "@/server/db";
-import { dealerTerritories, staffRegionScopes, type Dealer, type UserRole } from "@/server/db/schema";
+import { dealerTerritories, staffRegionScopes, users, type Dealer, type UserRole } from "@/server/db/schema";
+import { AUDIT_ACTIONS, recordAudit } from "@/server/services/audit";
 
 export interface StaffActor {
   id: string;
@@ -53,8 +54,33 @@ export async function requireDealerInScope(actor: StaffActor, dealer: Pick<Deale
 }
 
 /** ADMIN only: sets a Regional Admin's states / districts. */
-export async function setRegionScope(actor: StaffActor, userId: string, codes: string[]): Promise<void> {
+export async function setRegionScope(actor: StaffActor, userId: string, codes: string[]): Promise<string[]> {
   if (actor.role !== "ADMIN") throw forbidden("Only an admin can set a Regional Admin's regions.");
   const clean = [...new Set(codes.map((c) => c.trim().toUpperCase()).filter((c) => /^[A-Z]{2}(-[A-Z0-9-]{1,20})?$/.test(c)))].slice(0, 100);
+  const [target] = await db.select({ role: users.role }).from(users).where(eq(users.id, userId));
+  if (!target) throw notFound("Staff member");
+  if (target.role !== "REGIONAL_ADMIN") throw validationFailed("Regions can be set only for a Regional Admin.");
+  const [before] = await db.select({ codes: staffRegionScopes.areaCodes }).from(staffRegionScopes).where(eq(staffRegionScopes.userId, userId));
   await db.insert(staffRegionScopes).values({ userId, areaCodes: clean, updatedBy: actor.id }).onConflictDoUpdate({ target: staffRegionScopes.userId, set: { areaCodes: clean, updatedBy: actor.id, updatedAt: new Date() } });
+  await recordAudit({ actorId: actor.id, actorRole: actor.role, action: AUDIT_ACTIONS.REGIONAL_ADMIN_REGIONS_SET, entityType: "user", entityId: userId, previousValue: { codes: before?.codes ?? [] }, newValue: { codes: clean } });
+  return clean;
+}
+
+export interface RegionalAdminRow {
+  userId: string;
+  name: string | null;
+  email: string;
+  codes: string[];
+  updatedAt: string | null;
+}
+
+/** ADMIN / OPERATOR view (Admin → Dealers → Regional Admin areas): every Regional Admin with his states / districts. */
+export async function listRegionalAdmins(): Promise<RegionalAdminRow[]> {
+  const rows = await db
+    .select({ userId: users.id, name: users.name, email: users.email, codes: staffRegionScopes.areaCodes, updatedAt: staffRegionScopes.updatedAt })
+    .from(users)
+    .leftJoin(staffRegionScopes, eq(staffRegionScopes.userId, users.id))
+    .where(eq(users.role, "REGIONAL_ADMIN"))
+    .orderBy(asc(users.name), asc(users.email));
+  return rows.map((r) => ({ ...r, codes: r.codes ?? [], updatedAt: r.updatedAt ? r.updatedAt.toISOString() : null }));
 }

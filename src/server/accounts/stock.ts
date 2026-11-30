@@ -217,6 +217,8 @@ export interface StockRow {
   valuePaise: number;
   unitCostPaise: number;
   lastPurchaseRatePaise: number | null;
+  /** 0238: cost from the shop's own software (Tally, Busy…), the fallback when no purchase bill is entered. */
+  softwareCostPaise: number | null;
   uncostedQtyMilli: number;
   status: "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
   reorder: boolean;
@@ -278,7 +280,7 @@ export async function stockSummary(shopId: string, options: { asOf?: string; met
   const rows: StockRow[] = listings.map(({ sp, p }) => {
     const entries = byListing.get(sp.id) ?? [];
     const setting = ps.get(sp.id);
-    const fallback = setting?.lastPurchaseRatePaise ?? 0;
+    const fallback = setting?.lastPurchaseRatePaise ?? setting?.softwareCostPaise ?? 0;
     const v = valueStock(asEntries(entries), method, fallback);
     const t = resolveThresholds(sp, p, shop);
     const units = listingUnits(v.qtyMilli, p.kind);
@@ -300,6 +302,7 @@ export async function stockSummary(shopId: string, options: { asOf?: string; met
       valuePaise: v.valuePaise,
       unitCostPaise: v.unitCostPaise,
       lastPurchaseRatePaise: setting?.lastPurchaseRatePaise ?? null,
+      softwareCostPaise: setting?.softwareCostPaise ?? null,
       uncostedQtyMilli: v.uncostedQtyMilli,
       status: !sp.trackInventory ? "IN_STOCK" : units <= 0 ? "OUT_OF_STOCK" : t.lowStock > 0 && units <= t.lowStock ? "LOW_STOCK" : "IN_STOCK",
       reorder: sp.trackInventory && !t.alertsDisabled && t.reorderLevel != null && t.reorderLevel > 0 && units <= t.reorderLevel,
@@ -317,7 +320,7 @@ export async function stockSummary(shopId: string, options: { asOf?: string; met
 export async function costOfGoods(shopId: string, from: string, to: string): Promise<{ cogsPaise: number; writeOffPaise: number; openingValuePaise: number; closingValuePaise: number }> {
   const settings = await getSettings(shopId);
   const [ledger, prodSettings] = await Promise.all([ledgerFor(shopId, null, db), db.select().from(invProductSettings).where(eq(invProductSettings.shopId, shopId))]);
-  const ps = new Map(prodSettings.map((s) => [s.shopProductId, s.lastPurchaseRatePaise ?? 0]));
+  const ps = new Map(prodSettings.map((s) => [s.shopProductId, s.lastPurchaseRatePaise ?? s.softwareCostPaise ?? 0]));
   let cogs = 0;
   let writeOff = 0;
   let opening = 0;

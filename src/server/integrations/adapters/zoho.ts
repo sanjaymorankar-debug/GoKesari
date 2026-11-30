@@ -140,6 +140,8 @@ interface ZohoItem {
   upc?: string;
   unit?: string;
   rate?: number;
+  /** Purchase rate (cost), before tax. */
+  purchase_rate?: number;
   stock_on_hand?: number;
   hsn_or_sac?: string;
   tax_percentage?: number;
@@ -170,6 +172,7 @@ async function readItems(ctx: AdapterContext): Promise<CanonicalItem[]> {
         stock: item.stock_on_hand ?? null,
         pricePaise: gross != null ? Math.round(gross * 100) : null,
         mrpPaise: null,
+        costPaise: item.purchase_rate != null && item.purchase_rate > 0 ? Math.round(item.purchase_rate * 100) : null,
         hsn: item.hsn_or_sac || null,
         gstRateBp: rate != null ? Math.round(rate * 100) : null,
       });
