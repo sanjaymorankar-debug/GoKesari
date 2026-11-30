@@ -179,11 +179,13 @@ describe("LA-6 device trust by role", () => {
     expect(await secondFactorKind(owner, "EMAIL")).toBe("SMS");
   });
 
-  it("LA-6.5 staff are never trusted: both codes at every sign-in", async () => {
+  it("LA-6.5 staff: both codes once every 7 days (rule dualAuth.staffEveryDays; owner 30-Nov-2026), one code in between", async () => {
     for (const role of ["ADMIN", "OPERATOR"] as const) {
       state.cookies.clear();
       const user = await dualVerified(role);
       await trustThisDevice(user.id, "test");
+      expect(await secondFactorKind(user, "EMAIL"), role).toBeNull();
+      await db.update(trustedDevices).set({ trustedAt: new Date(Date.now() - 8 * DAY) }).where(eq(trustedDevices.userId, user.id));
       expect(await secondFactorKind(user, "EMAIL"), role).toBe("SMS");
     }
   });

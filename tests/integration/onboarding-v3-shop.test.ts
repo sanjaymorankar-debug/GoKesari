@@ -494,13 +494,13 @@ describe("expired licence at a registration (owner, 28-Nov-2026 ~11.50 IST)", ()
     expect(status.renewals).toEqual([]);
   });
 
-  it("an original-wizard (v1) registration keeps FSSAI first: a missing FSSAI still blocks signing", async () => {
+  it("an original-wizard (v1) registration not live yet signs before FSSAI (owner 30-Nov-2026: FSSAI after)", async () => {
     await setRule("documentUpload", { fssaiMandatoryForFood: true }, admin);
     const shopOwner = await createUser({ role: "SHOP_OWNER" });
     const shop = await createShop(shopOwner.id, { shopType: "GROCERY_KIRANA", name: "V1 Shop" });
     await db.update(shops).set({ status: "PENDING_APPROVAL" }).where(eq(shops.id, shop.id));
     await db.insert(shopRegistrationDrafts).values({ ownerId: shopOwner.id, flowVersion: null, status: "SUBMITTED", shopId: shop.id });
-    const blockers = await licenceBlockers({ id: shop.id, shopType: "GROCERY_KIRANA" });
-    expect(blockers.some((b) => /FSSAI/i.test(b))).toBe(true);
+    // Not live yet: no licence holds the signature. (A live shop keeps the rule — see "a shop already live …" above.)
+    expect(await licenceBlockers({ id: shop.id, shopType: "GROCERY_KIRANA" })).toEqual([]);
   });
 });

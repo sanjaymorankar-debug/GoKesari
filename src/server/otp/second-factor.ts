@@ -126,7 +126,7 @@ async function challengeUserKind(challenge: string): Promise<{ user: User; kind:
  *   - the factor the account has NOT verified yet is not asked here: the session opens with one factor and the
  *     DualVerify gate (policy.ts) asks for it before any order, shop / dealer / admin work or withdrawal;
  *   - otherwise the other factor, unless this browser is trusted for the account and the role may use device
- *     trust (staff: always both).
+ *     trust (staff: always both). Since 30-Nov-2026: only when both were not given within the role's period (any device).
  * dual_auth off: the SMS switches of docs/sms-2fa-2026-11 as before.
  */
 export async function secondFactorKind(user: User, firstFactor: SecondFactorKind = "EMAIL"): Promise<SecondFactorKind | null> {
@@ -138,10 +138,12 @@ export async function secondFactorKind(user: User, firstFactor: SecondFactorKind
     const other: SecondFactorKind = firstFactor === "EMAIL" ? "SMS" : "EMAIL";
     if (other === "SMS" && !hasVerifiedPhone(user)) return null;
     if (other === "EMAIL" && !(await emailFactorVerified(user))) return null;
-    if (!isStaffRole(user.role)) {
-      const { isDeviceTrusted } = await import("@/server/dual-auth/devices");
-      if (await isDeviceTrusted(user.id, { renew: true })) return null;
-    }
+    // Owner 30-Nov-2026: one factor at every sign-in; the other is asked only when the account has not given both
+    // within its period on any device (customers 180 days, shop owners / dealers / riders 30, staff 7 — rule dualAuth).
+    // This browser's trust first (a customer's rolls on at every sign-in, owner 27-Nov-2026), then the account's period.
+    const { bothFactorsWithinPeriod, isDeviceTrusted } = await import("@/server/dual-auth/devices");
+    if (!isStaffRole(user.role) && (await isDeviceTrusted(user.id, { renew: true }))) return null;
+    if (await bothFactorsWithinPeriod(user.id)) return null;
     return other;
   }
   if (firstFactor !== "EMAIL") return null;

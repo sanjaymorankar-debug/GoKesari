@@ -70,6 +70,7 @@ const T = {
     "अनुबंधों पर हस्ताक्षर होने के बाद पंजीकरण शुल्क खुलता है। उन्हें देखें और अपने मोबाइल पर भेजे गए कोड से हस्ताक्षर करें, फिर भुगतान के लिए यहाँ लौटें।",
     "करारांवर सही झाल्यावर नोंदणी शुल्क भरता येते. ते वाचा आणि तुमच्या मोबाईलवर आलेल्या कोडने सही करा, मग पैसे भरण्यासाठी इथे परत या.",
   ),
+  agreementsStep: L("Sign agreements", "अनुबंधों पर हस्ताक्षर", "करारांवर सही"),
   signFirstButton: L("Review and sign the agreements", "अनुबंध देखें और हस्ताक्षर करें", "करार वाचा आणि सही करा"),
   checking: L("Checking your payment…", "आपका भुगतान जाँच रहे हैं…", "तुमचे पेमेंट तपासत आहोत…"),
   checkingText: L("If you completed the payment, it shows here within a minute.", "अगर आपने भुगतान पूरा किया है, तो वह एक मिनट में यहाँ दिखेगा।", "तुम्ही पेमेंट पूर्ण केले असल्यास ते एका मिनिटात इथे दिसेल."),
@@ -189,7 +190,12 @@ export default async function RegistrationFeePage({
       <ol className="mb-4 flex flex-wrap gap-x-4 gap-y-1 text-sm" aria-label={tr(T.stepsAria, lang)}>
         <li className="text-ink-500">{tr(T.shopDetails, lang)}</li>
         <li className={gate.canPay ? "text-ink-500" : "font-semibold"}>{gate.canPay ? "✓" : "2."} {tr(T.documents, lang)}</li>
-        <li className={gate.canPay ? "font-semibold" : "text-ink-500"}>{tr(T.feeStep, lang)}</li>
+        {mustSignFirst ? (
+          <li className="font-semibold text-red-800" data-testid="step-agreements-pending">
+            ⚠ {tr(T.agreementsStep, lang)}
+          </li>
+        ) : null}
+        <li className={gate.canPay && !mustSignFirst ? "font-semibold" : "text-ink-500"}>{tr(T.feeStep, lang)}</li>
       </ol>
 
       <Card className="space-y-4 p-5">

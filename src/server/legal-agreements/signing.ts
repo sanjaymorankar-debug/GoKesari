@@ -291,9 +291,23 @@ export async function signAgreements(ctx: SigningContext, input: SignInput): Pro
  * accepted), immutable acceptances and the signed copies e-mailed. Any later review or re-sign — from the shop
  * dashboard, a changed licence, a new version — goes through signAgreements with the OTP.
  */
-export async function acceptAgreementsAtRegistration(ctx: SigningContext, input: Omit<SignInput, "code">): Promise<SignResult> {
+/**
+ * May the agreements be accepted with the ticks and the name, without a code? The v2 / v3 registration's agreement
+ * step, and (owner, 30-Nov-2026: "the owner already verified e-mail and mobile at the first step — why a mobile code
+ * again at payment?") the FIRST signature of a shop that is still a registration: pending approval, never approved,
+ * nothing signed before. A live shop, or any re-sign (new version, changed details), still signs with a code.
+ */
+export async function registrationAcceptAllowed(shopId: string): Promise<boolean> {
   const { v2SlaPendingForShop } = await import("@/server/onboarding-v2/shop-view");
-  if (!(await v2SlaPendingForShop(ctx.shopId))) {
+  if (await v2SlaPendingForShop(shopId)) return true;
+  const [shop] = await db.select({ status: shops.status, approvedAt: shops.approvedAt }).from(shops).where(eq(shops.id, shopId)).limit(1);
+  if (!shop || shop.status !== "PENDING_APPROVAL" || shop.approvedAt) return false;
+  const [signed] = await db.select({ id: legalAcceptances.id }).from(legalAcceptances).where(eq(legalAcceptances.shopId, shopId)).limit(1);
+  return !signed;
+}
+
+export async function acceptAgreementsAtRegistration(ctx: SigningContext, input: Omit<SignInput, "code">): Promise<SignResult> {
+  if (!(await registrationAcceptAllowed(ctx.shopId))) {
     throw conflict("Accepting without a code is only for a new shop's registration. Sign with the code sent to your mobile.", { reason: "OTP_REQUIRED" });
   }
   return signWith(ctx, { ...input, code: "" }, "REGISTRATION_ACCEPT");
