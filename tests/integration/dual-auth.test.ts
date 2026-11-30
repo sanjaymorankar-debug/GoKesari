@@ -207,7 +207,7 @@ describe("sign-in: new device, trusted device, staff", () => {
     expect(audit?.newValue).toMatchObject({ factors: ["EMAIL", "SMS"] });
   });
 
-  it("TC-DUAL-011 trusted device (customers 180 days, others 30): customer and shop owner sign in with one factor; a new browser needs both", async () => {
+  it("TC-DUAL-011 both factors given (customers 180 days, others 30): one factor at the next sign-ins, on this and any other browser (owner 30-Nov-2026)", async () => {
     for (const role of ["CUSTOMER", "SHOP_OWNER", "DEALER"] as const) {
       state.cookies.clear();
       const user = await dualVerified(role);
@@ -217,25 +217,33 @@ describe("sign-in: new device, trusted device, staff", () => {
       // Owner 27-Nov-2026: customers 180 days (rolling), other roles 30 days (fixed).
       expect(Math.round((row.expiresAt.getTime() - row.trustedAt.getTime()) / 86_400_000)).toBe(role === "CUSTOMER" ? 180 : 30);
       expect(await secondFactorKind(user, "EMAIL")).toBeNull();
-      // Another browser (no cookie): both again.
+      // Another browser (no cookie): still one factor — the period counts per account, not per device.
       state.cookies.clear();
+      expect(await secondFactorKind(user, "EMAIL")).toBeNull();
+      // Period over (31 days; customers 181): the second code again.
+      await db.update(trustedDevices).set({ trustedAt: new Date(Date.now() - (role === "CUSTOMER" ? 181 : 31) * 86_400_000) }).where(eq(trustedDevices.userId, user.id));
       expect(await secondFactorKind(user, "EMAIL")).toBe("SMS");
     }
   });
 
-  it("TC-DUAL-012 trust expires after 30 days and can be revoked", async () => {
+  it("TC-DUAL-012 trust expires and can be revoked", async () => {
     const user = await dualVerified();
     await trustThisDevice(user.id, "test");
     await db.update(trustedDevices).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(trustedDevices.userId, user.id));
     expect(await isDeviceTrusted(user.id)).toBe(false);
+    // Revoked (mobile / e-mail changed): both factors again.
+    await db.update(trustedDevices).set({ revokedAt: new Date() }).where(eq(trustedDevices.userId, user.id));
     expect(await secondFactorKind(user, "EMAIL")).toBe("SMS");
   });
 
-  it("TC-DUAL-013 admin and operator: both factors on every sign-in, even on a trusted device", async () => {
+  it("TC-DUAL-013 admin and operator: one factor for 7 days after both were given, then both again (owner 30-Nov-2026)", async () => {
     for (const role of ["ADMIN", "OPERATOR", "OPERATOR_LIMITED", "SUPPORT_USER"] as const) {
       state.cookies.clear();
       const staff = await dualVerified(role);
+      expect(await secondFactorKind(staff, "EMAIL")).toBe("SMS");
       await trustThisDevice(staff.id, "test");
+      expect(await secondFactorKind(staff, "EMAIL")).toBeNull();
+      await db.update(trustedDevices).set({ trustedAt: new Date(Date.now() - 8 * 86_400_000) }).where(eq(trustedDevices.userId, staff.id));
       expect(await secondFactorKind(staff, "EMAIL")).toBe("SMS");
     }
   });

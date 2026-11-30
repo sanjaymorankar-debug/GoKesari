@@ -25,6 +25,8 @@ import { trustedDevices, users, type UserRole } from "@/server/db/schema";
 import { AUDIT_ACTIONS, recordAudit } from "@/server/services/audit";
 import { getRule } from "@/server/services/settings";
 
+import { isStaffRole } from "./policy";
+
 export const DEVICE_COOKIE = "gk_device";
 /** The device token outlives any one trust period; a browser keeps the same id. */
 const DEVICE_COOKIE_MAX_AGE_S = 400 * 24 * 60 * 60;
@@ -111,6 +113,26 @@ export async function isDeviceTrusted(userId: string, options: { renew?: boolean
     })
     .where(and(...conditions))
     .returning({ id: trustedDevices.id, expiresAt: trustedDevices.expiresAt });
+  return Boolean(row);
+}
+
+/**
+ * Owner 30-Nov-2026: "once the user has done 2FA, every login should be one factor; 2FA only periodically". Has the
+ * account given both factors on ANY device within its period? Customers customerTrustDays (180), staff staffEveryDays
+ * (7), everyone else trustDays (30), counted from the last time both factors were given (trusted_devices.trusted_at,
+ * which every both-factor sign-in or verification refreshes). Changing the mobile or e-mail revokes every row, so the
+ * next sign-in asks both again.
+ */
+export async function bothFactorsWithinPeriod(userId: string): Promise<boolean> {
+  const role = await roleOf(userId);
+  const rules = await getRule("dualAuth");
+  const days = role === "CUSTOMER" ? rules.customerTrustDays : role && isStaffRole(role) ? rules.staffEveryDays : rules.trustDays;
+  const since = new Date(Date.now() - days * DAY_MS);
+  const [row] = await db
+    .select({ id: trustedDevices.id })
+    .from(trustedDevices)
+    .where(and(eq(trustedDevices.userId, userId), isNull(trustedDevices.revokedAt), gt(trustedDevices.trustedAt, since)))
+    .limit(1);
   return Boolean(row);
 }
 
