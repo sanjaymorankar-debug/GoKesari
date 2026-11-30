@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import { Alert, Button } from "@/components/ui";
@@ -15,18 +16,23 @@ export function RegistrationFeePayButton({ shopId, amountPaise, autoStart = fals
   const busyRef = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The server refuses the fee until the shop's agreements are signed (409 with details.sellerAgreements.url).
+  const [signUrl, setSignUrl] = useState<string | null>(null);
 
   async function pay() {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
     setError(null);
+    setSignUrl(null);
     const response = await fetch(`/api/shops/${shopId}/registration-fee`, { method: "POST" }).catch(() => null);
     const payload = response ? await response.json().catch(() => null) : null;
     if (response?.ok && typeof payload?.redirectUrl === "string") {
       window.location.assign(payload.redirectUrl);
       return; // stays busy: the page is leaving
     }
+    const agreementsUrl = payload?.error?.details?.sellerAgreements?.url;
+    if (typeof agreementsUrl === "string" && agreementsUrl.startsWith("/")) setSignUrl(agreementsUrl);
     setError(
       response
         ? (payload?.error?.message ?? "Could not start the payment. Please try again.")
@@ -48,7 +54,19 @@ export function RegistrationFeePayButton({ shopId, amountPaise, autoStart = fals
       <Button type="button" size="lg" className="w-full" disabled={busy} aria-busy={busy} onClick={() => void pay()}>
         {busy ? "Opening payment…" : `Pay ${formatPaiseCompact(amountPaise)} now`}
       </Button>
-      {error ? <Alert tone="danger">{error}</Alert> : null}
+      {error ? (
+        <Alert tone="danger">
+          {error}
+          {signUrl ? (
+            <>
+              {" "}
+              <Link href={signUrl} className="font-semibold underline">
+                Sign the agreements now
+              </Link>
+            </>
+          ) : null}
+        </Alert>
+      ) : null}
     </div>
   );
 }
