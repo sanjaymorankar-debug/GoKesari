@@ -41,6 +41,15 @@ export async function activeCheckoutOtpRule(): Promise<Rule | null> {
   return rule;
 }
 
+/** Owner 30-Nov-2026: only a big order asks for the code — the cart's total below rule.minOrderPaise is let through. */
+async function belowThreshold(userId: string, rule: Rule): Promise<boolean> {
+  if (!rule.minOrderPaise) return false;
+  const { getCart } = await import("@/server/services/cart");
+  const cart = await getCart(userId).catch(() => null);
+  // Cart unreadable: ask for the code (the safe side).
+  return cart ? cart.grandTotalPaise < rule.minOrderPaise : false;
+}
+
 async function loadUser(userId: string): Promise<User> {
   const [user] = await db.select().from(users).where(eq(users.id, userId));
   if (!user) throw new AppError("UNAUTHENTICATED", "Please sign in to continue.");
@@ -87,7 +96,7 @@ export interface CheckoutStepUpState {
 
 export async function checkoutStepUpState(userId: string): Promise<CheckoutStepUpState> {
   const rule = await activeCheckoutOtpRule();
-  if (!rule) return { required: false, satisfied: true, mode: null, hours: null, needsPhone: false, maskedPhone: null };
+  if (!rule || (await belowThreshold(userId, rule))) return { required: false, satisfied: true, mode: null, hours: null, needsPhone: false, maskedPhone: null };
   const user = await loadUser(userId);
   const pass = await findPass(userId, rule, null);
   return {
@@ -134,7 +143,7 @@ export async function verifyCheckoutOtp(input: { userId: string; code: string; m
 export async function claimCheckoutStepUp(userId: string, requestId: string): Promise<{ release: () => Promise<void> }> {
   const none = { release: async () => {} };
   const rule = await activeCheckoutOtpRule();
-  if (!rule) return none;
+  if (!rule || (await belowThreshold(userId, rule))) return none;
   const pass = await findPass(userId, rule, requestId);
   const refuse = async () => {
     const user = await loadUser(userId);

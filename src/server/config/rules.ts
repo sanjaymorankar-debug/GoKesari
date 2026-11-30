@@ -47,18 +47,22 @@ export const RULES = {
   checkoutOtp: {
     description:
       "Checkout step-up: before placing an order the customer enters a code sent by SMS to their verified mobile (an account without one verifies it in the same step). " +
-      "Mode every_checkout = a new code for every order (a code is good for 10 minutes and one order); once_per_hours = one code covers every order for `hours` hours. " +
+      "Mode every_checkout = a new code for every order (a code is good for 10 minutes and one order); once_per_hours = one code covers every order for `hours` hours. Only orders of `minOrderPaise` or more ask for it (0 = every order). " +
       "Needs SMS codes (SMS_PROVIDER and rule otp.smsEnabled); without them orders go through without the code. Off by default.",
     schema: z.object({
       enabled: z.boolean(),
       mode: z.enum(["every_checkout", "once_per_hours"]),
       /** once_per_hours: how long one verified code covers further orders. */
       hours: int(1, 720),
+      /** Owner 30-Nov-2026 ("only if the order is quite big"): orders whose cart total is below this amount (paise) are
+       *  placed without the code; 0 = every order. Default ₹10,000. */
+      minOrderPaise: int(0, 100_000_000),
     }),
     defaults: {
       enabled: false,
       mode: "every_checkout" as "every_checkout" | "once_per_hours",
       hours: 12,
+      minOrderPaise: 1_000_000,
     },
   },
   dispatch: {
@@ -378,6 +382,9 @@ export const RULES = {
       customerTrustDays: int(1, 730),
       /** DEFAULT – confirm with Sanjay: a customer's rolling trust never runs past 365 days from the first trust. */
       customerTrustMaxDays: int(1, 1095),
+      /** Owner 30-Nov-2026 ("every login only one factor, 2FA periodically"): admin, operator and every staff role give
+       *  the second code at sign-in once in this many days (any device), not at every sign-in. */
+      staffEveryDays: int(1, 365),
       /** DEFAULT – confirm with Sanjay: the two codes of a sensitive action stay good for 10 minutes. */
       stepUpMinutes: int(1, 60),
       /** DEFAULT – confirm with Sanjay: mobile-only shop owners get the "add your e-mail" SMS reminder every 3 days. */
@@ -399,6 +406,7 @@ export const RULES = {
       trustDays: 30,
       customerTrustDays: 180,
       customerTrustMaxDays: 365,
+      staffEveryDays: 7,
       stepUpMinutes: 10,
       reminderEveryDays: 3,
       adminMobileOptional: true,

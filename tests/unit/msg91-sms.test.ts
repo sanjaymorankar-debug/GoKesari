@@ -98,15 +98,15 @@ describe("MSG91 sending", () => {
 });
 
 describe("rule checkoutOtp", () => {
-  it("is off by default, every checkout, 12 hours", () => {
-    expect(RULES.checkoutOtp.defaults).toEqual({ enabled: false, mode: "every_checkout", hours: 12 });
+  it("is off by default, every checkout, 12 hours, only orders of ₹10,000 or more", () => {
+    expect(RULES.checkoutOtp.defaults).toEqual({ enabled: false, mode: "every_checkout", hours: 12, minOrderPaise: 1_000_000 });
     expect(RULES.checkoutOtp.schema.parse(RULES.checkoutOtp.defaults)).toEqual(RULES.checkoutOtp.defaults);
   });
 
   it("accepts once_per_hours with 1–720 hours and refuses anything else", () => {
-    expect(RULES.checkoutOtp.schema.safeParse({ enabled: true, mode: "once_per_hours", hours: 24 }).success).toBe(true);
-    expect(RULES.checkoutOtp.schema.safeParse({ enabled: true, mode: "once_per_hours", hours: 0 }).success).toBe(false);
-    expect(RULES.checkoutOtp.schema.safeParse({ enabled: true, mode: "daily", hours: 12 }).success).toBe(false);
-    expect(RULES.checkoutOtp.schema.safeParse({ enabled: true, mode: "every_checkout", hours: 721 }).success).toBe(false);
+    expect(RULES.checkoutOtp.schema.safeParse({ enabled: true, mode: "once_per_hours", hours: 24, minOrderPaise: 0 }).success).toBe(true);
+    expect(RULES.checkoutOtp.schema.safeParse({ enabled: true, mode: "once_per_hours", hours: 0, minOrderPaise: 0 }).success).toBe(false);
+    expect(RULES.checkoutOtp.schema.safeParse({ enabled: true, mode: "daily", hours: 12, minOrderPaise: 0 }).success).toBe(false);
+    expect(RULES.checkoutOtp.schema.safeParse({ enabled: true, mode: "every_checkout", hours: 721, minOrderPaise: 0 }).success).toBe(false);
   });
 });

@@ -30,8 +30,14 @@ const T = {
   ),
   orEmail: L("Or enter your email address.", "या अपना ईमेल पता डालें।", "किंवा तुमचा ईमेल पत्ता टाका."),
   enterCode: L("Enter the code we sent you.", "हमारा भेजा कोड डालें।", "आम्ही पाठवलेला कोड टाका."),
-  heading: L("Login with mobile number or email", "मोबाइल नंबर या ईमेल से लॉग इन करें", "मोबाइल नंबर किंवा ईमेलने लॉग इन करा"),
-  idPlaceholder: L("10-digit mobile number or email", "10 अंकों का मोबाइल नंबर या ईमेल", "10 अंकी मोबाइल नंबर किंवा ईमेल"),
+  heading: L("Login with your email", "अपने ईमेल से लॉग इन करें", "तुमच्या ईमेलने लॉग इन करा"),
+  headingMobile: L("Login with your mobile number", "अपने मोबाइल नंबर से लॉग इन करें", "तुमच्या मोबाइल नंबरने लॉग इन करा"),
+  emailPlaceholder: L("Email address", "ईमेल पता", "ईमेल पत्ता"),
+  mobilePlaceholder: L("10-digit mobile number", "10 अंकों का मोबाइल नंबर", "10 अंकी मोबाइल नंबर"),
+  useMobile: L("No email, or the code didn't arrive? Use mobile number instead", "ईमेल नहीं है या कोड नहीं आया? मोबाइल नंबर से लॉग इन करें", "ईमेल नाही किंवा कोड आला नाही? मोबाइल नंबरने लॉग इन करा"),
+  switchToEmail: L("Use email instead", "ईमेल से लॉग इन करें", "ईमेलने लॉग इन करा"),
+  noEmail: L("No email after a minute?", "एक मिनट बाद भी ईमेल नहीं आया?", "एका मिनिटानंतरही ईमेल आला नाही?"),
+  switchToMobile: L("Use your mobile number instead", "इसकी जगह अपना मोबाइल नंबर इस्तेमाल करें", "त्याऐवजी तुमचा मोबाइल नंबर वापरा"),
   idLabel: L("Mobile number or email", "मोबाइल नंबर या ईमेल", "मोबाइल नंबर किंवा ईमेल"),
   sending: L("Sending…", "भेज रहे हैं…", "पाठवत आहे…"),
   getCode: L("Get code", "कोड पाएँ", "कोड मिळवा"),
@@ -89,6 +95,8 @@ export function OtpLoginForm({ verify, lang = "en", consent }: { verify: VerifyL
   const emailHint = lang === "en" ? EMAIL_HINT : tr(T.emailHint, lang);
   const [step, setStep] = useState<Step>("identify");
   const [identifier, setIdentifier] = useState("");
+  /** Owner 30-Nov-2026: the e-mail first; the mobile number only when there is no e-mail or its code doesn't come. The box still accepts either. */
+  const [via, setVia] = useState<"email" | "mobile">("email");
   const agreed = useSignInConsent();
   const [mobile, setMobile] = useState<string | null>(null);
   const [email, setEmail] = useState<string | null>(null);
@@ -179,7 +187,14 @@ export function OtpLoginForm({ verify, lang = "en", consent }: { verify: VerifyL
     setBusy(false);
   }
 
-  function startOver() {
+  function switchTo(next: "email" | "mobile") {
+    setVia(next);
+    setIdentifier("");
+    setError(null);
+  }
+
+  function startOver(nextVia?: "email" | "mobile") {
+    if (nextVia) setVia(nextVia);
     setSecondFactor(null);
     setStep("identify");
     setCode("");
@@ -191,7 +206,7 @@ export function OtpLoginForm({ verify, lang = "en", consent }: { verify: VerifyL
 
   return (
     <div className={consent ? "mt-6" : "mt-6 border-t border-cream-200 pt-6"} data-testid="otp-signin">
-      <p className="mb-2 text-sm font-medium text-ink-700">{tr(T.heading, lang)}</p>
+      <p className="mb-2 text-sm font-medium text-ink-700">{tr(via === "email" ? T.heading : T.headingMobile, lang)}</p>
 
       {step === "identify" ? (
         <form onSubmit={submitIdentifier}>
@@ -203,7 +218,9 @@ export function OtpLoginForm({ verify, lang = "en", consent }: { verify: VerifyL
                 onChange={(e) => setIdentifier(e.target.value)}
                 autoComplete="username"
                 autoFocus
-                placeholder={tr(T.idPlaceholder, lang)}
+                type={via === "email" ? "text" : "tel"}
+                inputMode={via === "email" ? "email" : "numeric"}
+                placeholder={tr(via === "email" ? T.emailPlaceholder : T.mobilePlaceholder, lang)}
                 aria-label={tr(T.idLabel, lang)}
                 className={`${inputClass} min-h-11 w-full text-base`}
                 required
@@ -219,7 +236,9 @@ export function OtpLoginForm({ verify, lang = "en", consent }: { verify: VerifyL
                 value={identifier}
                 onChange={(e) => setIdentifier(e.target.value)}
                 autoComplete="username"
-                placeholder={tr(T.idPlaceholder, lang)}
+                type={via === "email" ? "text" : "tel"}
+                inputMode={via === "email" ? "email" : "numeric"}
+                placeholder={tr(via === "email" ? T.emailPlaceholder : T.mobilePlaceholder, lang)}
                 aria-label={tr(T.idLabel, lang)}
                 className={`${inputClass} min-h-11 flex-1 text-base`}
                 required
@@ -232,6 +251,9 @@ export function OtpLoginForm({ verify, lang = "en", consent }: { verify: VerifyL
           {/* Why the button cannot be used yet (it used to just look faded). */}
           {!agreed ? <p className="mt-2 text-sm font-medium text-ink-700">{tr(T.tickAgree, lang)}</p> : null}
           <p className="mt-2 text-sm text-ink-600">{tr(T.codeByEmail, lang)}</p>
+          <button type="button" className="mt-2 text-sm font-medium underline" onClick={() => switchTo(via === "email" ? "mobile" : "email")} data-testid="signin-switch-channel">
+            {tr(via === "email" ? T.useMobile : T.switchToEmail, lang)}
+          </button>
         </form>
       ) : null}
 
@@ -255,7 +277,7 @@ export function OtpLoginForm({ verify, lang = "en", consent }: { verify: VerifyL
               {busy ? tr(T.sending, lang) : tr(T.sendCode, lang)}
             </button>
           </div>
-          <button type="button" className="mt-2 text-xs underline" onClick={startOver}>
+          <button type="button" className="mt-2 text-xs underline" onClick={() => startOver()}>
             {tr(T.changeNumber, lang)}
           </button>
         </form>
@@ -301,7 +323,7 @@ export function OtpLoginForm({ verify, lang = "en", consent }: { verify: VerifyL
                 ? tr(T.resendIn, lang).replace("{n}", String(Math.ceil((resendAt - now) / 1000)))
                 : tr(T.resend, lang)}
             </button>
-            <button type="button" className="underline" onClick={startOver}>
+            <button type="button" className="underline" onClick={() => startOver()}>
               {tr(T.different, lang)}
             </button>
           </div>
@@ -317,6 +339,13 @@ export function OtpLoginForm({ verify, lang = "en", consent }: { verify: VerifyL
                 }}
               >
                 {tr(T.useEmail, lang)}
+              </button>
+            </p>
+          ) : email && !mobile ? (
+            <p className="mt-3 text-xs text-ink-600">
+              {tr(T.noEmail, lang)}{" "}
+              <button type="button" className="font-medium text-kesari-700 underline" onClick={() => startOver("mobile")} data-testid="signin-email-to-mobile">
+                {tr(T.switchToMobile, lang)}
               </button>
             </p>
           ) : null}

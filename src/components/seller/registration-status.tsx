@@ -15,6 +15,8 @@ export interface RegistrationStatusView {
   amountDue: string | null;
   payUrl: string;
   payLabel: string;
+  /** Agreements still to sign before the fee can be paid: the button goes to My Agreements. */
+  agreementsPending?: boolean;
 }
 
 const STATUS_TEXT: Record<RegistrationStatusView["status"], { en: string; mr: string }> = {
@@ -44,7 +46,12 @@ export function RegistrationBanner({ view }: { view: RegistrationStatusView | nu
   if (!view || view.status === "ACTIVE" || view.status === "EXEMPT") return null;
   const red = view.status !== "EXPIRING_SOON";
   const text =
-    view.status === "UNPAID"
+    view.status === "UNPAID" && view.agreementsPending
+      ? {
+          en: "Action pending: sign your shop's agreements, then pay the registration fee — your shop will not receive orders until then.",
+          mr: "कृती बाकी: आधी दुकानाच्या करारांवर सही करा, मग नोंदणी शुल्क भरा — तोपर्यंत तुमच्या दुकानाला ऑर्डर मिळणार नाहीत.",
+        }
+      : view.status === "UNPAID"
       ? { en: "Registration payment pending — your shop will not receive orders.", mr: "नोंदणी शुल्क बाकी — शुल्क भरेपर्यंत तुमच्या दुकानाला ऑर्डर मिळणार नाहीत." }
       : view.status === "EXPIRING_SOON"
         ? {
@@ -65,6 +72,7 @@ export function RegistrationBanner({ view }: { view: RegistrationStatusView | nu
       role="alert"
       data-testid="registration-banner"
       data-status={view.status}
+      data-agreements-pending={view.agreementsPending ? "true" : undefined}
       className={`mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 ${red ? "border-red-300 bg-red-50 text-red-900" : "border-amber-300 bg-amber-50 text-amber-900"}`}
     >
       <div className="min-w-0 flex-1 text-sm">
@@ -99,6 +107,7 @@ export function RegistrationCard({ view }: { view: RegistrationStatusView | null
         </span>
       </div>
       <dl className="text-sm">
+        {view.agreementsPending ? row("Agreements", "Signature pending — sign before paying") : null}
         {row("Registration date", view.registeredOn)}
         {row("Expiry date", view.status === "UNPAID" ? "Registration payment pending" : view.expiryOn)}
         {row("Days left", view.daysLeft == null ? null : String(Math.max(0, view.daysLeft)))}

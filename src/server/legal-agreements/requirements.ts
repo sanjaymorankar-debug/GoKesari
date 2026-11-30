@@ -104,8 +104,9 @@ export async function licenceBlockers(shop: Pick<Shop, "id" | "shopType">, now: 
 
 /**
  * What licences mean for signing now: the blockers, and — for an onboarding v2 / v3 registration that is not live yet
- * — the expired licences that may be renewed after go-live on a promise (owner, 28-Nov-2026 ~11.50 IST). A live shop,
- * and a registration of the original wizard (v1, FSSAI first), keep the rule as it was: missing and expired block.
+ * — the expired licences that may be renewed after go-live on a promise (owner, 28-Nov-2026 ~11.50 IST). A live shop
+ * keeps the rule as it was: missing and expired block. Since 30-Nov-2026 an original-wizard (v1) registration that is
+ * not live yet is treated like v2 / v3 (owner: "Yes, FSSAI after").
  */
 export async function licenceSigningCheck(shop: Pick<Shop, "id" | "shopType">, now: Date = new Date()): Promise<{ blockers: string[]; renewals: LicenceRenewal[] }> {
   const today = new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
@@ -151,7 +152,16 @@ async function isV2RegistrationNotLive(shopId: string): Promise<boolean> {
     .innerJoin(shops, eq(shops.id, shopRegistrationDrafts.shopId))
     .where(and(eq(shopRegistrationDrafts.shopId, shopId), eq(shopRegistrationDrafts.flowVersion, "v2"), eq(shops.status, "PENDING_APPROVAL")))
     .limit(1);
-  return Boolean(row);
+  if (row) return true;
+  // Owner, 30-Nov-2026 ("Yes, FSSAI after"; Ekta Foods, original wizard): every registration that is not live yet —
+  // pending approval and never approved — signs (and pays) before its licences, FSSAI included. Going live still needs
+  // them: approval runs assertFssaiAllowsApproval / the document gates as before.
+  const [pending] = await db
+    .select({ id: shops.id })
+    .from(shops)
+    .where(and(eq(shops.id, shopId), eq(shops.status, "PENDING_APPROVAL"), isNull(shops.approvedAt)))
+    .limit(1);
+  return Boolean(pending);
 }
 
 /** The latest acceptance of each document type for the shop, and the snapshot it was signed with. */

@@ -16,6 +16,8 @@ import { db } from "@/server/db";
 import { dealers, shopAttributions, type Shop } from "@/server/db/schema";
 import { NOTIFICATION_TYPES } from "@/server/notifications/types";
 import { notify } from "./notifications";
+import { isFeatureEnabled } from "./feature-flags";
+import { activeFssaiWaiver } from "./fssai-waiver";
 import { getRule } from "./settings";
 import { isDocumentsLaterShop, isWizardRegisteredShop } from "./shop-onboarding";
 import { documentRequirementsFor, requirementsOnFile } from "./shop-document-rules";
@@ -66,7 +68,12 @@ export async function sendLicenceGraceNoticeIfMissing(shop: Shop): Promise<void>
     await loadShopTypeRegistry();
     // FSSAI is on file before a food shop goes live (DF-08); an admin's waiver sends its own notice. Shop
     // Act and Udyam are seller documents with their own reminders.
-    const requirements = (await documentRequirementsFor(shop)).filter((r) => r.kind !== "seller" && r.level === "PROMISE");
+    const all = await documentRequirementsFor(shop);
+    // Owner, 30-Nov-2026: with onboarding_v2 on, a wizard shop goes live without its FSSAI too (shops.ts
+    // wizardLicencesLater) — name it in the notice, unless an admin's waiver already sent its own.
+    const fssaiLater =
+      (await isFeatureEnabled("onboarding_v2").catch(() => false)) && !(await activeFssaiWaiver(shop.id)) && all.some((r) => r.key === "FSSAI" && r.level === "MUST_HAVE");
+    const requirements = all.filter((r) => (r.kind !== "seller" && r.level === "PROMISE") || (fssaiLater && r.key === "FSSAI"));
     if (requirements.length === 0) return;
     const missing = (await requirementsOnFile(shop, db, { requirements })).filter((r) => !r.onFile).map((r) => r.label);
     if (missing.length > 0) await sendLicenceGraceNotice(shop, missing);

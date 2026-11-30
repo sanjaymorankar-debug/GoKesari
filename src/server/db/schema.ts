@@ -6829,7 +6829,7 @@ export type ExcelUploadItem = typeof excelUploadItems.$inferSelect;
  * most one live connection. Credentials are stored encrypted (AES-256-GCM,
  * INTEGRATION_ENCRYPTION_KEY) and never returned by the API.
  */
-export const INTEGRATION_PROVIDERS = ["TALLY", "ODOO", "ZOHO_BOOKS", "MYBILLBOOK", "VYAPAR", "BUSY", "MARG", "GENERIC_FILE"] as const;
+export const INTEGRATION_PROVIDERS = ["TALLY", "ODOO", "ZOHO_BOOKS", "MYBILLBOOK", "VYAPAR", "BUSY", "MARG", "EVITAL", "GENERIC_FILE"] as const;
 export type IntegrationProvider = (typeof INTEGRATION_PROVIDERS)[number];
 
 export const shopIntegrations = pgTable(
@@ -11184,6 +11184,8 @@ export const FEATURE_FLAG_KEYS = [
   "tally_connector",
   "zoho_connector",
   "odoo_connector",
+  // docs/shop-software-integration-2026-11/EVITAL.md (0239): eVitalRx pharmacy software, item sync over its API.
+  "evital_connector",
   "ondc_mode",
   // docs/delta CF-006: riders ask to join a society's rider list; the society admin approves. Off: no page, API answers 404.
   "society_rider_join_requests_enabled",

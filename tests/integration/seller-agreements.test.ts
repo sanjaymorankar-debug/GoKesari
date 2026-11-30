@@ -47,7 +47,7 @@ import { printHtmlToPdf } from "@/server/legal-agreements/pdf/html-to-pdf";
 import { ensureBundledTemplates, publishChecks, publishTemplate, updateDraft } from "@/server/legal-agreements/registry";
 import { buildShopSnapshot } from "@/server/legal-agreements/snapshot";
 import { assertAgreementsAllowOrders, getAgreementStatus } from "@/server/legal-agreements/requirements";
-import { acceptAgreementsAtRegistration, createSigningLink, resolveSigningLink, sendSigningCode, signAgreements } from "@/server/legal-agreements/signing";
+import { acceptAgreementsAtRegistration, createSigningLink, registrationAcceptAllowed, resolveSigningLink, sendSigningCode, signAgreements } from "@/server/legal-agreements/signing";
 import { clearFeatureFlagCache, setFeatureFlag } from "@/server/services/feature-flags";
 import { clearRuleCache } from "@/server/services/settings";
 
@@ -281,6 +281,15 @@ describe("signing", () => {
     expect(changed.required).toBe(true);
     expect(changed.reason).toBe("ANNEXURE_UPDATE");
   }, 240_000);
+
+  it("registration (owner 30-Nov-2026): a shop still pending approval that never signed may accept without a code; approved or signed before may not", async () => {
+    const { shop } = await pharmacyWithOwner();
+    expect(await registrationAcceptAllowed(shop.id)).toBe(false); // createShop's default: APPROVED
+    await db.update(shops).set({ status: "PENDING_APPROVAL", approvedAt: null }).where(eq(shops.id, shop.id));
+    expect(await registrationAcceptAllowed(shop.id)).toBe(true);
+    await db.update(shops).set({ approvedAt: new Date() }).where(eq(shops.id, shop.id));
+    expect(await registrationAcceptAllowed(shop.id)).toBe(false);
+  });
 
   it("onboarding v2 (owner 27-Nov-2026): accepted at registration with ticks + name, no OTP; any later review still asks the OTP", async (ctx) => {
     if (!pdfAvailable) ctx.skip();

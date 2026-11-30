@@ -20,6 +20,8 @@ export interface ProviderInfo {
   secretFields: string[];
   oauth: boolean;
   presetConfirmed: boolean | null;
+  /** False: item sync only (eVitalRx). */
+  pushSupported?: boolean;
 }
 
 export interface IntegrationInfo {
@@ -90,10 +92,28 @@ const PROVIDER_FIELDS: Record<string, FieldDef[]> = {
     { key: "stockLocationId", label: "Stock location id (optional)", type: "number", hint: "Leave empty to use WH/Stock." },
     { key: "adjustStock", label: "Reduce Odoo stock with each invoice", type: "checkbox" },
   ],
+  EVITAL: [
+    {
+      key: "environment",
+      label: "eVitalRx system",
+      type: "select",
+      options: [
+        ["production", "My live eVitalRx (normal)"],
+        ["staging", "eVitalRx test system (their staging keys)"],
+      ],
+    },
+  ],
   ZOHO_BOOKS: [{ key: "customerName", label: "Customer for online orders", placeholder: "GoKesari Online Customers" }],
   MYBILLBOOK: [],
   VYAPAR: [],
   GENERIC_FILE: [],
+};
+
+const SECRET_LABELS: Record<string, string> = { apiKey: "API key", reportsApiKey: "Reports API key (optional)" };
+const SECRET_HINTS: Record<string, string> = {
+  "ODOO.apiKey": "Odoo: Preferences → Account Security → New API Key.",
+  "EVITAL.apiKey": "eVitalRx: buy the API subscription, then Profile → request your API key.",
+  "EVITAL.reportsApiKey": "The eVitalRx reports (Master portal) key brings your purchase cost, GST and HSN. Only you see the cost.",
 };
 
 const fmt = (iso: string | null) =>
@@ -391,7 +411,7 @@ function ConnectForm({
     if (provider.provider === "ODOO" && v.adjustStock === undefined) v.adjustStock = true;
     return v;
   });
-  const [secret, setSecret] = useState("");
+  const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [sync, setSync] = useState({
     stock: pull.stock !== false,
     price: pull.price !== false,
@@ -441,7 +461,10 @@ function ConnectForm({
     onSave({
       provider: provider.provider,
       config,
-      ...(provider.secretFields.length && secret.trim() ? { credentials: { [provider.secretFields[0]]: secret.trim() } } : {}),
+      ...(() => {
+        const typed = Object.fromEntries(provider.secretFields.map((k) => [k, (secrets[k] ?? "").trim()]).filter(([, v]) => v !== ""));
+        return Object.keys(typed).length ? { credentials: typed } : {};
+      })(),
     });
   }
 
@@ -492,16 +515,37 @@ function ConnectForm({
             </Field>
           ),
         )}
-        {provider.secretFields.map((key) => (
-          <Field key={key} label="API key" hint={integration?.hasCredentials ? "A key is saved. Leave empty to keep it, or paste a new one." : "Odoo: Preferences → Account Security → New API Key."}>
-            <input className={inputClass} type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} required={!integration?.hasCredentials} />
+        {provider.secretFields.map((key, i) => (
+          <Field
+            key={key}
+            label={SECRET_LABELS[key] ?? "API key"}
+            hint={
+              integration?.hasCredentials
+                ? "Leave empty to keep what is saved, or paste a new key."
+                : (SECRET_HINTS[`${provider.provider}.${key}`] ?? "")
+            }
+          >
+            <input
+              className={inputClass}
+              type="password"
+              autoComplete="off"
+              value={secrets[key] ?? ""}
+              onChange={(e) => setSecrets({ ...secrets, [key]: e.target.value })}
+              required={i === 0 && !integration?.hasCredentials}
+            />
           </Field>
         ))}
 
         <fieldset className="space-y-2 rounded-lg border border-cream-200 p-3">
           <legend className="px-1 text-sm font-medium text-ink-700">What to sync</legend>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sync.invoices} onChange={(e) => setSync({ ...sync, invoices: e.target.checked })} /> Send a sales invoice for every delivered order</label>
-          <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sync.creditNotes} onChange={(e) => setSync({ ...sync, creditNotes: e.target.checked })} /> Send a credit note for every refund or return</label>
+          {provider.pushSupported !== false ? (
+            <>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sync.invoices} onChange={(e) => setSync({ ...sync, invoices: e.target.checked })} /> Send a sales invoice for every delivered order</label>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sync.creditNotes} onChange={(e) => setSync({ ...sync, creditNotes: e.target.checked })} /> Send a credit note for every refund or return</label>
+            </>
+          ) : (
+            <p className="text-xs text-ink-500">{provider.label} takes no invoices from GoKesari: bill your GoKesari orders in {provider.label} as usual, and the next sync brings the new stock.</p>
+          )}
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sync.stock} onChange={(e) => setSync({ ...sync, stock: e.target.checked })} /> Take stock from my software</label>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sync.price} onChange={(e) => setSync({ ...sync, price: e.target.checked })} /> Take selling prices from my software</label>
           <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={sync.tax} onChange={(e) => setSync({ ...sync, tax: e.target.checked })} /> Take HSN and GST rate from my software</label>

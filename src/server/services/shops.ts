@@ -55,8 +55,9 @@ import { looksLikeShopCode, normalizeShopCode, recordShopReferral, resolveShopRe
 import { applyShopCategories } from "./shop-categories";
 import { baseRegistrationFee, lockRegistrationFeeCoupon, registrationFeeGstRateBp } from "./registration-fee-coupons";
 import { assertShopType, isKnownShopType } from "./shop-types";
+import { isFeatureEnabled } from "./feature-flags";
 import { getRule } from "./settings";
-import { getShopOnboarding, isV2RegisteredShop, missingMandatoryDocuments, onboardingApprovalBlocker } from "./shop-onboarding";
+import { getShopOnboarding, isV2RegisteredShop, isWizardRegisteredShop, missingMandatoryDocuments, onboardingApprovalBlocker } from "./shop-onboarding";
 import { documentsDueLabel } from "./shop-document-gate";
 import { formatDisplayDate, todayIn } from "@/lib/dates";
 import { licenceGraceMessage } from "@/lib/shop-licences";
@@ -1223,7 +1224,13 @@ function approveShopTransaction(
     // Onboarding v2 (owner, 27-Nov-2026): a v2 registration's licences — must-have and FSSAI included — follow
     // go-live within the documents follow-up's period; the follow-up suspends and reinstates the shop. No licence,
     // and no operator's check, holds its go-live.
-    const licencesFollowGoLive = v2Registration;
+    // Owner, 30-Nov-2026 (Ekta Foods: "after the payment the shop should be live and upload products; FSSAI follows our
+    // document upload policy"): with the new onboarding on (flag onboarding_v2), a registration begun on the original
+    // form goes live the same way — its licences, FSSAI included, follow on the owner's promise (shopDocumentFollowUp:
+    // reminders on the 1st / 15th, suspension after them and not before the promised date, reinstated once given).
+    const wizardLicencesLater =
+      !v2Registration && (await isWizardRegisteredShop(shop.id, tx)) && (await isFeatureEnabled("onboarding_v2").catch(() => false));
+    const licencesFollowGoLive = v2Registration || wizardLicencesLater;
     // DF-09: the admin's other must-have documents for this kind of shop are on file, or waived as above.
     if (!fssaiWaived && !licencesFollowGoLive) {
       const missingMust = await missingMustHaveDocuments(shop, tx);
@@ -1252,6 +1259,15 @@ function approveShopTransaction(
       })
       .where(eq(shops.id, shopId))
       .returning();
+    // The promise the follow-up chases (wizardLicencesLater above): kept if the owner already gave one, else from today.
+    if (wizardLicencesLater && !fssaiWaived && (((await shopSellsFood(shop)) && !(await fssaiStatus(shop, tx)).onFile) || (await missingMustHaveDocuments(shop, tx)).length > 0)) {
+      const { promiseDays } = await getRule("shopDocumentFollowUp");
+      const promisedAt = shop.documentsPromisedAt ?? new Date();
+      const dueAt = shop.documentsDueAt ?? new Date(promisedAt.getTime() + promiseDays * 86_400_000);
+      await tx.update(shops).set({ documentsPromisedAt: promisedAt, documentsDueAt: dueAt }).where(eq(shops.id, shopId));
+      updated.documentsPromisedAt = promisedAt;
+      updated.documentsDueAt = dueAt;
+    }
     // docs/flows-v3/wave3.md (flag flow_f6): on a first go-live the 1-year subscription starts today, not at payment.
     await (await import("@/server/flows/f6-subscription")).anchorSubscriptionAtGoLive(tx, shop, updated.approvedAt ?? new Date());
 

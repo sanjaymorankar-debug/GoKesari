@@ -320,8 +320,15 @@ describe("checkout step-up (rule checkoutOtp)", () => {
     expect((await placeOrder("sms-off-1", addressId)).status).toBe(201);
   });
 
+  it("TC-SMS2FA-026 minOrderPaise (owner 30-Nov-2026): a cart below the amount is placed without a code", async () => {
+    await setRule("checkoutOtp", { minOrderPaise: 100_000_000, enabled: true, mode: "every_checkout" }, admin);
+    const { addressId } = await customerWithCart();
+    expect((await call(checkoutOtpStateRoute, "/api/checkout/otp")).body).toMatchObject({ required: false });
+    expect((await placeOrder("sms-small-1", addressId)).status).toBe(201);
+  });
+
   it("TC-SMS2FA-021 every_checkout: refused without a fresh code, placed after one, and the next order needs a new one", async () => {
-    await setRule("checkoutOtp", { enabled: true, mode: "every_checkout" }, admin);
+    await setRule("checkoutOtp", { minOrderPaise: 0, enabled: true, mode: "every_checkout" }, admin);
     const { user, shopProduct, addressId } = await customerWithCart();
 
     const refused = await placeOrder("sms-every-1", addressId);
@@ -342,7 +349,7 @@ describe("checkout step-up (rule checkoutOtp)", () => {
   });
 
   it("TC-SMS2FA-022 every_checkout: a code older than the pass window does not count", async () => {
-    await setRule("checkoutOtp", { enabled: true, mode: "every_checkout" }, admin);
+    await setRule("checkoutOtp", { minOrderPaise: 0, enabled: true, mode: "every_checkout" }, admin);
     const { user, addressId } = await customerWithCart();
     await verifyCheckoutCode(user.phoneE164!);
     await db
@@ -353,7 +360,7 @@ describe("checkout step-up (rule checkoutOtp)", () => {
   });
 
   it("TC-SMS2FA-023 a failed checkout gives the pass back", async () => {
-    await setRule("checkoutOtp", { enabled: true, mode: "every_checkout" }, admin);
+    await setRule("checkoutOtp", { minOrderPaise: 0, enabled: true, mode: "every_checkout" }, admin);
     const { user, addressId } = await customerWithCart();
     await verifyCheckoutCode(user.phoneE164!);
     await db.update(users).set({ phoneE164: user.phoneE164 }).where(eq(users.id, user.id));
@@ -370,7 +377,7 @@ describe("checkout step-up (rule checkoutOtp)", () => {
   });
 
   it("TC-SMS2FA-024 once_per_hours: one code covers several orders until `hours` have passed", async () => {
-    await setRule("checkoutOtp", { enabled: true, mode: "once_per_hours", hours: 12 }, admin);
+    await setRule("checkoutOtp", { minOrderPaise: 0, enabled: true, mode: "once_per_hours", hours: 12 }, admin);
     const { user, shopProduct, addressId } = await customerWithCart();
     expect((await placeOrder("sms-hours-1", addressId)).status).toBe(403);
     await verifyCheckoutCode(user.phoneE164!);
@@ -387,7 +394,7 @@ describe("checkout step-up (rule checkoutOtp)", () => {
   });
 
   it("TC-SMS2FA-025 no verified mobile: the number is given in the step and saved as verified", async () => {
-    await setRule("checkoutOtp", { enabled: true, mode: "every_checkout" }, admin);
+    await setRule("checkoutOtp", { minOrderPaise: 0, enabled: true, mode: "every_checkout" }, admin);
     const { user, addressId } = await customerWithCart();
     await db.update(users).set({ phoneVerifiedAt: null }).where(eq(users.id, user.id));
     const refused = await placeOrder("sms-nophone-1", addressId);
@@ -407,7 +414,7 @@ describe("checkout step-up (rule checkoutOtp)", () => {
   });
 
   it("TC-SMS2FA-026 rule on but SMS unavailable here: orders go through without a code", async () => {
-    await setRule("checkoutOtp", { enabled: true, mode: "every_checkout" }, admin);
+    await setRule("checkoutOtp", { minOrderPaise: 0, enabled: true, mode: "every_checkout" }, admin);
     await setRule("otp", { smsEnabled: false }, admin);
     const { addressId } = await customerWithCart();
     expect((await placeOrder("sms-unavail-1", addressId)).status).toBe(201);

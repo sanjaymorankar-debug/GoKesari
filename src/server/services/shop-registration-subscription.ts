@@ -1311,10 +1311,19 @@ export async function ownerRegistrationStatus(shop: Shop): Promise<{
   amountDue: string | null;
   payUrl: string;
   payLabel: string;
+  /** The fee cannot be paid yet: the shop's agreements still need the owner's signature (owner, 30-Nov-2026). */
+  agreementsPending: boolean;
 } | null> {
   try {
     const v = await ownerRegistrationView(shop);
+    let agreementsPending = false;
+    if (v.status === "UNPAID" && v.amountDuePaise > 0) {
+      const { getAgreementStatus } = await import("@/server/legal-agreements/requirements");
+      const a = await getAgreementStatus(shop.id, { track: false }).catch(() => null);
+      agreementsPending = Boolean(a && a.enabled && !a.noPublishedDocuments && a.required);
+    }
     return {
+      agreementsPending,
       shopId: shop.id,
       status: v.status,
       registeredOn: v.startDate ? istDay(v.startDate) : null,
@@ -1322,8 +1331,8 @@ export async function ownerRegistrationStatus(shop: Shop): Promise<{
       offlineOn: v.offlineFrom ? istDay(v.offlineFrom) : null,
       daysLeft: v.daysLeft,
       amountDue: v.amountDuePaise > 0 ? formatPaise(v.amountDuePaise) : null,
-      payUrl: v.payUrl,
-      payLabel: v.payLabel,
+      payUrl: agreementsPending ? `/shop/agreements?shop=${shop.id}` : v.payUrl,
+      payLabel: agreementsPending ? "Sign agreements" : v.payLabel,
     };
   } catch (error) {
     console.error("[registration-subscription] owner view failed", shop.id, error);
