@@ -5,7 +5,7 @@
  * repeated here so this file needs no import from schema.ts (which re-exports it). The capacity rule
  * (two slots a zone, one slot an owner) is the pair of partial unique indexes in the SQL.
  */
-import { bigint, boolean, date, integer, jsonb, numeric, smallint, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, date, integer, jsonb, numeric, smallint, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { pgTable } from "drizzle-orm/pg-core";
 
 import type { AllocationStatus, BookingStatus, CouponScope, LatLng, ZoneStatus, ZoneTier } from "@/lib/franchise";
@@ -259,6 +259,10 @@ export const franchiseBookings = pgTable("franchise_bookings", {
   planPricePerZonePaise: money("plan_price_per_zone_paise"),
   holdExpiresAt: ts("hold_expires_at").notNull(),
   paidAt: ts("paid_at"),
+  /** 0238 (owner, 30-Nov-2026): monthly instalments after the advance; null = paid in full. */
+  instalmentCount: smallint("instalment_count"),
+  /** 0238: when the last instalment was paid (a booking paid in full has paid_at only). */
+  fullyPaidAt: ts("fully_paid_at"),
   failureReason: text("failure_reason"),
   isTest: boolean("is_test").notNull().default(false),
   createdBy: uuid("created_by"),
@@ -266,6 +270,27 @@ export const franchiseBookings = pgTable("franchise_bookings", {
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });
 export type FranchiseBooking = typeof franchiseBookings.$inferSelect;
+
+/** 0238: a booking's payment schedule — seq 0 is the advance, 1..n the monthly instalments. */
+export const franchiseBookingInstalments = pgTable(
+  "franchise_booking_instalments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    bookingId: uuid("booking_id").notNull(),
+    ownerDealerId: uuid("owner_dealer_id").notNull(),
+    seq: smallint("seq").notNull(),
+    amountPaise: money("amount_paise").notNull(),
+    dueAt: ts("due_at").notNull(),
+    status: text("status", { enum: ["DUE", "PAID", "CANCELLED", "WAIVED"] }).notNull().default("DUE"),
+    paymentIntentId: uuid("payment_intent_id"),
+    paidAt: ts("paid_at"),
+    note: text("note"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("franchise_booking_instalments_seq_uq").on(t.bookingId, t.seq)],
+);
+export type FranchiseBookingInstalment = typeof franchiseBookingInstalments.$inferSelect;
 
 export const franchiseAllocations = pgTable("franchise_allocations", {
   id: uuid("id").primaryKey().defaultRandom(),
