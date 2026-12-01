@@ -122,7 +122,7 @@ export function ItemMapping({ shopId, items, total, page, pageSize, status, q }:
               </p>
               <p className="text-xs text-ink-500">
                 Stock {item.lastSeen.stock ?? "–"} · Price {rupees(item.lastSeen.pricePaise)} · MRP {rupees(item.lastSeen.mrpPaise)} ·{" "}
-                {item.lastSeen.costPaise != null ? <>Purchase {rupees(item.lastSeen.costPaise)} (only you see this) · </> : null} HSN {item.lastSeen.hsn ?? "–"} · GST {item.lastSeen.gstRateBp != null ? `${item.lastSeen.gstRateBp / 100}%` : "–"}
+                {item.lastSeen.costPaise != null ? <>Purchase {rupees(item.lastSeen.costPaise)} (private to the shop) · </> : null} HSN {item.lastSeen.hsn ?? "–"} · GST {item.lastSeen.gstRateBp != null ? `${item.lastSeen.gstRateBp / 100}%` : "–"}
               </p>
             </div>
             <Badge tone={item.matchStatus === "MATCHED" ? "success" : item.matchStatus === "SUGGESTED" ? "info" : item.matchStatus === "IGNORED" ? "neutral" : "warning"}>

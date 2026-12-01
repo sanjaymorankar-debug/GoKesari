@@ -7,7 +7,9 @@ import { tr } from "@/lib/board/i18n";
 import { formatMilli } from "@/lib/accounts/units";
 import { ACCOUNTS_TILES } from "@/lib/accounts/menu";
 import { formatPaise } from "@/lib/money";
+import { CostTicketForm } from "@/components/integrations/cost-access";
 import { loadAccountsPage } from "@/server/accounts/page";
+import { costVisibleTo } from "@/server/integrations/cost-access";
 import { expiringBatches, ledgerDrift, stockSummary } from "@/server/accounts/stock";
 
 export const metadata = { title: "Stock" };
@@ -34,7 +36,7 @@ function href(params: Record<string, string | undefined>, shopQuery: string) {
 /** docs/inventory-accounting-2026-10, Part 1: what is on the shelf, what it is worth, what runs out or expires. */
 export default async function StockPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const params = await searchParams;
-  const { shop, lang, shopQuery } = await loadAccountsPage(params);
+  const { user, shop, lang, shopQuery } = await loadAccountsPage(params);
   const filter: Filter = FILTERS.some((f) => f.key === params.status) ? (params.status as Filter) : "";
   const q = typeof params.q === "string" ? params.q.trim().slice(0, 80) : "";
   const [summary, expiring, drift] = await Promise.all([stockSummary(shop.id), expiringBatches(shop.id), ledgerDrift(shop.id)]);
@@ -54,9 +56,19 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
     return true;
   });
   const tile = ACCOUNTS_TILES.find((t) => t.key === "stock")!;
-  // Owner 30-Nov-2026 (Q6): GoKesari staff viewing a shop (?shop=) see its purchase costs only when they ask.
+  // Owner 01-Dec-2026: GoKesari staff viewing a shop (?shop=) see its purchase costs only with a
+  // support ticket the shop owner approved (?ticket=); each such view is recorded.
   const staffView = shopQuery !== "";
-  const showCost = !staffView || params.showCost === "1";
+  const ticket = staffView && typeof params.ticket === "string" && params.ticket ? params.ticket : null;
+  let showCost = !staffView;
+  let costError: string | null = null;
+  if (staffView && ticket) {
+    try {
+      showCost = await costVisibleTo(shop.id, { id: user.id, role: user.role, via: "SUPPORT" }, ticket, "accounts stock");
+    } catch (error) {
+      costError = error instanceof Error ? error.message : "Purchase costs could not be shown.";
+    }
+  }
 
   return (
     <div className="mx-auto w-full max-w-6xl">
@@ -147,14 +159,7 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
         </section>
       ) : null}
 
-      {staffView ? (
-        <p className="mb-2 text-xs text-ink-600">
-          {showCost ? "Purchase costs are shown. " : "Purchase costs are hidden. "}
-          <Link className="font-semibold underline" href={href({ status: filter || undefined, q: q || undefined, showCost: showCost ? undefined : "1" }, shopQuery)}>
-            {showCost ? "Hide purchase costs" : "Show purchase costs"}
-          </Link>
-        </p>
-      ) : null}
+      {staffView ? <CostTicketForm shopId={shop.id} ticket={ticket} shown={showCost} error={costError} path="/shop/accounts/stock" /> : null}
       {rows.length === 0 ? (
         <EmptyState title={summary.rows.length ? "Nothing matches" : "No products yet"} description={summary.rows.length ? "Try another search or filter." : "Add products to your shop, then confirm a purchase bill to bring in stock."} />
       ) : (
