@@ -1,8 +1,10 @@
+import { CostAccessCard, CostTicketForm } from "@/components/integrations/cost-access";
 import { FileSync } from "@/components/integrations/file-sync";
 import { IntegrationSettings } from "@/components/integrations/integration-settings";
 import { Alert, PageHeader } from "@/components/ui";
 import { integrationSyncEnabled } from "@/server/integrations/inventory-sync-flag";
 import { getIntegrationView, listConnectorTokens, providerCatalogue } from "@/server/integrations/connections";
+import { costVisibleTo, listCostAccess } from "@/server/integrations/cost-access";
 import { isCredentialEncryptionConfigured } from "@/server/integrations/credentials";
 import { listItemImports } from "@/server/integrations/file-sync";
 import { integrationPageShop } from "@/server/integrations/page-context";
@@ -33,6 +35,18 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
   const tokens = integration?.transport === "CONNECTOR" ? await listConnectorTokens(shop.id) : [];
   const recent = integration?.transport === "FILE" ? await listItemImports(shop.id) : [];
   const zoho = typeof params.zoho === "string" ? { outcome: params.zoho, reason: typeof params.reason === "string" ? params.reason : null } : null;
+  // Owner 01-Dec-2026: purchase prices are the shop's own; support needs a ticket the owner approved.
+  const costTickets = actor.via === "OWNER" && integration ? await listCostAccess(shop.id) : [];
+  const ticket = actor.via === "SUPPORT" && typeof params.ticket === "string" && params.ticket ? params.ticket : null;
+  let costShown = false;
+  let costError: string | null = null;
+  if (ticket) {
+    try {
+      costShown = await costVisibleTo(shop.id, actor, ticket, "integrations page");
+    } catch (error) {
+      costError = error instanceof Error ? error.message : "Purchase prices could not be shown.";
+    }
+  }
   // Dates become strings for the client components.
   const plain = (v: unknown) => JSON.parse(JSON.stringify(v));
   return (
@@ -51,7 +65,11 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
         zohoOutcome={zoho}
       />
       {integration?.transport === "FILE" ? (
-        <FileSync shopId={shop.id} label={integration.label} recent={plain(recent)} waiting={integration.jobs.waiting + integration.jobs.retrying} />
+        <FileSync shopId={shop.id} label={integration.label} recent={plain(recent)} waiting={integration.jobs.waiting + integration.jobs.retrying} ticket={costShown ? ticket : null} />
+      ) : null}
+      {actor.via === "OWNER" && integration ? <CostAccessCard shopId={shop.id} tickets={plain(costTickets)} /> : null}
+      {actor.via === "SUPPORT" && integration?.transport === "FILE" ? (
+        <CostTicketForm shopId={shop.id} ticket={ticket} shown={costShown} error={costError} path="/shop/settings/integrations" />
       ) : null}
     </div>
   );
