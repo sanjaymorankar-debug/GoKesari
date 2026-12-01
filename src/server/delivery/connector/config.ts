@@ -69,6 +69,8 @@ export const quoteSchema = requestSpecSchema.extend({
     listPath: path.optional(),
     /** Inside each list entry (or the reply): */
     fee: path,
+    /** Optional second amount added to the fee (e.g. GST that the partner quotes separately), same unit. */
+    feeExtra: path.optional(),
     feeUnit: unitFee.default("RUPEES"),
     eta: path.optional(),
     etaUnit: unitEta.default("MINUTES"),

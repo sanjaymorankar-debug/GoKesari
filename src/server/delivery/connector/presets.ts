@@ -283,7 +283,154 @@ const HYPERLOCAL_TEMPLATE: ConnectorPreset = {
   },
 };
 
-export const CONNECTOR_PRESETS: readonly ConnectorPreset[] = [SHIPROCKET, HYPERLOCAL_TEMPLATE];
+/**
+ * Shadowfax forward logistics (developer.shadowfax.in, read 01-Dec-2026; calls tried on Shadowfax's staging
+ * server the same day). Static token ("Authorization: Token <token>"), one token per environment. A failure
+ * comes back as HTTP 200 with message "Failure", hence okWhen. Repeating a client_order_id returns the same
+ * AWB under "AWB", so a repeated booking is safe. Shadowfax callbacks carry no signature: the webhook secret
+ * travels in the URL (?token=…). The rate calculator quotes any PIN pair; a PIN code Shadowfax does not serve
+ * is refused at booking ("Invalid Pickup Pincode …") and the next option is tried — set coverage to avoid it.
+ */
+function shadowfax(env: "staging" | "production"): ConnectorPreset {
+  const staging = env === "staging";
+  return {
+    key: staging ? "shadowfax-staging" : "shadowfax",
+    name: staging ? "Shadowfax (test server, for test.gokesari.com)" : "Shadowfax",
+    code: staging ? "SHADOWFAX_TEST" : "SHADOWFAX_FWD",
+    kind: "COURIER",
+    description:
+      "Shadowfax courier (forward logistics, marketplace orders): a Shadowfax rider collects the parcel from the shop; delivered PIN code to PIN code with an AWB and a label." +
+      (staging ? " Test server: no real pickup or delivery happens." : ""),
+    coverage: { codAllowed: true },
+    partnerSideSteps: [
+      `In the SFX 360 partner portal (shadowfax360.in) copy the ${staging ? "staging" : "production"} API token and enter it under Credentials here.`,
+      "Ask Shadowfax (account manager / partner portal) to set the forward callback URL to this partner's webhook URL followed by ?token=<the webhook secret entered here>, sending at least awb_number, status_id, remarks, rider_name and rider_contact.",
+      "Set coverage (PIN code prefixes) to the areas Shadowfax serves for seller pickup; an unserved pickup PIN code is refused at booking.",
+    ],
+    config: {
+      version: 1,
+      baseUrl: staging ? "https://dale.staging.shadowfax.in/api" : "https://dale.shadowfax.in/api",
+      credentialFields: [{ key: "apiToken", label: "API token (SFX 360 portal)", secret: true }],
+      auth: { type: "API_KEY", header: "Authorization", credential: "apiToken", prefix: "Token " },
+      constants: {},
+      operations: {
+        quote: {
+          name: "rate calculator",
+          method: "POST",
+          path: "/v1/clients/rate_calculator/",
+          body: { origin_pincode: "{{pickup.pincode}}", destination_pincode: "{{drop.pincode}}", service: "forward", weight: "{{order.weightKg}}" },
+          okWhen: { path: "message", equals: "Success" },
+          result: { fee: "shipping_rate", feeExtra: "gst", feeUnit: "RUPEES" },
+        },
+        book: {
+          // Shadowfax answers a repeated client_order_id with the AWB it already gave.
+          retrySafe: true,
+          steps: [
+            {
+              name: "create order",
+              method: "POST",
+              path: "/v3/clients/orders/",
+              body: {
+                order_type: "marketplace",
+                customer_details: {
+                  name: "{{drop.name}}",
+                  contact: "{{drop.phone10}}",
+                  address_line_1: "{{drop.address}}",
+                  city: "{{drop.city}}",
+                  state: "{{drop.state}}",
+                  pincode: "{{drop.pincode}}",
+                },
+                order_details: {
+                  client_order_id: "{{order.reference}}",
+                  product_value: "{{order.valueRupees}}",
+                  payment_mode: "{{order.paymentMode}}",
+                  cod_amount: "{{order.codRupees}}",
+                  order_service: "Regular",
+                  actual_weight: "{{order.weightKg}}",
+                },
+                pickup_details: {
+                  pickup_type: "seller",
+                  name: "{{pickup.name}}",
+                  contact: "{{pickup.phone10}}",
+                  address_line_1: "{{pickup.address}}",
+                  city: "{{pickup.city}}",
+                  pincode: "{{pickup.pincode}}",
+                },
+                return_details: {
+                  return_type: "seller",
+                  name: "{{pickup.name}}",
+                  contact: "{{pickup.phone10}}",
+                  address_line_1: "{{pickup.address}}",
+                  city: "{{pickup.city}}",
+                  pincode: "{{pickup.pincode}}",
+                },
+                product_details: { $each: "items", $item: { sku_name: "{{item.name}}", sku_id: "{{item.sku}}", price: "{{item.priceRupees}}", hsn_code: "{{item.hsn}}" } },
+              },
+              okWhen: { path: "message", equals: "Success" },
+              acceptErrorContaining: ["is already created with AWB"],
+              extract: { awb: "data.awb_number", awbExisting: "AWB" },
+            },
+            {
+              name: "shipping label",
+              method: "POST",
+              path: "/client/generate_label/",
+              body: { awb_number: "{{vars.awb ?? vars.awbExisting}}", file_type: "pdf" },
+              okWhen: { path: "message", equals: "Success" },
+              extract: { labelUrl: "data.label_url" },
+            },
+          ],
+          result: { externalRef: "{{vars.awb ?? vars.awbExisting}}", labelUrl: "{{vars.labelUrl}}", status: "ASSIGNED" },
+        },
+        track: {
+          name: "track by AWB",
+          method: "GET",
+          path: "/v4/clients/orders/{{booking.ref}}/track/",
+          result: { status: "order_details.status", riderName: "order_details.rider_name", riderPhone: "order_details.rider_contact" },
+        },
+        cancel: {
+          name: "cancel by AWB",
+          method: "POST",
+          path: "/v3/clients/orders/cancel/",
+          body: { request_id: "{{booking.ref}}", cancel_remarks: "{{reason}}" },
+        },
+      },
+      // Shadowfax status_id (forward OrderDetails.status, 35 values) → GoKesari.
+      statusMap: [
+        ...["new", "assigned_for_pickup", "assigned_for_seller_pickup", "seller_initiated_delay", "seller_not_contactable", "pickup_not_attempted", "pickup_on_hold"].map((value) => ({
+          value,
+          status: "ASSIGNED" as const,
+        })),
+        { value: "ofp", status: "AT_PICKUP" },
+        { value: "picked", status: "PICKED_UP" },
+        { value: "received_from_client_warehouse", status: "PICKED_UP" },
+        ...["recd_at_rev_hub", "recd_at_fwd_hub", "recd_at_fwd_dc", "pending_inscan", "pincode_updated", "assigned_for_delivery", "ofd", "cid", "nc", "na", "on_hold", "ewb_on_hold", "reopen_ndr"].map(
+          (value) => ({ value, status: "IN_TRANSIT" as const }),
+        ),
+        { value: "delivered", status: "DELIVERED" },
+        { value: "partially_delivered", status: "DELIVERED" },
+        { value: "cancelled", status: "CANCELLED" },
+        { value: "cancelled_by_customer", status: "CANCELLED" },
+        // Not in the documented list; Shadowfax staging gives it after our cancel call (01-Dec-2026).
+        { value: "cancelled_by_seller", status: "CANCELLED" },
+        ...["rts", "rts_in_process", "rts_nd", "rto", "rto_nd"].map((value) => ({ value, status: "RETURNING" as const })),
+        { value: "rts_d", status: "RETURNED" },
+        { value: "rto_d", status: "RETURNED" },
+        { value: "qc_failed", status: "FAILED" },
+        { value: "lost", status: "FAILED" },
+      ],
+      webhook: {
+        auth: { type: "HEADER_TOKEN", header: "x-gk-webhook-token" },
+        ref: "awb_number",
+        status: "status_id",
+        riderName: "rider_name",
+        riderPhone: "rider_contact",
+        reason: "remarks",
+      },
+    },
+  };
+}
+
+export const CONNECTOR_PRESETS: readonly ConnectorPreset[] = [SHIPROCKET, shadowfax("production"), shadowfax("staging"), HYPERLOCAL_TEMPLATE];
 
 export function presetByKey(key: string): ConnectorPreset | null {
   return CONNECTOR_PRESETS.find((p) => p.key === key) ?? null;

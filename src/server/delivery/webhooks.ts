@@ -12,7 +12,8 @@ import { deliveryBookings, deliveryWebhookLogs } from "@/server/db/hdms-schema";
 import { applyBookingUpdate } from "./bookings";
 import { adapterForProvider, getProvider, getProviderByWebhookSlug, webhookSecretFor } from "./providers/registry";
 
-const SENSITIVE = /phone|mobile|otp|email|address|name/i;
+// "contact" / "signature": Shadowfax sends rider_contact, recipient_info.contact and a signature image.
+const SENSITIVE = /phone|mobile|contact|otp|email|address|name|signature/i;
 
 /** Drops personal fields before a payload is stored in the log. */
 export function redactPayload(value: unknown, depth = 0): unknown {

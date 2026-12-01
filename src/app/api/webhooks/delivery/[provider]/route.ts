@@ -10,6 +10,8 @@ import { handleDeliveryWebhook } from "@/server/delivery/webhooks";
 
 export const dynamic = "force-dynamic";
 
+const WEBHOOK_TOKEN_HEADER = "x-gk-webhook-token";
+
 export async function POST(request: NextRequest, context: { params: Promise<{ provider: string }> }): Promise<NextResponse> {
   const { provider } = await context.params;
   try {
@@ -19,8 +21,14 @@ export async function POST(request: NextRequest, context: { params: Promise<{ pr
   }
   const rawBody = await request.text();
   if (rawBody.length > 256_000) return NextResponse.json({ error: "Payload too large." }, { status: 413 });
+  // A partner whose panel takes only a URL and cannot sign or add headers (Shadowfax) gets the webhook secret
+  // in the URL: ?token=<secret> is checked exactly like a header token (setup: HEADER_TOKEN, header
+  // x-gk-webhook-token). A header already sent wins.
+  const headers = new Headers(request.headers);
+  const urlToken = request.nextUrl.searchParams.get("token");
+  if (urlToken && !headers.has(WEBHOOK_TOKEN_HEADER)) headers.set(WEBHOOK_TOKEN_HEADER, urlToken.slice(0, 200));
   try {
-    const result = await handleDeliveryWebhook(provider, rawBody, request.headers);
+    const result = await handleDeliveryWebhook(provider, rawBody, headers);
     return NextResponse.json(result.body, { status: result.status });
   } catch (error) {
     console.error("[webhook:delivery] failed", provider, error instanceof Error ? error.message : error);
