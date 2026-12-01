@@ -264,6 +264,10 @@ export async function decideMoveRequest(id: string, input: { approve: boolean; n
     await audit(tx, actor, row, AUDIT_ACTIONS.REFERRAL_MOVE_DECIDED, { decision: "APPROVED", note, ...res });
     return row;
   });
+  // What is not earned yet follows the new team: work it out now, or a shop that paid and went live under its old
+  // code (e.g. GoKesari Direct, which earns nothing) never earns for the new team (01-Dec-2026: 3 of Dolke's 4 shops).
+  const { checkCommissionMilestonesSafely } = await import("./commission");
+  for (const shopId of movedShopIds) await checkCommissionMilestonesSafely(shopId, { id: actor.id, role: actor.role });
   return result;
 }
 

@@ -18,7 +18,7 @@
  * happen, and the existing approval, holds, reversals, payouts, TDS and statements apply unchanged.
  * Pure functions (componentAmount, oneTimeLines, recurringAmount) are shared with the simulator.
  */
-import { and, eq, isNotNull, lt, sql } from "drizzle-orm";
+import { and, eq, isNotNull, lt, ne, sql } from "drizzle-orm";
 
 import { monthsBetween, oneTimeLines, recurringAmount, ZERO_BASIS, BUDGET_NOTE, type BasisValues, type Payee } from "@/lib/dealer-scheme-math";
 import { schemeTermsSchema, type SchemeTerms } from "@/lib/dealer-schemes";
@@ -94,6 +94,14 @@ export async function accrueSchemeActivation(
     const [attribution] = await tx.select().from(shopAttributions).where(eq(shopAttributions.shopId, shop.id));
     if (!attribution || attribution.status !== "ACTIVE" || attribution.dealerId !== dealerId || attribution.matchKind === "DUPLICATE") return [];
     if (schemeExpired(scheme, new Date())) return [];
+    // Referral moves: commission already earned stays with whoever earned it, so a shop whose activation was
+    // earned by another dealer earns nothing more here.
+    const [earned] = await tx
+      .select({ id: dealerCommissionLedger.id })
+      .from(dealerCommissionLedger)
+      .where(and(eq(dealerCommissionLedger.shopId, shop.id), eq(dealerCommissionLedger.milestone, "ACTIVATED"), ne(dealerCommissionLedger.dealerId, dealerId), ne(dealerCommissionLedger.status, "REVERSED"), eq(dealerCommissionLedger.kind, "ACCRUAL")))
+      .limit(1);
+    if (earned) return [];
     const placement = await placementFor(tx, dealerId, salespersonId, shop.createdAt);
     const signer = placement.direct;
     // Above the signer: an agent under a lead → lead, then the dealer; a lead or a lone agent → the dealer.
