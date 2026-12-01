@@ -18,7 +18,7 @@ export interface CostAccessTicket {
   allowedUntil: string | null;
 }
 
-const day = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+const day = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
 
 export function CostAccessCard({ shopId, tickets }: { shopId: string; tickets: CostAccessTicket[] }) {
   const router = useRouter();
