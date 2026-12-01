@@ -90,6 +90,9 @@ export function RiderVerificationChecklist({
     );
   const docRow = (type: BackgroundDocType, label: string) => {
     const d = doc(type);
+    // Owner, 01-Dec-2026: rule riderVerification decides whether each document is needed (both off by default).
+    const required = type === "POLICE_VERIFICATION" ? gate.policeRequired : gate.characterRequired;
+    if (!d && !required) return <Row label={label} status={tr(T.notRequired, lang)} tone="success" href="/delivery-partner/documents" />;
     return d ? (
       <Row
         label={label}

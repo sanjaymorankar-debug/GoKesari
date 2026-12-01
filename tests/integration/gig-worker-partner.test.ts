@@ -360,6 +360,9 @@ describe("feature 3 — police verification form and character certificate", () 
 describe("feature 5 — Offline / Active / Ready toggle", () => {
   it("Active and Ready are blocked until KYC and police verification are approved", async () => {
     const { user, partner, adminActor } = await approvedRider();
+    // Owner, 01-Dec-2026: the documents are off by default; an admin can require them again.
+    await setRule("riderVerification", { requirePoliceVerification: true, requireCharacterCertificate: true }, adminActor);
+    expect(await isRiderBackgroundApproved(partner.id)).toBe(false);
     await expect(goOnline(user.id, 18.52, 73.85, "READY")).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("KYC") });
     await expect(goOnline(user.id, 18.52, 73.85, "ACTIVE")).rejects.toMatchObject({ code: "CONFLICT" });
 
@@ -372,7 +375,8 @@ describe("feature 5 — Offline / Active / Ready toggle", () => {
   });
 
   it("the toggle route takes offline / active / ready; an admin (not an operator) can override the gate", async () => {
-    const { user, partner, admin } = await approvedRider();
+    const { user, partner, admin, adminActor } = await approvedRider();
+    await setRule("riderVerification", { requirePoliceVerification: true }, adminActor);
     signInAs(user, "DELIVERY_PARTNER");
     const blocked = await call(statusRoute, "/api/delivery-partner/status", { method: "PATCH", body: { action: "ready", latitude: 18.52, longitude: 73.85 } });
     expect(blocked.status).toBe(409);
@@ -406,6 +410,24 @@ describe("feature 5 — Offline / Active / Ready toggle", () => {
     }
     await setAvailabilityOverride(partner.id, false, "receipt was not genuine", { id: admin.id, role: "ADMIN" });
     expect((await getAvailabilityGate((await db.query.deliveryPartners.findFirst({ where: eq(deliveryPartners.id, partner.id) }))!)).allowed).toBe(false);
+  });
+
+  it("by default (owner, 01-Dec-2026) police verification and the character certificate are not needed: KYC alone opens Ready", async () => {
+    const { user, partner } = await approvedRider();
+    expect(await isRiderBackgroundApproved(partner.id)).toBe(true);
+    const gate = await getAvailabilityGate(partner);
+    expect(gate).toMatchObject({ enforced: true, policeRequired: false, characterRequired: false, missing: ["PAN and Aadhaar verified (KYC)"] });
+    await verifyMyPan(user.id, { pan: PAN, consentGiven: true });
+    const started = await startMyAadhaarDigilocker(user.id, { consentGiven: true });
+    decideMockDigilocker(new URL(started.url!).searchParams.get("session")!, "approve");
+    await syncMyAadhaarDigilocker(user.id);
+    expect((await goOnline(user.id, 18.52, 73.85, "READY")).availability).toBe("READY");
+  });
+
+  it("with only the character certificate required, the gate asks for that alone", async () => {
+    const { partner, adminActor } = await approvedRider();
+    await setRule("riderVerification", { requireCharacterCertificate: true }, adminActor);
+    expect((await getAvailabilityGate(partner)).missing).toContain("character certificate approved");
   });
 
   it("with the gate rule off, approved partners go online as before", async () => {
