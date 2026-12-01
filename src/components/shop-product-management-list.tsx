@@ -23,6 +23,9 @@ export interface ShopListRow {
 /** What the list shows and filters on: the onboarding stage for a shop awaiting approval, else its status. */
 const shownStatus = (s: ShopListRow) => s.stage ?? s.status;
 
+/** The status the list opens on: live, approved shops (owner, 01-Dec-2026). */
+export const DEFAULT_STATUS = "APPROVED";
+
 /**
  * Admin "Shop Product Management" — select a shop (product management brief).
  *
@@ -33,7 +36,8 @@ const shownStatus = (s: ShopListRow) => s.stage ?? s.status;
  */
 export function ShopProductManagementList({ shops, canSuspend = false }: { shops: ShopListRow[]; canSuspend?: boolean }) {
   const [query, setQuery] = useState("");
-  const [status, setStatus] = useState("");
+  // Owner, 01-Dec-2026: open on the live (approved) shops; "All statuses" shows the rest.
+  const [status, setStatus] = useState(DEFAULT_STATUS);
 
   const filtered = shops.filter((s) => {
     if (status && shownStatus(s) !== status) return false;
@@ -45,7 +49,7 @@ export function ShopProductManagementList({ shops, canSuspend = false }: { shops
     return true;
   });
 
-  const statuses = Array.from(new Set(shops.map(shownStatus)));
+  const statuses = Array.from(new Set([DEFAULT_STATUS, ...shops.map(shownStatus)]));
 
   return (
     <div className="space-y-3">
