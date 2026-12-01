@@ -194,3 +194,24 @@ Owner, 01-Dec-2026: delivery partners no longer need the police verification for
 - `requireCharacterCertificate` — character certificate must be Approved.
 
 An admin turns either on again in Admin → Settings → riderVerification. PAN + Aadhaar KYC is still required while `gateAvailability` is on. Partners can still upload the documents (shown as optional), and the checklist reads "Not required" for one that is not needed and not uploaded.
+
+### Release record
+
+| Step | When (IST) | Where |
+|---|---|---|
+| Built and tested | 01-Dec-2026 | PR #763 (no migration) |
+| Merged into `staging` by the queue → `staging-verified` | 01-Dec-2026, 21.07 → 21.52 | PR #763 |
+| Production database check (nothing to migrate), merged into `main` | 01-Dec-2026, 21.56 | release PR #764, main `03ed9ce8` |
+| Live on gokesari.com (`/sw.js`), post-deploy check passed | 01-Dec-2026, 22.05 | gk-deploy, "Post-deploy check" |
+
+Checked on gokesari.com after the release (Admin settings API): `riderVerification` is not overridden and reads `gateAvailability: true`, `requirePoliceVerification: false`, `requireCharacterCertificate: false`.
+
+What a delivery partner sees now:
+
+- **Go Active / Ready:** needs only PAN and Aadhaar Verified (and an approved partner profile, as before).
+- **Documents page:** both uploads are marked optional.
+- **Checklist:** "Not required" for a document that is not needed and not uploaded; an uploaded one still shows its review status.
+
+To require a document again: Admin → Settings → `riderVerification` → set `requirePoliceVerification` and/or `requireCharacterCertificate` to `true` and save. The gate is checked when a partner switches to Active or Ready, so partners already online stay online until they next go online; an admin override for one partner (`availabilityOverrideAt`) still lets that partner through.
+
+Related, same day: rule `push` was switched ON on gokesari.com (provider `expo`, 01-Dec-2026 18.13 IST, owner), so delivery offers also reach partners signed in to the Android app as a phone notification. This settles the push half of "Completion SMS / push" above; a real push on a phone has not been checked yet.
