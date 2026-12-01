@@ -6,8 +6,9 @@
 import { describe, expect, it } from "vitest";
 
 import { parseStockItems } from "@/server/integrations/adapters/tally";
-import { busyAdapter, margAdapter } from "@/server/integrations/adapters/file";
+import { busyAdapter, margAdapter, shoperAdapter } from "@/server/integrations/adapters/file";
 import { rowsToItems } from "@/server/integrations/file-sync";
+import { readSheet } from "@/server/integrations/tabular";
 import { changedFields, resolveSoftwarePrice } from "@/server/integrations/pull";
 import { ADAPTERS } from "@/server/integrations/registry";
 
@@ -102,5 +103,33 @@ describe("file imports: purchase price column, Busy and Marg", () => {
     expect(busyAdapter.itemColumns.sku).toContain("alias");
     expect(margAdapter.itemColumns.name).toContain("product name");
     expect(busyAdapter.itemColumns.cost).toContain("purchase price");
+  });
+});
+
+describe("Shoper 9 (Tally retail POS) by file (owner 01-Dec-2026)", () => {
+  it("is its own software in the list, with Shoper's column names", () => {
+    expect(ADAPTERS.SHOPER.label).toBe("Shoper 9 (Tally retail POS)");
+    expect(ADAPTERS.SHOPER.transport).toBe("FILE");
+    expect(shoperAdapter.itemColumns.sku).toContain("stock no");
+    expect(shoperAdapter.itemColumns.stock).toContain("closing qty");
+    expect(shoperAdapter.itemColumns.cost).toContain("purchase price");
+  });
+
+  it('reads Shoper\'s "|" separated text export', async () => {
+    const text = "Stock No|Item Description|MRP|Selling Price|Closing Qty\nSH001|Cotton Shirt M|999|899|12\n";
+    const rows = await readSheet(Buffer.from(text), "CSV", 100);
+    expect(rows).toEqual([
+      ["Stock No", "Item Description", "MRP", "Selling Price", "Closing Qty"],
+      ["SH001", "Cotton Shirt M", "999", "899", "12"],
+    ]);
+    const { items } = rowsToItems(rows[0], rows.slice(1), { sku: "Stock No", name: "Item Description", mrp: "MRP", price: "Selling Price", stock: "Closing Qty" });
+    expect(items[0]).toMatchObject({ name: "Cotton Shirt M", mrpPaise: 99_900, pricePaise: 89_900, stock: 12 });
+  });
+
+  it("still reads comma, semicolon and tab files as before", async () => {
+    expect((await readSheet(Buffer.from("a,b\n1,2\n"), "CSV", 10))[1]).toEqual(["1", "2"]);
+    expect((await readSheet(Buffer.from("a;b\n1;2\n"), "CSV", 10))[1]).toEqual(["1", "2"]);
+    expect((await readSheet(Buffer.from("a\tb\n1\t2\n"), "CSV", 10))[1]).toEqual(["1", "2"]);
+    expect((await readSheet(Buffer.from("name,size|colour\nx,M|red\n"), "CSV", 10))[1]).toEqual(["x", "M|red"]);
   });
 });

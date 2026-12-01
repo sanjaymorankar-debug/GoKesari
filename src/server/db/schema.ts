@@ -6841,7 +6841,7 @@ export type ExcelUploadItem = typeof excelUploadItems.$inferSelect;
  * most one live connection. Credentials are stored encrypted (AES-256-GCM,
  * INTEGRATION_ENCRYPTION_KEY) and never returned by the API.
  */
-export const INTEGRATION_PROVIDERS = ["TALLY", "ODOO", "ZOHO_BOOKS", "MYBILLBOOK", "VYAPAR", "BUSY", "MARG", "EVITAL", "GENERIC_FILE"] as const;
+export const INTEGRATION_PROVIDERS = ["TALLY", "ODOO", "ZOHO_BOOKS", "MYBILLBOOK", "VYAPAR", "BUSY", "MARG", "SHOPER", "EVITAL", "GENERIC_FILE"] as const;
 export type IntegrationProvider = (typeof INTEGRATION_PROVIDERS)[number];
 
 export const shopIntegrations = pgTable(

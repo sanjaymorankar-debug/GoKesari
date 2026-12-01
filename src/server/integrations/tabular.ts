@@ -1,6 +1,6 @@
 /**
  * Reading and writing the spreadsheets file adapters exchange with the shop
- * (Module 2): Excel (.xlsx) or CSV in, Excel or CSV out. Files are small
+ * (Module 2): Excel (.xlsx) or CSV / text (comma, semicolon, tab or "|") in, Excel or CSV out. Files are small
  * (an item list, a month of invoices), so they are handled in memory.
  */
 import ExcelJS from "exceljs";
@@ -29,7 +29,10 @@ export async function readSheet(bytes: Buffer, type: SheetType, maxRows: number)
     if (text[0] === 0xef && text[1] === 0xbb && text[2] === 0xbf) text = text.subarray(3); // BOM
     const sample = text.subarray(0, 4096).toString("utf8");
     const firstLine = sample.split(/\r?\n/)[0] ?? "";
-    const delimiter = (firstLine.match(/;/g)?.length ?? 0) > (firstLine.match(/,/g)?.length ?? 0) ? ";" : firstLine.includes("\t") && !firstLine.includes(",") ? "\t" : ",";
+    // The separator used most in the heading row: comma, semicolon, tab or "|" (Shoper 9's
+    // text exports); a tie keeps the comma.
+    const count = (d: string) => firstLine.split(d).length - 1;
+    const delimiter = [";", "\t", "|"].reduce((best, d) => (count(d) > count(best) ? d : best), ",");
     try {
       async function* once() {
         yield text;
