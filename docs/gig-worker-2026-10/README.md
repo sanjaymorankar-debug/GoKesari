@@ -185,3 +185,12 @@ verification gate and 5 km zoning on from day one (owner's decision). Still to s
 - **Completion SMS / push** — an SMS provider (`SMS_PROVIDER`) and rule `push` on.
 - **Consent wording** — legal review of `RIDER_KYC_CONSENT_TEXT` (src/lib/gig/kyc.ts).
 - **iPhone build** — repository secret `EXPO_TOKEN` (the Android APKs build without it).
+
+## Update 01-Dec-2026: police verification and character certificate optional
+
+Owner, 01-Dec-2026: delivery partners no longer need the police verification form or the character certificate to go Active / Ready. Rule `riderVerification` has two switches, both **off** by default:
+
+- `requirePoliceVerification` — police verification form must be Approved.
+- `requireCharacterCertificate` — character certificate must be Approved.
+
+An admin turns either on again in Admin → Settings → riderVerification. PAN + Aadhaar KYC is still required while `gateAvailability` is on. Partners can still upload the documents (shown as optional), and the checklist reads "Not required" for one that is not needed and not uploaded.

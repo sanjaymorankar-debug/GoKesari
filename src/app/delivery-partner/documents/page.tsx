@@ -45,7 +45,7 @@ export default async function RiderBackgroundDocsPage() {
       <RiderBackgroundDocsForm
         documents={documents.map((d) => ({ ...d, createdAt: d.createdAt.toISOString() }))}
         slots={[
-          { docType: "POLICE_VERIFICATION", label: docLabel("POLICE_VERIFICATION"), required: true },
+          { docType: "POLICE_VERIFICATION", label: docLabel("POLICE_VERIFICATION"), required: rule.requirePoliceVerification },
           { docType: "CHARACTER_CERTIFICATE", label: docLabel("CHARACTER_CERTIFICATE"), required: rule.requireCharacterCertificate },
         ]}
         maxBytes={rule.maxDocumentBytes}
