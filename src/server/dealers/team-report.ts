@@ -330,7 +330,9 @@ export async function sendTeamReports(kind: Exclude<ReportPeriodKind, "MONTH">, 
     // also gets his team's numbers — so he is sent one when only his team was busy.
     const ownShops = await shopsInPeriod([dealer.id], period.from, period.to);
     const team = await superTeamLines(dealer.id, period.from, period.to);
-    if (!active(report) && !ownShops.length && !team.active) continue;
+    // Owner, 01-Dec-2026: every Monday every dealer gets last week's statement, even a quiet week (₹0); the daily
+    // report still goes only when something happened.
+    if (kind !== "WEEK" && !active(report) && !ownShops.length && !team.active) continue;
     all.started += report.totals.started;
     all.registered += report.totals.registered;
     summary.push({ label: dealer.legalName, value: `${report.totals.started} started, ${report.totals.registered} registered, ${inr(report.totals.commissionPaise)}` });

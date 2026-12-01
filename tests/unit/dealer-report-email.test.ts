@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import { renderDealerReportEmail, type DealerReportData } from "@/server/dealers/report-email";
-import { nextPayoutLabel } from "@/server/dealers/report-extras";
+import { financialYearToDate, nextPayoutLabel } from "@/server/dealers/report-extras";
 
 const ist = (iso: string) => new Date(`${iso}T12:00:00+05:30`);
 
@@ -26,6 +26,7 @@ const base: DealerReportData = {
   unpaidPaise: 51948,
   nextPayout: "5 Dec 2026",
   missing: ["PAN", "verified bank account"],
+  ytd: { label: "Financial year 2026-27 to date (Apr – Nov 2026)", paise: 51948 },
   dealerUrl: "https://gokesari.com/dealer",
 };
 
@@ -60,5 +61,23 @@ describe("nextPayoutLabel", () => {
   it("is this month's payout day until it passes, then next month's", () => {
     expect(nextPayoutLabel(5, ist("2026-12-01"))).toBe("5 Dec 2026");
     expect(nextPayoutLabel(5, ist("2026-12-06"))).toBe("5 Jan 2027");
+  });
+});
+
+describe("financial year to date", () => {
+  it("shows the year-to-date total in the statement", () => {
+    const { html, text } = renderDealerReportEmail(base);
+    expect(html).toContain("Financial year 2026-27 to date (Apr – Nov 2026)");
+    expect(text).toContain("Financial year 2026-27 to date (Apr – Nov 2026): ₹519.48");
+  });
+
+  it("runs from 1 April (IST) and crosses the calendar year", () => {
+    const nov = financialYearToDate(new Date("2026-11-30T18:30:00Z")); // 1 Dec 00.00 IST: November's report
+    expect(nov.start.toISOString()).toBe("2026-03-31T18:30:00.000Z");
+    expect(nov.label).toBe("Financial year 2026-27 to date (Apr – Nov 2026)");
+    const feb = financialYearToDate(new Date("2027-02-28T18:30:00Z"));
+    expect(feb.label).toBe("Financial year 2026-27 to date (Apr 2026 – Feb 2027)");
+    const apr = financialYearToDate(new Date("2027-04-30T18:30:00Z"));
+    expect(apr.label).toBe("Financial year 2027-28 to date (Apr 2027)");
   });
 });
