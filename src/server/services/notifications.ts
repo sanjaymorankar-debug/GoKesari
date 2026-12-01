@@ -79,6 +79,11 @@ export interface NotifyInput {
    */
   emailDetail?: EmailDetailRow[];
   /**
+   * A complete e-mail written by the caller (subject, plain text, HTML) instead of the template's — the dealer
+   * commission statement (owner, 01-Dec-2026). The in-app notice, SMS and push keep the template's short text.
+   */
+  emailContent?: { subject: string; text: string; html: string };
+  /**
    * When set, the notification is written at most once for this key. Used for
    * things like a single low-balance warning per threshold crossing.
    */
@@ -196,7 +201,9 @@ export async function notify(input: NotifyInput, client: DbClient = db): Promise
     if (outbound.length > 0) {
       const rules = await getRule("notifications");
       const short = renderEmail({ title, body, actionUrl: input.actionUrl, baseUrl: getEnv().AUTH_URL, lang: emailLang });
-      const email = input.emailDetail?.length
+      const email = input.emailContent
+        ? input.emailContent
+        : input.emailDetail?.length
         ? renderEmail({ title, body, actionUrl: input.actionUrl, baseUrl: getEnv().AUTH_URL, detail: input.emailDetail, lang: emailLang })
         : short;
       await client.insert(notificationDeliveries).values(

@@ -10,7 +10,9 @@ import { and, eq, gte, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
 
 import { addDays, todayIn } from "@/lib/dates";
 import { db } from "@/server/db";
-import { dealerCommissionLedger, dealers, shopAttributions, shops, superFranchiseeMembers, superFranchisees } from "@/server/db/schema";
+import { dealerCodes, dealerCommissionLedger, dealers, referralCodes, shopAttributions, shops, superFranchiseeMembers, superFranchisees, type Dealer } from "@/server/db/schema";
+import { getEnv } from "@/lib/env";
+import { renderDealerReportEmail, type DealerReportData, type DealerReportShop } from "./report-email";
 import { NOTIFICATION_TYPES } from "@/server/notifications/types";
 import { getFeatureFlag } from "@/server/services/feature-flags";
 import { notify } from "@/server/services/notifications";
@@ -148,20 +150,118 @@ export async function sendMonthlyReports(now: Date = new Date()): Promise<{ sent
     if (!dealer.userId) continue;
     const own = await shopsInPeriod([dealer.id], from, to);
     const { totalPaise } = await commissionInPeriod(dealer.id, from, to);
-    const team = await superTeamLines(dealer.id, from, to);
     const live = own.filter((s) => s.state === "LIVE").length;
     const started = own.filter((s) => s.state === "STARTED").length;
-    const detail: DetailLine[] = [{ label: label, value: `${live} shops live, ${started} registrations started, ${inr(totalPaise)} commission earned` }, ...shopLines(own), ...team.lines];
+    // Owner, 01-Dec-2026: the e-mail is a proper statement (report-email.ts); the in-app notice keeps the short text.
+    const statement = await dealerStatementEmail(dealer, "MONTH", from, to, label, now);
     await notify({
       userId: dealer.userId,
       type: NOTIFICATION_TYPES.DEALER_TEAM_REPORT,
       vars: { period: "Monthly", label: `${label} — ${dealer.legalName}`, started, registered: live, commission: inr(totalPaise) },
       actionUrl: "/dealer#team-performance",
       channels: ["EMAIL"],
-      emailDetail: detail,
+      emailContent: statement,
       dedupeKey: `dealer-monthly-report:${month}:${dealer.id}:${dealer.userId}`,
     });
     sent += 1;
   }
   return { sent };
+}
+
+/* ======================================================= the statement e-mail (owner, 01-Dec-2026) */
+
+/** The next payout day on or after today (IST), as "5 Dec 2026". */
+export function nextPayoutLabel(payoutDay: number, now: Date = new Date()): string {
+  const today = todayIn(ZONE, now);
+  const [y, m, dd] = today.split("-").map(Number);
+  const target = dd <= payoutDay ? new Date(Date.UTC(y, m - 1, payoutDay)) : new Date(Date.UTC(y, m, payoutDay));
+  return target.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+/**
+ * The numbers of one dealer's statement for [from, to): his shops (went live or started in the period, or earned in
+ * it — a commission line back-filled later shows its shop too), each with its fee and his commission on it; for a
+ * super franchisee his team's shops with his share; the balance not paid yet and what stops a payout.
+ */
+export async function dealerStatementData(dealer: Dealer, kind: DealerReportData["kind"], from: Date, to: Date, periodLabel: string, now: Date = new Date()): Promise<DealerReportData> {
+  const lines = await db
+    .select({ shopId: dealerCommissionLedger.shopId, entryType: dealerCommissionLedger.entryType, amountPaise: dealerCommissionLedger.amountPaise })
+    .from(dealerCommissionLedger)
+    .where(and(eq(dealerCommissionLedger.dealerId, dealer.id), ne(dealerCommissionLedger.status, "REVERSED"), gte(dealerCommissionLedger.createdAt, from), lt(dealerCommissionLedger.createdAt, to)));
+  const isSuper = (t: string | null) => t === "SUPER_FEE" || t === "SUPER_ORDER";
+  const own = new Map<string, number>();
+  const share = new Map<string, number>();
+  let ownPaise = 0;
+  let superPaise = 0;
+  for (const l of lines) {
+    const target = isSuper(l.entryType) ? share : own;
+    if (isSuper(l.entryType)) superPaise += l.amountPaise;
+    else ownPaise += l.amountPaise;
+    if (l.shopId) target.set(l.shopId, (target.get(l.shopId) ?? 0) + l.amountPaise);
+  }
+
+  const rowsFor = async (dealerIds: string[], earned: Map<string, number>) => {
+    if (!dealerIds.length) return [];
+    const inPeriod = or(and(gte(shopAttributions.activatedAt, from), lt(shopAttributions.activatedAt, to)), and(gte(shopAttributions.createdAt, from), lt(shopAttributions.createdAt, to)));
+    const ids = [...earned.keys()];
+    const rows = await db
+      .select({ id: shops.id, dealerId: shopAttributions.dealerId, name: shops.name, city: shops.city, fee: shops.feePaymentStatus, createdAt: shopAttributions.createdAt, activatedAt: shopAttributions.activatedAt, attrStatus: shopAttributions.status })
+      .from(shopAttributions)
+      .innerJoin(shops, eq(shops.id, shopAttributions.shopId))
+      .where(and(inArray(shopAttributions.dealerId, dealerIds), ids.length ? or(and(eq(shopAttributions.status, "ACTIVE"), inPeriod), inArray(shops.id, ids)) : and(eq(shopAttributions.status, "ACTIVE"), inPeriod)));
+    return rows
+      .map((r) => ({
+        dealerId: r.dealerId,
+        name: r.name,
+        city: r.city,
+        state: r.activatedAt ? ("LIVE" as const) : ("STARTED" as const),
+        at: r.activatedAt ?? r.createdAt,
+        feePaid: r.fee === "PAID",
+        commissionPaise: earned.get(r.id) ?? 0,
+      }))
+      .sort((a, b) => a.at.getTime() - b.at.getTime());
+  };
+
+  const shopRows: DealerReportShop[] = (await rowsFor([dealer.id], own)).map((r) => ({ name: r.name, city: r.city, state: r.state, at: r.at, feePaid: r.feePaid, commissionPaise: r.commissionPaise }));
+  const teamMembers = await superTeam(dealer.id);
+  const [sf] = await db.select({ status: superFranchisees.status }).from(superFranchisees).where(eq(superFranchisees.dealerId, dealer.id));
+  const names = new Map(teamMembers.map((t) => [t.id, t.name]));
+  const team = sf?.status === "ACTIVE" ? (await rowsFor(teamMembers.map((t) => t.id), share)).map(({ dealerId, ...s }) => ({ ...s, dealer: names.get(dealerId) ?? "team" })) : null;
+
+  const [unpaid] = await db
+    .select({ total: sql<number>`coalesce(sum(${dealerCommissionLedger.amountPaise}), 0)::bigint` })
+    .from(dealerCommissionLedger)
+    .where(and(eq(dealerCommissionLedger.dealerId, dealer.id), isNull(dealerCommissionLedger.payeeMemberId), sql`${dealerCommissionLedger.status} not in ('PAID', 'REVERSED')`));
+  const [code] = await db
+    .select({ code: referralCodes.code })
+    .from(dealerCodes)
+    .innerJoin(referralCodes, eq(referralCodes.id, dealerCodes.referralCodeId))
+    .where(and(eq(dealerCodes.dealerId, dealer.id), isNull(dealerCodes.salespersonId), eq(dealerCodes.kind, "DEALER"), eq(dealerCodes.status, "ACTIVE")))
+    .limit(1);
+  const { payeeStatus, payeeChecksApply, getCommissionSettings } = await import("./commission");
+  const status = await payeeStatus(db, dealer.id, null);
+  const missing = status.missing.length && (await payeeChecksApply(null)) ? status.missing : [];
+  const { payoutDayOfMonth } = await getCommissionSettings();
+
+  return {
+    kind,
+    periodLabel,
+    dealerName: dealer.legalName,
+    contactName: dealer.contactName,
+    code: code?.code ?? null,
+    shops: shopRows,
+    ownPaise,
+    team,
+    teamSize: teamMembers.length,
+    superPaise,
+    unpaidPaise: Number(unpaid?.total ?? 0),
+    nextPayout: nextPayoutLabel(payoutDayOfMonth, now),
+    missing,
+    dealerUrl: `${(getEnv().AUTH_URL ?? "https://gokesari.com").replace(/\/$/, "")}/dealer`,
+  };
+}
+
+/** The statement e-mail (subject, text, HTML) for notify's emailContent. */
+export async function dealerStatementEmail(dealer: Dealer, kind: DealerReportData["kind"], from: Date, to: Date, periodLabel: string, now: Date = new Date()) {
+  return renderDealerReportEmail(await dealerStatementData(dealer, kind, from, to, periodLabel, now));
 }
