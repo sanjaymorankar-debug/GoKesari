@@ -1,6 +1,6 @@
 /**
  * File adapters (Module 2): software without a confirmed public API —
- * myBillBook, Vyapar, Busy, Marg — and a generic one for any other software. The shop
+ * myBillBook, Vyapar, Busy, Marg, Shoper 9 — and a generic one for any other software. The shop
  * uploads its item export (Excel or CSV); a column-mapping screen ties its
  * columns to GoKesari's fields (presets below are only first guesses); and the
  * shop downloads its GoKesari sales, credit notes and stock-out as files.
@@ -90,5 +90,29 @@ export const margAdapter: FileAdapter = {
     price: ["rate", "sale rate", ...(COMMON.price ?? [])],
     hsn: ["hsn", ...(COMMON.hsn ?? [])],
     gstRate: ["gst %", ...(COMMON.gstRate ?? [])],
+  },
+};
+
+/**
+ * Tally Shoper 9 (retail POS, owner 01-Dec-2026): no public API and its SQL Server database layout
+ * is not published, so it syncs by its item / stock export (Excel, CSV or its "|" / tab text files).
+ * Shoper calls the item code "Stock No" and keeps size / colour as separate columns; the headings
+ * below are first guesses until a real export is seen (presetConfirmed stays false: the shop
+ * confirms the columns on the mapping screen, and GoKesari remembers its choice).
+ */
+export const shoperAdapter: FileAdapter = {
+  ...genericFileAdapter,
+  provider: "SHOPER",
+  label: "Shoper 9 (Tally retail POS)",
+  description: "Export your item list with stock from Shoper 9 (Excel, CSV or text) and upload it here; download your GoKesari sales to enter in Shoper.",
+  itemColumns: {
+    ...COMMON,
+    name: ["item description", "item desc", "stock description", "product description", ...(COMMON.name ?? [])],
+    sku: ["stock no", "stock no.", "stock number", "stockno", "item code", ...(COMMON.sku ?? [])],
+    stock: ["closing qty", "closing quantity", "bal qty", "balance qty", "balance quantity", "qty on hand", "stock in hand", ...(COMMON.stock ?? [])],
+    price: ["selling price", "rsp", "retail selling price", "sale price", ...(COMMON.price ?? [])],
+    cost: ["cost price", "landed cost", "purchase cost", ...(COMMON.cost ?? [])],
+    hsn: ["hsn code", "hsn", ...(COMMON.hsn ?? [])],
+    gstRate: ["tax %", "tax rate", "gst %", ...(COMMON.gstRate ?? [])],
   },
 };

@@ -125,7 +125,7 @@ export function FileSync({ shopId, label, recent, waiting, ticket }: { shopId: s
         <p className="text-sm text-ink-500">Export your items from {label} to Excel or CSV and upload the file. GoKesari matches them to your products and updates stock, prices and tax rates.</p>
         <input
           type="file"
-          accept=".xlsx,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          accept=".xlsx,.csv,.txt,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
           disabled={busy}
           onChange={(e) => {
             const f = e.target.files?.[0];

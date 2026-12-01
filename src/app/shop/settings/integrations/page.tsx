@@ -53,7 +53,7 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
     <div className="mx-auto max-w-3xl space-y-4">
       <PageHeader
         title="Accounting software"
-        description={`${shop.name} — connect Tally, Busy, Marg, Vyapar, myBillBook, Zoho Books, Odoo${evitalOn ? ", eVitalRx (pharmacies)" : ""} or any software that uses Excel. Delivered orders go to it as invoices; your stock and prices come from it.`}
+        description={`${shop.name} — connect Tally, Busy, Marg, Shoper 9, Vyapar, myBillBook, Zoho Books, Odoo${evitalOn ? ", eVitalRx (pharmacies)" : ""} or any software that uses Excel. Delivered orders go to it as invoices; your stock and prices come from it.`}
       />
       <IntegrationSettings
         shopId={shop.id}

@@ -3,7 +3,9 @@ name: Tally connector build
 # Builds the GoKesari Connector for TallyPrime (connector/tally) into one
 # Windows .exe with Node's single-executable-application support, adds the
 # WinSW service wrapper, and uploads a zip to the run's artifacts. Runs only
-# when the connector changes, or by hand.
+# when the connector changes, or by hand. On main it also publishes the zip on
+# the GitHub release `tally-connector`, which the Tally screen's "download the
+# GoKesari Connector" link points to (src/lib/tally-connector.ts).
 on:
   push:
     branches: [main, staging]
@@ -15,9 +17,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: connector-tally-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: windows-latest
+    permissions:
+      contents: write # the release upload on main only (step below)
     defaults:
       run:
         working-directory: connector/tally
@@ -54,3 +62,25 @@ jobs:
           name: gokesari-connector-windows-x64
           path: connector/tally/dist/
           retention-days: 30
+
+      - name: Zip for shops
+        shell: pwsh
+        run: Compress-Archive -Path dist/* -DestinationPath gokesari-tally-connector-windows-x64.zip -Force
+
+      - name: Publish the download (main only)
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "tally-connector"
+          gh release view $tag --repo "${{ github.repository }}" *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag --repo "${{ github.repository }}" --target "${{ github.sha }}" --latest=false `
+              --title "GoKesari Connector for TallyPrime" `
+              --notes "Windows connector between TallyPrime and GoKesari. Shops download it from Shop settings -> Integrations -> TallyPrime. Rebuilt automatically when connector/tally changes on main."
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
+          gh release upload $tag gokesari-tally-connector-windows-x64.zip --clobber --repo "${{ github.repository }}"
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Write-Host "Published: https://github.com/${{ github.repository }}/releases/download/$tag/gokesari-tally-connector-windows-x64.zip"
