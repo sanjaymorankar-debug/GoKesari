@@ -13,7 +13,8 @@ import { freshPage, freshRider } from "../lib/orders-helpers";
 import { expect, qa } from "../lib/record";
 
 qa("TC-RGR-010", "D-140: an approved rider with KYC and police verification outstanding reads 'You're approved — finish 2 more checks below to start delivering: …'", async ({ browser }) => {
-  return withRule("riderVerification", { gateAvailability: true }, async () => {
+  // Owner, 01-Dec-2026: the documents are off by default; this case requires the police form to keep "2 more checks".
+  return withRule("riderVerification", { gateAvailability: true, requirePoliceVerification: true }, async () => {
     const rule = await ruleValue("riderVerification");
     const police = rule.requireCharacterCertificate ? "police verification form and character certificate approved" : "police verification form approved";
     const expected = `You're approved — finish 2 more checks below to start delivering: PAN and Aadhaar verified (KYC); ${police}.`;

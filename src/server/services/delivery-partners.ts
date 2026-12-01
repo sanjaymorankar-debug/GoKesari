@@ -618,13 +618,17 @@ export interface AvailabilityGate {
   overridden: boolean;
   kycComplete: boolean;
   backgroundApproved: boolean;
+  /** Rule riderVerification: the police verification form / character certificate is required (owner, 01-Dec-2026: both off by default). */
+  policeRequired: boolean;
+  characterRequired: boolean;
   /** What is still needed, in the partner's words. */
   missing: string[];
 }
 
 /**
  * Gig worker flow (feature 5): Active and Ready need PAN and Aadhaar Verified
- * and the police verification form (and character certificate) Approved —
+ * and the background documents the rule requires Approved (police verification
+ * form / character certificate; owner, 01-Dec-2026: neither by default) —
  * unless rule riderVerification.gateAvailability is off or an admin overrode
  * the gate for this partner.
  */
@@ -637,7 +641,15 @@ export async function getAvailabilityGate(partner: Pick<DeliveryPartner, "id" | 
   const missing: string[] = [];
   if (!kycComplete) missing.push("PAN and Aadhaar verified (KYC)");
   if (!backgroundApproved) {
-    missing.push(rule.requireCharacterCertificate ? "police verification form and character certificate approved" : "police verification form approved");
+    const police = rule.requirePoliceVerification;
+    const character = rule.requireCharacterCertificate;
+    missing.push(
+      police && character
+        ? "police verification form and character certificate approved"
+        : police
+          ? "police verification form approved"
+          : "character certificate approved",
+    );
   }
   return {
     allowed: !rule.gateAvailability || overridden || missing.length === 0,
@@ -645,6 +657,8 @@ export async function getAvailabilityGate(partner: Pick<DeliveryPartner, "id" | 
     overridden,
     kycComplete,
     backgroundApproved,
+    policeRequired: rule.requirePoliceVerification,
+    characterRequired: rule.requireCharacterCertificate,
     missing,
   };
 }

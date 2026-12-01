@@ -173,10 +173,15 @@ export async function listMyBackgroundDocs(userId: string): Promise<BackgroundDo
   return rows.map(metaView);
 }
 
-/** Police verification (and, with the rule, the character certificate) Approved — half of the availability gate. */
+/** The background documents rule riderVerification requires (owner, 01-Dec-2026: none by default; admin can require either). */
+export function requiredBackgroundDocs(rule: { requirePoliceVerification: boolean; requireCharacterCertificate: boolean }): BackgroundDocType[] {
+  return [...(rule.requirePoliceVerification ? (["POLICE_VERIFICATION"] as const) : []), ...(rule.requireCharacterCertificate ? (["CHARACTER_CERTIFICATE"] as const) : [])];
+}
+
+/** The required background documents (rule riderVerification) Approved — half of the availability gate; true when none is required. */
 export async function isRiderBackgroundApproved(partnerId: string): Promise<boolean> {
-  const { requireCharacterCertificate } = await getRule("riderVerification");
-  const needed: BackgroundDocType[] = requireCharacterCertificate ? ["POLICE_VERIFICATION", "CHARACTER_CERTIFICATE"] : ["POLICE_VERIFICATION"];
+  const needed = requiredBackgroundDocs(await getRule("riderVerification"));
+  if (needed.length === 0) return true;
   const rows = await db
     .select({ docType: deliveryPartnerBackgroundDocs.docType })
     .from(deliveryPartnerBackgroundDocs)

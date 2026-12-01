@@ -221,7 +221,7 @@ qa("TC-RGR-009", "D-139: a 'Verified' board entry reads 'Not verified' (no green
 
 /* ------------------------------------------------------------------ D-140 */
 
-const CHECKS = ["PAN and Aadhaar verified (KYC)", "police verification form and character certificate approved", "police verification form approved"];
+const CHECKS = ["PAN and Aadhaar verified (KYC)", "police verification form and character certificate approved", "police verification form approved", "character certificate approved"];
 
 qa("TC-RGR-010", "D-140: an approved rider with checks outstanding reads 'You're approved — finish N more checks below to start delivering: …' with the right N", async ({ browser }) => {
   const seen: string[] = [];
