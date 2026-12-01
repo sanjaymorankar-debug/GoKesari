@@ -8,9 +8,10 @@
  */
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Alert, Badge, Button, Card, Field, inputClass } from "@/components/ui";
+import { TALLY_CONNECTOR_DOWNLOAD_URL } from "@/lib/tally-connector";
 
 export interface ProviderInfo {
   provider: string;
@@ -139,6 +140,10 @@ export function IntegrationSettings({ shopId, providers, integration, tokens, re
     zohoOutcome?.outcome === "connected" ? "Zoho Books is connected." : null,
   );
   const [newToken, setNewToken] = useState<string | null>(null);
+  // The site's own address for the install command (filled in after the page loads).
+  const [origin, setOrigin] = useState("");
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- reads the browser address once
+  useEffect(() => setOrigin(window.location.origin), []);
   const [webhook, setWebhook] = useState<string | null>(null);
   const base = `/api/shops/${shopId}/integration`;
 
@@ -250,8 +255,16 @@ export function IntegrationSettings({ shopId, providers, integration, tokens, re
           <ol className="list-decimal space-y-1 pl-5 text-sm text-ink-700">
             <li>In TallyPrime: F1 Help → Settings → Connectivity → TallyPrime acts as <b>Both</b>, port <b>9000</b>.</li>
             <li>Press <b>New connector token</b> below and copy it.</li>
-            <li>Install the GoKesari Connector on the computer where Tally runs and paste the token (ask GoKesari support for the installer).</li>
-            <li>Keep Tally open with your company loaded. This page shows “Connector online” within a minute.</li>
+            <li>
+              On the Windows computer where Tally runs, <a className="font-semibold text-kesari-700 underline" href={TALLY_CONNECTOR_DOWNLOAD_URL} rel="noopener noreferrer">download the GoKesari Connector</a> (zip) and unzip it to <code>C:\GoKesari\Connector</code>. If Windows warns about it, choose <b>More info → Run anyway</b>.
+            </li>
+            <li>
+              Open <b>Command Prompt as administrator</b> and run:
+              <code className="mt-1 block whitespace-pre-wrap break-all rounded bg-cream-100 p-2 text-xs text-ink-900">
+                cd C:\GoKesari\Connector{"\n"}install.cmd {origin || "https://gokesari.com"} {newToken ?? "<your token>"}
+              </code>
+            </li>
+            <li>Keep Tally open with your company loaded. This page shows “Connector online” within a minute. No user ID or password is needed: the token is the connector’s key.</li>
           </ol>
           {newToken ? (
             <Alert tone="success" title="Copy this token now — it is shown only once">
