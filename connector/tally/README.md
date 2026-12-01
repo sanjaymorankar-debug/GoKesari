@@ -20,7 +20,9 @@ this computer). Nothing on your computer is opened to the internet.
 2. In GoKesari: **Shop settings → Integrations → TallyPrime**. Enter the
    company name exactly as in Tally and the ledger names, then press
    **New connector token**. Copy the token (it is shown once).
-3. Unzip this folder to `C:\GoKesari\Connector`.
+3. Download the connector from the same page (**download the GoKesari Connector**)
+   and unzip it to `C:\GoKesari\Connector`. Windows may warn that it is from an
+   unknown publisher: **More info → Run anyway**.
 4. Right-click **Command Prompt → Run as administrator**, then:
    ```
    cd C:\GoKesari\Connector
