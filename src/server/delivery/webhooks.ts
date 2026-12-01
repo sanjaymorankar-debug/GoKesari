@@ -54,9 +54,40 @@ export async function handleDeliveryWebhook(providerCode: string, rawBody: strin
     return { status: 401, body: { error: "Invalid signature." } };
   }
 
-  const events = adapter.parseWebhook(rawBody);
-  const { reallocateAfterBookingEnded } = await import("./allocation");
   const results: { eventId: string; result: string }[] = [];
+  // docs/shadowfax-2026-12: a partner with return pickups posts their callbacks to the same URL. Events whose
+  // reference is a courier return pickup are read with the reverse status table and applied to the return.
+  const returnRefs = new Set<string>();
+  if (adapter.reverse) {
+    const { applyReturnCourierUpdate, courierPickupByRef } = await import("./return-courier");
+    for (const ev of adapter.reverse.parseWebhook(rawBody)) {
+      const pickup = await courierPickupByRef(code, ev.externalRef);
+      if (!pickup) continue;
+      returnRefs.add(ev.externalRef);
+      const eventId = `r:${ev.eventId}`.slice(0, 120);
+      const [claimed] = await db
+        .insert(deliveryWebhookLogs)
+        .values({ providerCode: code, eventId, signatureValid: true, result: "RECEIVED", payload: parsedForLog })
+        .onConflictDoNothing()
+        .returning({ id: deliveryWebhookLogs.id });
+      if (!claimed) {
+        results.push({ eventId, result: "DUPLICATE" });
+        continue;
+      }
+      try {
+        const r = await applyReturnCourierUpdate(pickup.id, { status: ev.status, reason: ev.reason, riderName: ev.riderName, source: "WEBHOOK" });
+        const result = `RETURN_${r.changed ? "APPLIED" : "IGNORED"}:${ev.status}`;
+        await db.update(deliveryWebhookLogs).set({ result }).where(eq(deliveryWebhookLogs.id, claimed.id));
+        results.push({ eventId, result });
+      } catch (error) {
+        await db.delete(deliveryWebhookLogs).where(eq(deliveryWebhookLogs.id, claimed.id));
+        throw error;
+      }
+    }
+  }
+
+  const events = adapter.parseWebhook(rawBody).filter((ev) => !returnRefs.has(ev.externalRef));
+  const { reallocateAfterBookingEnded } = await import("./allocation");
   for (const ev of events) {
     const [claimed] = await db
       .insert(deliveryWebhookLogs)

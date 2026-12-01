@@ -28,6 +28,8 @@ export interface ShipmentItem {
   units: number;
   pricePaise: number;
   hsn: string | null;
+  /** Return pickups (docs/shadowfax-2026-12): why the customer returns this item. */
+  reason?: string | null;
 }
 
 export interface ShipmentSpec {
@@ -146,6 +148,18 @@ export interface DeliveryProviderAdapter {
   parseWebhook(rawBody: string): ProviderEvent[];
   /** delivery-partner-hub-2026-11: registers the shop as a pickup point once (courier partners). */
   registerPickup?(ctx: ProviderContext, req: BookRequest): Promise<{ externalName: string; externalId: string | null }>;
+  /**
+   * docs/shadowfax-2026-12: return pickups (reverse logistics) — the partner collects goods from the customer
+   * (req.pickup) and brings them to the shop (req.drop). Present only when the partner's setup has a reverse
+   * section; statuses use the reverse status table.
+   */
+  reverse?: {
+    quote(ctx: ProviderContext, req: QuoteRequest): Promise<QuoteResult>;
+    book(ctx: ProviderContext, req: BookRequest): Promise<BookResult>;
+    track(ctx: ProviderContext, externalRef: string, data?: Record<string, unknown> | null): Promise<TrackResult>;
+    cancel(ctx: ProviderContext, externalRef: string, reason: string, data?: Record<string, unknown> | null): Promise<{ cancelled: boolean }>;
+    parseWebhook(rawBody: string): ProviderEvent[];
+  };
 }
 
 /** Thrown for a call that must not be retried (bad request, refused, not integrated). */

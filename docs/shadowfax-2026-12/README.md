@@ -69,5 +69,35 @@ PIN, tracking, cancel). `--prod --quote-only` only asks a price on production (n
 - Callback field names are configured per client by Shadowfax: confirm they send the fields in §3.5.
 - Webhook registration: account manager or SFX 360 portal (the docs say both).
 - Numeric API rate limits (not published).
+- Return pickups: the staging server refuses to cancel a return pickup ("Order is being processed. Please try
+  cancelling after sometime", still after 45 minutes), and accepted a pickup from 411001, which its own
+  serviceability lists as not served. Confirm both on production.
+
+## 6. Return pickups (reverse logistics, owner 01-Dec-2026)
+
+An approved return whose goods must be collected can be collected by Shadowfax instead of a GoKesari rider.
+Same partner, same token, same webhook URL; the setup's `reverse` section holds the return calls and their own
+status table (code: `src/server/delivery/return-courier.ts`, migration `0244_return_pickup_courier`, rollback
+`scripts/rollback-0244-return-pickup-courier.sql`).
+
+| Step | Shadowfax call | GoKesari |
+|---|---|---|
+| Price | `POST /v1/clients/rate_calculator/` service `reverse` (₹79 + ₹14.22 GST on staging) | Shop / admin: return → **Book courier pickup** lists every partner with return pickups and its price |
+| Book | `POST /v1/clients/pickup/orders/` — customer = pickup, shop = return to seller, `client_order_id` = return number, `qc_required: false` (the shop inspects) | Pickup booked (no rider is offered it), return **Pickup assigned**, customer and shop told the AWB. A repeat gives the same AWB. If GoKesari cannot save the booking it cancels it at Shadowfax. |
+| Track | `GET /v4/clients/requests/<AWB>` (display names, e.g. "Out For Pickup") | Every 5 minutes for pickups without a recent callback |
+| Cancel | `POST /v2/clients/requests/mark_cancel` | **Cancel courier pickup** (before collection), and automatically when the return is cancelled. A refusal leaves the pickup booked and says so. |
+
+| Shadowfax (callback `status_id` / tracking name) | Return |
+|---|---|
+| new, assigned_for_pickup, cid, nc, na, on_hold, reopen | Pickup assigned (Shadowfax retries failed attempts) |
+| ofp / Out For Pickup | Rider on the way |
+| picked | **Pickup completed** (customer and shop told) |
+| recd_at_rev_hub, recd_at_dc, rts_in_process, bag / hub scans | Pickup completed; courier "on the way to the shop" |
+| rts_d, rto_d / Returned To Client | Pickup completed; courier "delivered to the shop" — the shop is asked to press **Goods received** and inspect |
+| cancelled… before collection | Pickup failed, return back to **Approved** (book again, a rider, or customer drop-off) |
+| qc_failed, lost | Before collection as above; after collection the shop is told and support follows up |
+
+The customer sees the courier and the AWB (no handover code, no time picker — Shadowfax sets the pickup time);
+the shop and staff also see the charge. Nothing changes for returns collected by GoKesari riders.
 
 Test results: [TEST_REPORT.md](TEST_REPORT.md).

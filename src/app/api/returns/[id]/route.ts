@@ -11,6 +11,7 @@ import { z } from "zod";
 
 import { ok, parseBody, route, type RouteContext } from "@/server/api/handler";
 import { requireUser } from "@/server/authz/guards";
+import { bookReturnCourier, cancelReturnCourier } from "@/server/delivery/return-courier";
 import { completePickupByOperator, retryPickup, scheduleReturnPickup } from "@/server/services/return-pickups";
 import {
   approveReturn,
@@ -40,6 +41,9 @@ const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("issue_refund") }),
   z.object({ action: z.literal("retry_pickup") }),
   z.object({ action: z.literal("complete_pickup"), note: z.string().min(5).max(500) }),
+  // docs/shadowfax-2026-12: courier return pickup (shop / staff).
+  z.object({ action: z.literal("book_courier"), providerCode: z.string().trim().min(2).max(40) }),
+  z.object({ action: z.literal("cancel_courier"), reason: z.string().max(300).optional() }),
 ]);
 
 export const GET = route(async (_request: NextRequest, context: RouteContext<{ id: string }>) => {
@@ -87,6 +91,13 @@ export const PATCH = route(async (request: NextRequest, context: RouteContext<{ 
       await completePickupByOperator(id, user, body.note);
       break;
     }
+    // The courier service lets only the shop owner and staff act (a customer gets "not found").
+    case "book_courier":
+      await bookReturnCourier(id, body.providerCode, user);
+      break;
+    case "cancel_courier":
+      await cancelReturnCourier(id, user, body.reason ?? "");
+      break;
   }
   // The case as this caller sees it (same as GET), never the raw rows: those
   // carry the customer's address, staff ids and the pickup's handover code.
