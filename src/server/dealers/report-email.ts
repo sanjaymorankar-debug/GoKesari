@@ -45,6 +45,11 @@ export interface DealerReportData {
   superPaise: number;
   /** All commission earned and not paid out yet, to date. */
   unpaidPaise: number;
+  /**
+   * Owner, 01-Dec-2026: what the dealer earned in the Indian financial year (1 April onwards) up to the end of this
+   * period, after reversals — "Financial year 2026-27 to date (Apr – Nov 2026)".
+   */
+  ytd: { label: string; paise: number };
   /** "5 Dec 2026": the next payout day. */
   nextPayout: string;
   /** What stops a payout ("PAN", "verified bank account", …); empty when ready. */
@@ -108,6 +113,7 @@ export function renderDealerReportEmail(d: DealerReportData): { subject: string;
         ]
       : []),
     "",
+    `${d.ytd.label}: ${inr(d.ytd.paise)}`,
     `Earned and not paid yet: ${inr(d.unpaidPaise)}`,
     payoutLine,
     "",
@@ -164,7 +170,8 @@ export function renderDealerReportEmail(d: DealerReportData): { subject: string;
       "",
       `<tr>${td("From your shops")}${td(inr(d.ownPaise), true)}</tr>` +
         (d.team ? `<tr>${td("Super franchisee share from your team")}${td(inr(d.superPaise), true)}</tr>` : "") +
-        `<tr><td style="padding:10px;background:${SOFT};font-weight:700;color:${INK};font-size:15px">Total for ${esc(d.periodLabel)}</td><td style="padding:10px;background:${SOFT};font-weight:700;color:${BRAND};font-size:15px;text-align:right;white-space:nowrap">${inr(total)}</td></tr>`,
+        `<tr><td style="padding:10px;background:${SOFT};font-weight:700;color:${INK};font-size:15px">Total for ${esc(d.periodLabel)}</td><td style="padding:10px;background:${SOFT};font-weight:700;color:${BRAND};font-size:15px;text-align:right;white-space:nowrap">${inr(total)}</td></tr>` +
+        `<tr>${td(`<strong>${esc(d.ytd.label)}</strong>`)}${td(inr(d.ytd.paise), true, true)}</tr>`,
     );
 
   const balance =

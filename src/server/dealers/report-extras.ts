@@ -170,6 +170,21 @@ export async function sendMonthlyReports(now: Date = new Date()): Promise<{ sent
 
 /* ======================================================= the statement e-mail (owner, 01-Dec-2026) */
 
+/**
+ * The Indian financial year (1 April – 31 March) that contains the last day of [from, to): its start as an instant and
+ * the label "Financial year 2026-27 to date (Apr – Nov 2026)".
+ */
+export function financialYearToDate(to: Date): { start: Date; label: string } {
+  const last = new Date(to.getTime() - 1);
+  const ist = todayIn(ZONE, last);
+  const [y, m] = ist.split("-").map(Number);
+  const fy = m >= 4 ? y : y - 1;
+  const start = new Date(`${fy}-04-01T00:00:00${OFFSET}`);
+  const month = (d: Date) => d.toLocaleDateString("en-IN", { month: "short", timeZone: ZONE });
+  const range = fy !== y ? `Apr ${fy} – ${month(last)} ${y}` : m === 4 ? `Apr ${y}` : `Apr – ${month(last)} ${y}`;
+  return { start, label: `Financial year ${fy}-${String((fy + 1) % 100).padStart(2, "0")} to date (${range})` };
+}
+
 /** The next payout day on or after today (IST), as "5 Dec 2026". */
 export function nextPayoutLabel(payoutDay: number, now: Date = new Date()): string {
   const today = todayIn(ZONE, now);
@@ -228,6 +243,11 @@ export async function dealerStatementData(dealer: Dealer, kind: DealerReportData
   const names = new Map(teamMembers.map((t) => [t.id, t.name]));
   const team = sf?.status === "ACTIVE" ? (await rowsFor(teamMembers.map((t) => t.id), share)).map(({ dealerId, ...s }) => ({ ...s, dealer: names.get(dealerId) ?? "team" })) : null;
 
+  const fyd = financialYearToDate(to);
+  const [ytd] = await db
+    .select({ total: sql<number>`coalesce(sum(${dealerCommissionLedger.amountPaise}), 0)::bigint` })
+    .from(dealerCommissionLedger)
+    .where(and(eq(dealerCommissionLedger.dealerId, dealer.id), ne(dealerCommissionLedger.status, "REVERSED"), gte(dealerCommissionLedger.createdAt, fyd.start), lt(dealerCommissionLedger.createdAt, to)));
   const [unpaid] = await db
     .select({ total: sql<number>`coalesce(sum(${dealerCommissionLedger.amountPaise}), 0)::bigint` })
     .from(dealerCommissionLedger)
@@ -255,6 +275,7 @@ export async function dealerStatementData(dealer: Dealer, kind: DealerReportData
     teamSize: teamMembers.length,
     superPaise,
     unpaidPaise: Number(unpaid?.total ?? 0),
+    ytd: { label: fyd.label, paise: Number(ytd?.total ?? 0) },
     nextPayout: nextPayoutLabel(payoutDayOfMonth, now),
     missing,
     dealerUrl: `${(getEnv().AUTH_URL ?? "https://gokesari.com").replace(/\/$/, "")}/dealer`,
