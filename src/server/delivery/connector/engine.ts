@@ -71,6 +71,8 @@ export function buildContext(
       isCod: s.codPaise > 0,
       cod: s.codPaise > 0 ? 1 : 0,
       paymentMethod: s.codPaise > 0 ? "COD" : "Prepaid",
+      /** Lower-case form some partners require ("cod" / "prepaid", e.g. Shadowfax). */
+      paymentMode: s.codPaise > 0 ? "cod" : "prepaid",
       weightGrams: s.weightGrams,
       weightKg: Math.round(weightKg * 1000) / 1000,
       itemCount: s.itemCount,
@@ -248,7 +250,10 @@ async function send(rt: ConnectorRuntime, spec: RequestSpec, ctx: Context, opts:
   if (spec.okWhen) {
     const v = getPath(json, spec.okWhen.path);
     if (String(v) !== String(spec.okWhen.equals) && !accepts) {
-      throw new ProviderError(`${label}: partner refused — ${partnerMessage(json, text) || `${spec.okWhen.path} is ${String(v)}`}.`, "REJECTED", false, response.status);
+      // Partners that answer 200 with message "Failure" put the reason under errors (Shadowfax).
+      const errors = getPath(json, "errors");
+      const detail = typeof errors === "string" && errors.trim() ? errors.replace(/\s+/g, " ").trim().slice(0, 240) : partnerMessage(json, text);
+      throw new ProviderError(`${label}: partner refused — ${detail || `${spec.okWhen.path} is ${String(v)}`}.`, "REJECTED", false, response.status);
     }
   }
   return { status: response.status, json, text, accepted: accepts && !response.ok };
@@ -284,8 +289,9 @@ export async function connectorQuote(rt: ConnectorRuntime, req: QuoteRequest): P
       const s = getPath(e, r.serviceable);
       if (s === false || s === 0 || s === "false" || s === "0" || s === "no") continue;
     }
-    const fee = feeToPaise(getPath(e, r.fee), r.feeUnit);
-    if (fee == null) continue;
+    const base = feeToPaise(getPath(e, r.fee), r.feeUnit);
+    if (base == null) continue;
+    const fee = base + ((r.feeExtra ? feeToPaise(getPath(e, r.feeExtra), r.feeUnit) : null) ?? 0);
     const eta = r.eta ? etaToMinutes(getPath(e, r.eta), r.etaUnit) : null;
     const id = r.serviceId ? getPath(e, r.serviceId) : null;
     const name = r.serviceName ? getPath(e, r.serviceName) : null;
