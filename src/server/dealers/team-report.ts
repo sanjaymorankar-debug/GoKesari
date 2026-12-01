@@ -304,7 +304,7 @@ export async function sendTeamReports(kind: Exclude<ReportPeriodKind, "MONTH">, 
   const summary: { label: string; value: string }[] = [];
   const all = { started: 0, registered: 0 };
   const { shopLines, shopsInPeriod, superTeamLines } = await import("./report-extras");
-  const send = async (userId: string, report: TeamReport, scope: string, extra: { label: string; value: string }[] = []) => {
+  const send = async (userId: string, report: TeamReport, scope: string, extra: { label: string; value: string }[] = [], emailContent?: { subject: string; text: string; html: string }) => {
     await notify({
       userId,
       type: NOTIFICATION_TYPES.DEALER_TEAM_REPORT,
@@ -318,6 +318,7 @@ export async function sendTeamReports(kind: Exclude<ReportPeriodKind, "MONTH">, 
       actionUrl: "/dealer#team-performance",
       channels: ["EMAIL"],
       emailDetail: [...reportLines(report), ...extra],
+      emailContent,
       dedupeKey: `dealer-team-report:${kind}:${period.fromDate}:${scope}:${userId}`,
     });
     sent += 1;
@@ -333,7 +334,12 @@ export async function sendTeamReports(kind: Exclude<ReportPeriodKind, "MONTH">, 
     all.started += report.totals.started;
     all.registered += report.totals.registered;
     summary.push({ label: dealer.legalName, value: `${report.totals.started} started, ${report.totals.registered} registered, ${inr(report.totals.commissionPaise)}` });
-    if (dealer.userId) await send(dealer.userId, report, dealer.legalName, [...shopLines(ownShops), ...team.lines]);
+    // Owner, 01-Dec-2026: the dealer's own e-mail is the commission statement (report-extras.ts → report-email.ts).
+    if (dealer.userId) {
+      const { dealerStatementEmail } = await import("./report-extras");
+      const statement = await dealerStatementEmail(dealer, kind, period.from, period.to, period.label, now);
+      await send(dealer.userId, report, dealer.legalName, [...shopLines(ownShops), ...team.lines], statement);
+    }
     const leads = await db.select().from(dealerSalespeople).where(and(eq(dealerSalespeople.dealerId, dealer.id), eq(dealerSalespeople.teamRole, "TEAM_LEAD"), eq(dealerSalespeople.status, "ACTIVE")));
     for (const lead of leads) {
       if (!lead.userId) continue;
