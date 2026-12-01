@@ -426,6 +426,111 @@ function shadowfax(env: "staging" | "production"): ConnectorPreset {
         riderPhone: "rider_contact",
         reason: "remarks",
       },
+      // Return pickups (Shadowfax reverse logistics): customer → shop ("return to seller"). Tried on Shadowfax
+      // staging 01-Dec-2026: create, repeat (same AWB), track. Quality check at the door is off (the shop inspects).
+      reverse: {
+        quote: {
+          name: "return rate calculator",
+          method: "POST",
+          path: "/v1/clients/rate_calculator/",
+          body: { origin_pincode: "{{pickup.pincode}}", destination_pincode: "{{drop.pincode}}", service: "reverse", weight: "{{order.weightKg}}" },
+          okWhen: { path: "message", equals: "Success" },
+          result: { fee: "shipping_rate", feeExtra: "gst", feeUnit: "RUPEES" },
+        },
+        book: {
+          // A repeated client_order_id returns the same AWB (tried on staging).
+          retrySafe: true,
+          steps: [
+            {
+              name: "place return pickup",
+              method: "POST",
+              path: "/v1/clients/pickup/orders/",
+              body: {
+                customer_details: {
+                  name: "{{pickup.name}}",
+                  contact: "{{pickup.phone10}}",
+                  address: "{{pickup.address}}",
+                  city: "{{pickup.city}}",
+                  state: "{{pickup.state}}",
+                  pincode: "{{pickup.pincode}}",
+                },
+                return_details: {
+                  return_type: "seller",
+                  name: "{{drop.name}}",
+                  contact: "{{drop.phone10}}",
+                  address: "{{drop.address}}",
+                  city: "{{drop.city}}",
+                  pincode: "{{drop.pincode}}",
+                },
+                order_details: {
+                  client_order_id: "{{order.reference}}",
+                  price: "{{order.valueRupees}}",
+                  total_amount: "{{order.valueRupees}}",
+                  actual_weight: "{{order.weightKg}}",
+                },
+                sku_details: {
+                  $each: "items",
+                  $item: { sku_name: "{{item.name}}", sku_id: "{{item.sku}}", price: "{{item.priceRupees}}", hsn_code: "{{item.hsn}}", return_reason: "{{item.reason}}", qc_required: false },
+                },
+              },
+              okWhen: { path: "message", equals: "Success" },
+              extract: { awb: "data.awb_number", awbExisting: "client_request_id" },
+            },
+          ],
+          result: { externalRef: "{{vars.awb ?? vars.awbExisting}}", status: "ASSIGNED" },
+        },
+        track: {
+          name: "track return pickup",
+          method: "GET",
+          path: "/v4/clients/requests/{{booking.ref}}",
+          // Reverse tracking gives display names ("Out For Pickup"); callbacks give status ids ("ofp").
+          result: { status: "status" },
+        },
+        cancel: {
+          name: "cancel return pickup",
+          method: "POST",
+          path: "/v2/clients/requests/mark_cancel",
+          body: { request_id: "{{booking.ref}}", cancel_remarks: "{{reason}}" },
+        },
+        statusMap: [
+          // Waiting for the pickup (failed attempts are retried by Shadowfax).
+          ...["new", "assigned_for_pickup", "Assigned", "cid", "nc", "Not Contactable", "na", "Not Attempted", "on_hold", "On Hold", "reopen"].map((value) => ({
+            value,
+            status: "ASSIGNED" as const,
+          })),
+          { value: "ofp", status: "AT_PICKUP" },
+          { value: "Out For Pickup", status: "AT_PICKUP" },
+          { value: "picked", status: "PICKED_UP" },
+          // On the way back to the shop.
+          ...[
+            "recd_at_rev_hub",
+            "Received",
+            "recd_at_dc",
+            "Received at Return DC",
+            "Pending Inscan",
+            "pending_inscan",
+            "Item added to Bag",
+            "Bag In Transit",
+            "Bag Received",
+            "Bag Received at Via",
+            "Bag in transit for return",
+            "rts_in_process",
+            "In Transit for RTS",
+            "In Transit for RTO",
+            "Received at RTS destination hub",
+            "Return Shipment Out for Delivery",
+            "Return to Seller initiated",
+            "rts_nd",
+            "rto_nd",
+            "Undelivered",
+          ].map((value) => ({ value, status: "IN_TRANSIT" as const })),
+          { value: "rts_d", status: "DELIVERED" },
+          { value: "rto_d", status: "DELIVERED" },
+          { value: "Returned To Client", status: "DELIVERED" },
+          ...["cancelled", "Cancelled", "cancelled_by_customer", "cancelled_by_seller"].map((value) => ({ value, status: "CANCELLED" as const })),
+          ...["qc_failed", "QC Failed", "lost", "Lost"].map((value) => ({ value, status: "FAILED" as const })),
+        ],
+      },
     },
   };
 }

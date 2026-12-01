@@ -76,6 +76,20 @@ async function main() {
     await step("cancel COD again", () => adapter.cancel(ctx, cod.externalRef, "again", null));
   }
   await step("track unknown AWB", () => adapter.track(ctx, "SF00000000000", null));
+
+  // Return pickups (reverse): customer → shop. The request is the forward one with pickup and drop swapped.
+  const rev = adapter.reverse!;
+  const ret = (n: string): BookRequest => {
+    const r = request(n, 0);
+    return { ...r, pickup: r.drop, drop: r.pickup, shipment: { ...r.shipment, orderNumber: `test_RT-${run}-${n}`, items: r.shipment.items!.map((i) => ({ ...i, reason: "MISSING_ITEM" })) } };
+  };
+  await step("return: quote", () => rev.quote(ctx, ret("Q")));
+  const r1 = (await step("return: book pickup", () => rev.book(ctx, ret("R")))) as { externalRef: string } | null;
+  await step("return: book again (same return number)", () => rev.book(ctx, ret("R")));
+  if (r1) {
+    await step("return: track", () => rev.track(ctx, r1.externalRef, null));
+    await step("return: cancel", () => rev.cancel(ctx, r1.externalRef, "GoKesari connector test", null));
+  }
 }
 
 void main();

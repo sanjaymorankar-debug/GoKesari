@@ -13,7 +13,21 @@ import {
   type ReturnStatus,
 } from "@/lib/return-states";
 import { formatQuantity } from "@/lib/money";
+import type { ReturnCourierOption } from "@/server/delivery/return-courier";
 import type { ReturnDetail } from "@/server/services/returns";
+
+/** Courier return pickup status (docs/shadowfax-2026-12), in GoKesari words. */
+const COURIER_STATUS: Record<string, string> = {
+  CREATED: "booked",
+  SEARCHING: "booked",
+  ASSIGNED: "booked, waiting for the courier",
+  AT_PICKUP: "courier on the way to the customer",
+  PICKED_UP: "collected from the customer",
+  IN_TRANSIT: "on the way to the shop",
+  DELIVERED: "delivered to the shop",
+  CANCELLED: "cancelled",
+  FAILED: "failed",
+};
 
 const TONE: Partial<Record<ReturnStatus, "success" | "danger" | "warning" | "info" | "neutral">> = {
   REJECTED: "danger",
@@ -37,6 +51,7 @@ export function ReturnCase({ detail }: { detail: ReturnDetail }) {
   const [refund, setRefund] = useState("");
   const [when, setWhen] = useState("");
   const [open, setOpen] = useState<string | null>(null);
+  const [couriers, setCouriers] = useState<ReturnCourierOption[] | null>(null);
 
   async function act(body: Record<string, unknown>) {
     setBusy(true);
@@ -55,6 +70,20 @@ export function ReturnCase({ detail }: { detail: ReturnDetail }) {
     setOpen(null);
     setNote("");
     router.refresh();
+  }
+
+  async function loadCouriers() {
+    setOpen("courier");
+    setCouriers(null);
+    setError(null);
+    const res = await fetch(`/api/returns/${ret.id}/courier-options`);
+    const payload = await res.json().catch(() => null);
+    if (!res.ok) {
+      setError(payload?.error?.message ?? "Could not load the courier partners.");
+      setCouriers([]);
+      return;
+    }
+    setCouriers(payload?.data?.options ?? payload?.options ?? []);
   }
 
   const can = (action: string) => detail.actions.includes(action);
@@ -109,7 +138,38 @@ export function ReturnCase({ detail }: { detail: ReturnDetail }) {
       {ret.decisionNote ? <Alert tone={status === "REJECTED" ? "danger" : "info"}>{ret.decisionNote}</Alert> : null}
       {ret.inspectionNote ? <p className="text-sm text-ink-600">Inspection: {ret.inspectionNote}</p> : null}
 
-      {detail.pickup && ["PENDING", "OFFERED", "ACCEPTED", "EN_ROUTE"].includes(detail.pickup.status) ? (
+      {detail.pickup?.courier ? (
+        <div className="rounded-lg bg-cream-100 px-3 py-2 text-sm text-ink-700" data-testid="return-courier">
+          <p>
+            Courier pickup: <span className="font-medium">{detail.pickup.courier.providerCode}</span> · AWB{" "}
+            <span className="font-mono">{detail.pickup.courier.awb}</span> ·{" "}
+            <span data-testid="return-courier-status">{COURIER_STATUS[detail.pickup.courier.status ?? "ASSIGNED"] ?? detail.pickup.courier.status}</span>
+            {detail.pickup.courier.updatedAt
+              ? ` · ${new Date(detail.pickup.courier.updatedAt).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Kolkata" })}`
+              : ""}
+          </p>
+          {detail.pickup.courier.note ? <p className="mt-1 text-xs text-ink-500">{detail.pickup.courier.note}</p> : null}
+          {"feePaise" in detail.pickup.courier && detail.pickup.courier.feePaise != null ? (
+            <p className="mt-1 text-xs text-ink-500">
+              Courier charge <Money paise={detail.pickup.courier.feePaise} />
+            </p>
+          ) : null}
+          <div className="mt-1 flex flex-wrap gap-3 text-xs">
+            {"labelUrl" in detail.pickup.courier && detail.pickup.courier.labelUrl ? (
+              <a className="underline" href={detail.pickup.courier.labelUrl} target="_blank" rel="noopener noreferrer">
+                Shipping label
+              </a>
+            ) : null}
+            {detail.pickup.courier.trackingUrl ? (
+              <a className="underline" href={detail.pickup.courier.trackingUrl} target="_blank" rel="noopener noreferrer">
+                Track with the courier
+              </a>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
+      {detail.pickup && !detail.pickup.courier && ["PENDING", "OFFERED", "ACCEPTED", "EN_ROUTE"].includes(detail.pickup.status) ? (
         <div className="rounded-lg bg-cream-100 px-3 py-2 text-sm text-ink-700" data-testid="return-pickup">
           <p>
             Pickup:{" "}
@@ -182,6 +242,16 @@ export function ReturnCase({ detail }: { detail: ReturnDetail }) {
                 Find a rider again
               </Button>
             ) : null}
+            {can("book_courier") ? (
+              <Button size="sm" variant="secondary" disabled={busy} onClick={() => void loadCouriers()}>
+                Book courier pickup
+              </Button>
+            ) : null}
+            {can("cancel_courier") ? (
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => act({ action: "cancel_courier", reason: "Cancelled by the shop" })}>
+                Cancel courier pickup
+              </Button>
+            ) : null}
             {can("complete_pickup") ? (
               <Button size="sm" variant="secondary" disabled={busy} onClick={() => setOpen(open === "complete_pickup" ? null : "complete_pickup")}>
                 Complete pickup manually
@@ -250,6 +320,38 @@ export function ReturnCase({ detail }: { detail: ReturnDetail }) {
                   Reject — no refund
                 </Button>
               </div>
+            </div>
+          ) : null}
+
+          {open === "courier" ? (
+            <div className="space-y-2" data-testid="return-courier-options">
+              {couriers === null ? (
+                <p className="text-sm text-ink-500">Asking the courier partners for prices…</p>
+              ) : couriers.length === 0 ? (
+                <p className="text-sm text-ink-500">No courier partner for return pickups is switched on.</p>
+              ) : (
+                <ul className="divide-y divide-cream-100 text-sm">
+                  {couriers.map((c) => (
+                    <li key={c.providerCode} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                      <span>
+                        <span className="font-medium text-ink-900">{c.name}</span>{" "}
+                        {c.serviceable ? (
+                          c.feePaise != null ? (
+                            <span className="text-ink-600">
+                              · <Money paise={c.feePaise} /> incl. GST
+                            </span>
+                          ) : null
+                        ) : (
+                          <span className="text-xs text-ink-500">· {c.reason ?? "not available"}</span>
+                        )}
+                      </span>
+                      <Button size="sm" disabled={busy || !c.serviceable} onClick={() => act({ action: "book_courier", providerCode: c.providerCode })}>
+                        Book {c.name}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           ) : null}
 

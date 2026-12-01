@@ -238,3 +238,77 @@ describe("Shadowfax callbacks", () => {
     expect(e).toMatchObject({ riderName: "Ravi", riderPhone: "98XXXXXX10", reason: "Out for delivery" });
   });
 });
+
+/* ------------------------------------------------- return pickups (reverse) */
+
+describe("Shadowfax return pickups through the universal connector", () => {
+  beforeEach(() => resetConnectorCaches());
+  const rev = (overrides: Partial<Record<string, (s: Seen) => Reply>> = {}) =>
+    fakeShadowfax({
+      "/api/v1/clients/pickup/orders/": () => ({
+        status: 200,
+        json: { message: "Success", data: { client_order_id: "RT-ABC123", awb_number: "R10757424713", status: "new", pickup_type: "regular" }, errors: null },
+      }),
+      "/api/v4/clients/requests/R10757424713": () => ({ status: 200, json: { client_request_id: "R10757424713", status: "Out For Pickup", pickup_request_state_histories: [] } }),
+      "/api/v2/clients/requests/mark_cancel": () => ({ status: 200, json: { responseMsg: "Request has been marked as cancelled", responseCode: 200 } }),
+      ...overrides,
+    });
+  const adapterWith = (fetchFn: typeof fetch) => connectorAdapter("SHADOWFAX_TEST", 1, sfx, { fetchFn, checkUrl: async () => undefined });
+  // pickup = the customer, drop = the shop; reference = the return number.
+  const ret: BookRequest = {
+    ...req,
+    pickup: req.drop,
+    drop: req.pickup,
+    shipment: { ...req.shipment, orderNumber: "RT-ABC123", codPaise: 0, items: req.shipment.items!.map((i) => ({ ...i, reason: "DAMAGED" })) },
+  };
+
+  it("has a reverse section", () => {
+    expect(adapterWith(rev().fetchFn).reverse).toBeTruthy();
+  });
+
+  it("quotes the return rate (service reverse) with GST", async () => {
+    const { seen, fetchFn } = rev({
+      "/api/v1/clients/rate_calculator/": () => ({ status: 200, json: { message: "Success", zone: "CD", shipping_rate: "79.00", gst: "14.22" } }),
+    });
+    expect(await adapterWith(fetchFn).reverse!.quote(ctx, ret)).toMatchObject({ serviceable: true, feePaise: 9322 });
+    expect(seen[0].body).toMatchObject({ service: "reverse", origin_pincode: "411045", destination_pincode: "411045" });
+  });
+
+  it("places a return-to-seller pickup without door QC", async () => {
+    const { seen, fetchFn } = rev();
+    const b = await adapterWith(fetchFn).reverse!.book(ctx, ret);
+    expect(b.externalRef).toBe("R10757424713");
+    expect(seen[0].url).toBe("https://dale.staging.shadowfax.in/api/v1/clients/pickup/orders/");
+    expect(seen[0].body).toMatchObject({
+      customer_details: { name: "Asha", contact: "9822054321", address: "5 Baner Road, Pune", pincode: "411045", city: "Pune" },
+      return_details: { return_type: "seller", name: "Kesari Store", contact: "9822012345", address: "12 Baner Road, Pune", pincode: "411045" },
+      order_details: { client_order_id: "RT-ABC123", price: 540, total_amount: 540, actual_weight: 1.2 },
+    });
+    expect((seen[0].body!.sku_details as unknown[])[0]).toEqual({ sku_name: "Basmati 1kg", sku_id: "SKU1", price: 340, hsn_code: "1006", return_reason: "DAMAGED", qc_required: false });
+    expect(seen).toHaveLength(1);
+  });
+
+  it("tracks by display name and cancels by AWB", async () => {
+    const { seen, fetchFn } = rev();
+    const a = adapterWith(fetchFn);
+    expect((await a.reverse!.track(ctx, "R10757424713")).status).toBe("AT_PICKUP");
+    expect(await a.reverse!.cancel(ctx, "R10757424713", "Shop cancelled")).toEqual({ cancelled: true });
+    expect(seen[1]).toMatchObject({ url: "https://dale.staging.shadowfax.in/api/v2/clients/requests/mark_cancel", body: { request_id: "R10757424713", cancel_remarks: "Shop cancelled" } });
+  });
+
+  it("a cancel Shadowfax refuses (400 'being processed') is not cancelled", async () => {
+    const { fetchFn } = rev({
+      "/api/v2/clients/requests/mark_cancel": () => ({ status: 400, json: { responseMsg: "Order is being processed. Please try cancelling after sometime", responseCode: 400 } }),
+    });
+    expect(await adapterWith(fetchFn).reverse!.cancel(ctx, "R10757424713", "x")).toEqual({ cancelled: false });
+  });
+
+  it("reads return callbacks with the reverse table: delivered to the shop is DELIVERED, not RETURNED", () => {
+    const a = adapterWith(rev().fetchFn);
+    const ev = (status_id: string) => a.reverse!.parseWebhook(JSON.stringify({ awb_number: "R10757424713", status_id, remarks: "r" }))[0]?.status;
+    expect([ev("new"), ev("ofp"), ev("picked"), ev("recd_at_rev_hub"), ev("rts_in_process"), ev("rts_d")]).toEqual(["ASSIGNED", "AT_PICKUP", "PICKED_UP", "IN_TRANSIT", "IN_TRANSIT", "DELIVERED"]);
+    expect([ev("nc"), ev("cancelled_by_customer"), ev("qc_failed"), ev("lost")]).toEqual(["ASSIGNED", "CANCELLED", "FAILED", "FAILED"]);
+    // The forward table still reads rts_d as a returned delivery.
+    expect(a.parseWebhook(JSON.stringify({ awb_number: "SF1", status_id: "rts_d" }))[0].status).toBe("RETURNED");
+  });
+});

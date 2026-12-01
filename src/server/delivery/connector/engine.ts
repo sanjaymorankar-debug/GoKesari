@@ -88,6 +88,7 @@ export function buildContext(
       pricePaise: i.pricePaise,
       priceRupees: Math.round(i.pricePaise) / 100,
       hsn: i.hsn ?? "",
+      reason: i.reason ?? "",
     }));
     const pickup: Record<string, unknown> = { ...party(req.pickup), shopId: book.shopId ?? "", shopCode: book.shopCode ?? "" };
     pickup.locationName =
@@ -475,10 +476,37 @@ export function connectorParseWebhook(config: ConnectorConfig, rawBody: string):
 
 /* ------------------------------------------------------------------- adapter */
 
+/**
+ * docs/shadowfax-2026-12: the setup as seen by a return pickup — the reverse calls and the reverse status table
+ * in place of the forward ones (sign-in, base URL, constants and webhook fields stay shared). A reverse setup
+ * without its own price call reuses the forward one (pickup = customer, drop = shop).
+ */
+export function reverseView(config: ConnectorConfig): ConnectorConfig | null {
+  const r = config.reverse;
+  if (!r) return null;
+  return {
+    ...config,
+    operations: { quote: r.quote ?? config.operations.quote, book: r.book, track: r.track, cancel: r.cancel },
+    statusMap: r.statusMap,
+    reverse: undefined,
+  };
+}
+
 /** The adapter for one partner's approved setup. */
 export function connectorAdapter(code: string, version: number, config: ConnectorConfig, overrides: Partial<Pick<ConnectorRuntime, "fetchFn" | "checkUrl">> = {}): DeliveryProviderAdapter {
   const rt = (ctx: ProviderContext): ConnectorRuntime => ({ code, version, config, credentials: ctx.credentials, timeoutMs: ctx.timeoutMs, ...overrides });
+  const rev = reverseView(config);
+  const rrt = (ctx: ProviderContext): ConnectorRuntime => ({ ...rt(ctx), config: rev! });
   return {
+    reverse: rev
+      ? {
+          quote: (ctx, req) => connectorQuote(rrt(ctx), req),
+          book: (ctx, req) => connectorBook(rrt(ctx), req),
+          track: (ctx, ref, data) => connectorTrack(rrt(ctx), ref, data),
+          cancel: (ctx, ref, reason, data) => connectorCancel(rrt(ctx), ref, reason, data),
+          parseWebhook: (raw) => connectorParseWebhook(rev, raw).events,
+        }
+      : undefined,
     code,
     integrated: true,
     bookRetrySafe: config.operations.book.retrySafe,
