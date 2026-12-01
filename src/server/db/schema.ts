@@ -7047,6 +7047,28 @@ export const integrationImports = pgTable(
 );
 
 /** The column mapping a shop last used for a file layout, offered again next time. */
+/*
+ * Owner 01-Dec-2026: a shop's purchase prices (from its software) are shown to GoKesari support only
+ * for a support ticket the shop owner approved (0243). Ends when the owner stops it, after 7 days,
+ * or when the ticket is resolved / closed. shop_id: no foreign key (seller and customer tables).
+ */
+export const integrationCostAccess = pgTable(
+  "integration_cost_access",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    shopId: uuid("shop_id").notNull(),
+    ticketId: uuid("ticket_id")
+      .notNull()
+      .references(() => supportTickets.id, { onDelete: "cascade" }),
+    approvedBy: uuid("approved_by").references(() => users.id, { onDelete: "set null" }),
+    approvedAt: timestamp("approved_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("integration_cost_access_shop_ticket_unique").on(t.shopId, t.ticketId)],
+);
+export type IntegrationCostAccess = typeof integrationCostAccess.$inferSelect;
+
 export const integrationColumnMappings = pgTable(
   "integration_column_mappings",
   {

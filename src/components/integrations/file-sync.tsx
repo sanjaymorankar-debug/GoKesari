@@ -33,7 +33,8 @@ interface RecentUpload {
   appliedAt: string | null;
 }
 
-export function FileSync({ shopId, label, recent, waiting }: { shopId: string; label: string; recent: RecentUpload[]; waiting: number }) {
+/** `ticket`: support staff's approved ticket number, so the preview includes the purchase price column. */
+export function FileSync({ shopId, label, recent, waiting, ticket }: { shopId: string; label: string; recent: RecentUpload[]; waiting: number; ticket?: string | null }) {
   const router = useRouter();
   const base = `/api/shops/${shopId}/integration`;
   const [upload, setUpload] = useState<Upload | null>(null);
@@ -48,7 +49,7 @@ export function FileSync({ shopId, label, recent, waiting }: { shopId: string; l
   useEffect(() => {
     if (!upload?.running) return;
     const timer = setInterval(async () => {
-      const res = await fetch(`${base}/imports/${upload.id}`);
+      const res = await fetch(`${base}/imports/${upload.id}${ticket ? `?ticket=${encodeURIComponent(ticket)}` : ""}`);
       if (!res.ok) return;
       const next = (await res.json()) as Upload;
       if (!next.running) {
@@ -58,7 +59,7 @@ export function FileSync({ shopId, label, recent, waiting }: { shopId: string; l
       }
     }, 3000);
     return () => clearInterval(timer);
-  }, [upload, base, router]);
+  }, [upload, base, router, ticket]);
 
   async function send(file: File) {
     setBusy(true);
