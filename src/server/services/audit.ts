@@ -261,6 +261,7 @@ export const AUDIT_ACTIONS = {
   CUSTOMER_REFERRAL_REVERSED: "customer_referral.reversed", // D-25: a fraudulent reward taken back
   CUSTOMER_REFERRAL_REFUSED: "customer_referral.refused", // someone tried their own code (risk rule REFERRAL_ABUSE)
   PRODUCT_REMOVED: "shop_product.removed",
+  PRODUCT_RESTORED: "shop_product.restored",
 
   /* ---------------------------------------------- product creation & approval */
   GLOBAL_PRODUCT_CREATED: "product.created",

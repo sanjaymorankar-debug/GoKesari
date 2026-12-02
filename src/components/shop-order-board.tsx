@@ -330,12 +330,13 @@ function BoardCard({
         {error ? <Alert tone="danger">{error}</Alert> : null}
       </div>
 
-      <div className="flex items-center justify-between gap-3 border-t border-cream-100 px-4 py-3">
-        <div className="flex items-center gap-2">
+      {/* Phone: the big button across the card, call and More actions under it; wider screens: one row. */}
+      <div className="flex flex-wrap items-center gap-2 border-t border-cream-100 px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2">
           {order.customerPhone ? (
             <a
               href={`tel:${order.customerPhone}`}
-              className="flex h-11 items-center gap-1 rounded-xl border border-[var(--gk-line)] px-3 text-sm font-semibold text-ink-900"
+              className="flex h-11 items-center gap-1 whitespace-nowrap rounded-xl border border-[var(--gk-line)] px-3 text-sm font-semibold text-ink-900"
               data-testid="board-call-customer"
             >
               <span aria-hidden>📞</span> {tr(T.callCustomer, lang)}
@@ -346,7 +347,7 @@ function BoardCard({
               href={`tel:+91${riderPhone}`}
               aria-label={tr(T.call, lang)}
               title={tr(T.call, lang)}
-              className="flex h-11 items-center gap-1 rounded-xl border border-[var(--gk-line)] px-3 text-sm font-semibold text-ink-900"
+              className="flex h-11 items-center gap-1 whitespace-nowrap rounded-xl border border-[var(--gk-line)] px-3 text-sm font-semibold text-ink-900"
               data-testid="board-call"
             >
               <span aria-hidden>🛵</span> {tr(T.rider, lang)}
@@ -360,7 +361,7 @@ function BoardCard({
           type="button"
           disabled={busy || action.kind === "state"}
           onClick={() => run(action)}
-          className={`h-11 min-w-[9rem] rounded-xl px-5 text-sm font-bold disabled:cursor-default ${tone} ${busy ? "opacity-60" : ""}`}
+          className={`order-first h-12 w-full rounded-xl px-5 text-base font-bold sm:order-none sm:ml-auto sm:h-11 sm:w-auto sm:min-w-[9rem] sm:text-sm disabled:cursor-default ${tone} ${busy ? "opacity-60" : ""}`}
           data-testid="board-action"
           data-action={action.kind === "state" || action.kind === "details" ? `state:${action.key}` : action.key}
         >
