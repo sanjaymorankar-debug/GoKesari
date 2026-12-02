@@ -100,13 +100,14 @@ async function accountEmailForPhone(phoneE164: string): Promise<string | null> {
 }
 
 /**
- * Test site (owner, 28 Nov / 02 Dec 2026): no phone gets an SMS. The mock SMS is e-mailed to the account's own
- * e-mail (the one it signs in with) and to every SMS_MOCK_EMAIL_TO inbox, the code in the subject.
+ * Test site (owner, 28 Nov / 02 Dec 2026): no phone gets an SMS. With SMS_MOCK_EMAIL_TO set, the mock SMS is
+ * e-mailed to the account's own e-mail (the one it signs in with) and to every listed inbox, the code in the subject.
  * Sent after the outbox row, never awaited: a full mail quota leaves the code on /admin/test-messages.
  */
 function emailMockSmsCopy(to: string, body: string, accountEmail?: string | null): void {
+  // Off unless SMS_MOCK_EMAIL_TO lists an inbox (test.gokesari.com); development and tests read the outbox only.
   const targets = mockSmsEmailTargets();
-  if (isProductionSite(getEnv())) return;
+  if (targets.length === 0) return;
   void (async () => {
     const own = accountEmail && !isPlaceholderEmail(accountEmail) ? accountEmail : await accountEmailForPhone(to).catch(() => null);
     for (const recipient of mockSmsRecipients(own, targets)) {
