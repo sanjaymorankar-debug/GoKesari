@@ -398,7 +398,9 @@ function planRow(f: ImportFields, mergedFields: ImportFields[], ctx: PlanContext
     messages.push("This product was removed from your shop earlier; it will be listed again.");
   }
   if (!f.sku) messages.push("No SKU: one will be generated (GK-…).");
-  if (q.last == null) messages.push("No quantity: the product is not orderable until stock is set.");
+  const packList = parsePackList(f.packSize);
+  if (packList) messages.push(`Will be sold in packs: ${packList.map((p) => p.label).join(", ")} (food shops; prices can be set later).`);
+  else if (q.last == null) messages.push("No quantity: the product is not orderable until stock is set.");
   return { ...base, matchType: res.product ? res.matchType : "NEW", plan: { ...plan, outcome: "create", currentQty: listing?.deleted ? listing.onlineStock : null }, status: "ready", sku: f.sku ?? null, messages };
 }
 
