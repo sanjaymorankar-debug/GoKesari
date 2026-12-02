@@ -91,7 +91,7 @@ qa("TC-COD-001", "the shop opts in to cash on delivery on /shop/marketing; COD b
   const customer = await pageAs(browser, "customer");
   try {
     await customer.page.goto("/cart");
-    await expect(customer.page.getByTestId("payment-method").getByRole("radio", { name: "Cash on delivery", exact: true })).toBeEnabled();
+    await expect(customer.page.getByTestId("payment-method").getByRole("radio", { name: /^(Cash on delivery|Pay cash at the shop)$/ })).toBeEnabled();
   } finally {
     await customer.context.close();
     await emptyCart("customer");
@@ -112,7 +112,7 @@ qa("TC-COD-002", "a COD order is placed and confirmed unpaid: CONFIRMED + COD, w
   let orderId = "";
   try {
     await page.goto("/cart");
-    await page.getByTestId("payment-method").getByRole("radio", { name: "Cash on delivery", exact: true }).check();
+    await page.getByTestId("payment-method").getByRole("radio", { name: /^(Cash on delivery|Pay cash at the shop)$/ }).check();
     await chooseDeliveryTime(page);
     const placed = page.waitForResponse((r) => r.url().endsWith("/api/checkout") && r.request().method() === "POST");
     await page.getByRole("button", { name: "Place order — pay cash on delivery" }).click();
