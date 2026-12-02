@@ -373,7 +373,7 @@ describe("zone status — Admin control", () => {
     await setAllocationStatus(ab.id, "TERMINATED", "breach (test)", admin);
     expect((await zoneView(Z7)).status).toBe("AVAILABLE");
     const log = await db.select().from(franchiseNotificationLog).where(sql`${franchiseNotificationLog.kind} like ${`ZONE_STATUS:${Z7}:%`}`);
-    expect(log.some((l) => l.recipient === "ceo@agtci.com")).toBe(true);
+    expect(log.some((l) => l.recipient === "ceo@gokesari.com")).toBe(true);
   });
 
   it("a change scheduled for a future IST time is applied by the job at that time, not before", async () => {
@@ -399,7 +399,7 @@ describe("zone status — Admin control", () => {
     const { config } = await franchiseConfig();
     await sendReminders(noon, config);
     const log = await db.select().from(franchiseNotificationLog).where(and(eq(franchiseNotificationLog.allocationId, a.id), eq(franchiseNotificationLog.kind, "INACTIVE_NOTICE")));
-    expect(log.map((l) => l.recipient)).toEqual(expect.arrayContaining(["ceo@agtci.com"]));
+    expect(log.map((l) => l.recipient)).toEqual(expect.arrayContaining(["ceo@gokesari.com"]));
   });
 });
 
@@ -690,12 +690,12 @@ describe("month end, statements and reminders", () => {
     expect(lines.map((e) => [e.amountPaise, e.franchiseZoneId])).toEqual([[40_000, Z3]]);
     expect(await calculateFranchiseMonth(prev)).toMatchObject({ calculated: 0, locked: 1 });
     expect(statementPdf(await statementData(snap.id)).subarray(0, 5).toString()).toBe("%PDF-");
-    await emailStatements(prev, ["ceo@agtci.com"]);
+    await emailStatements(prev, ["ceo@gokesari.com"]);
     const log = await db.select().from(franchiseNotificationLog).where(eq(franchiseNotificationLog.kind, `STATEMENT:${prev}`));
-    expect(log.map((l) => l.recipient).sort()).toEqual([o.user.email, "ceo@agtci.com"].sort());
+    expect(log.map((l) => l.recipient).sort()).toEqual([o.user.email, "ceo@gokesari.com"].sort());
   });
 
-  it("renewal reminders show the renewal fee and, when it changed, why; copied to ceo@agtci.com", async () => {
+  it("renewal reminders show the renewal fee and, when it changed, why; copied to ceo@gokesari.com", async () => {
     const o = await dealer();
     const r = await book(o, [Z7]);
     const [a] = await allocs(r.booking.id);
@@ -708,7 +708,7 @@ describe("month end, statements and reminders", () => {
     const { config } = await franchiseConfig();
     await sendReminders(at, config);
     const log = await db.select().from(franchiseNotificationLog).where(and(eq(franchiseNotificationLog.allocationId, a.id), inArray(franchiseNotificationLog.channel, ["EMAIL"])));
-    expect(log.map((l) => l.recipient)).toEqual(expect.arrayContaining(["ceo@agtci.com"]));
+    expect(log.map((l) => l.recipient)).toEqual(expect.arrayContaining(["ceo@gokesari.com"]));
   });
 });
 

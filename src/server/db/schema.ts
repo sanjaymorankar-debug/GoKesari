@@ -10864,7 +10864,7 @@ export const documentEmails = pgTable(
     subject: text("subject").notNull(),
     body: text("body").notNull(),
     status: text("status", { enum: ["PENDING", "SENDING", "SENT", "FAILED", "SKIPPED", "DEAD"] }).notNull().default("PENDING"),
-    /** 0213: the SMTP Message-ID of the sent e-mail, and who it was copied to (signed agreements: ceo@agtci.com). */
+    /** 0213: the SMTP Message-ID of the sent e-mail, and who it was copied to (signed agreements: ceo@gokesari.com). */
     messageId: text("message_id"),
     ccAddresses: text("cc_addresses").array(),
     attempts: integer("attempts").notNull().default(0),

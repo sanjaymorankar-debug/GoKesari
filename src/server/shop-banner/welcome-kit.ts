@@ -458,7 +458,7 @@ export async function renderShopWelcomeKit(shopId: string, kind: WelcomeKitConte
       : null;
   const html = welcomeKitHtml({ ...files.content, kind });
   // Owner, 28-Nov-2026: an admin's "Resend updated banner" is copied to the company address(es) that get every
-  // signed-agreement e-mail (rule sellerAgreements.ccEmails, ceo@agtci.com).
+  // signed-agreement e-mail (rule sellerAgreements.ccEmails, ceo@gokesari.com).
   const updateCc = kind === "update" ? (await getRule("sellerAgreements")).ccEmails : [];
   return {
     html: agreements ? html.replace(AGREEMENTS_SLOT, agreements.html) : html.replace(AGREEMENTS_SLOT, ""),
