@@ -12,6 +12,7 @@ import { AppError, notFound, validationFailed } from "@/lib/errors";
 import { likePattern } from "@/lib/like-pattern";
 import { listingStatus, type ListingStatus } from "@/lib/listing-status";
 import { MAX_PRICE_PAISE } from "@/lib/price-rules";
+import { normalisePacks, type PackOption } from "@/lib/pack-options";
 import { roundStock, stockQuantityProblem, type ProductKind } from "@/lib/stock-quantity";
 import { db, type DbClient } from "@/server/db";
 import { checkCommissionMilestonesSafely } from "@/server/dealers/commission";
@@ -365,6 +366,8 @@ export interface ListingRow {
   /** True when the in-shop price is missing, off, or differs from the online price. */
   inShopPriceDiffers: boolean;
   offlinePricePaise: number | null;
+  /** docs/food-pack-sizes-2026-12: the packs it sells in (each priced and In stock / Out); null = ordinary. */
+  packOptions: PackOption[] | null;
 }
 
 export async function listShopListings(shopId: string, options: { shopProductIds?: string[] } = {}): Promise<ListingRow[]> {
@@ -417,6 +420,7 @@ export async function listShopListings(shopId: string, options: { shopProductIds
       masterMrpPaise: r.masterMrpPaise,
       shopMrpPaise: r.shopMrpPaise,
       pricePaise: r.sp.onlinePricePaise ?? r.sp.offlinePricePaise,
+      packOptions: normalisePacks(r.sp.packOptions),
       stock: status === "NEEDS_STOCK" ? null : r.sp.onlineStock,
       onlineStock: r.sp.onlineStock,
       ownerPaused: r.sp.ownerPaused,

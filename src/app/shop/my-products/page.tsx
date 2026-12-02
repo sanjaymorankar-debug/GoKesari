@@ -16,6 +16,7 @@ import { activeShop } from "@/server/active-shop";
 import { getCurrentUser } from "@/server/authz/guards";
 import { getImportLimits } from "@/server/services/product-import";
 import { listShopListings } from "@/server/services/shop-product-setup";
+import { shopSellsFood } from "@/server/services/seller-verification";
 import { listShopsForOwner } from "@/server/services/shops";
 
 export const metadata = { title: "My products" };
@@ -93,7 +94,7 @@ export default async function MyProductsPage({ searchParams }: { searchParams: P
         <EmptyState title={tr(T.noMatch, lang)} action={<LinkButton href={href(null)} variant="secondary">{tr(T.clear, lang)}</LinkButton>} />
       ) : (
         // Remounted per filter, so it starts from what is saved now.
-        <StockEditor key={status ?? "all"} shopId={shop.id} rows={rows} mode="manage" mrpOptional={ux.stockSwitch} needsHref={href("NEEDS_STOCK")} productsHref={href(null)} />
+        <StockEditor key={status ?? "all"} shopId={shop.id} rows={rows} mode="manage" mrpOptional={ux.stockSwitch} foodShop={await shopSellsFood(shop)} needsHref={href("NEEDS_STOCK")} productsHref={href(null)} />
       )}
 
       <details className="rounded-2xl border border-cream-200 bg-cream-50 p-4">

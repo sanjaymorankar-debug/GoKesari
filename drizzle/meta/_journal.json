@@ -1716,6 +1716,13 @@
       "when": 1793798400000,
       "tag": "0244_return_pickup_courier",
       "breakpoints": true
+    },
+    {
+      "idx": 245,
+      "version": "7",
+      "when": 1793884800000,
+      "tag": "0245_food_pack_sizes",
+      "breakpoints": true
     }
   ]
 }

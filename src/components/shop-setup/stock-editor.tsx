@@ -24,6 +24,7 @@ import { Alert, Badge, Button } from "@/components/ui";
 import { LISTING_STATUS_LABEL, type ListingStatus } from "@/lib/listing-status";
 import { stockQuantityProblem } from "@/lib/stock-quantity";
 import type { ListingRow, ListingSaveResult } from "@/server/services/shop-product-setup";
+import { PackEditor } from "./pack-editor";
 import { ResultSummary } from "./result-summary";
 
 const PAGE = 25;
@@ -85,9 +86,12 @@ export function StockEditor({
   needsHref,
   productsHref,
   mrpOptional = false,
+  foodShop = false,
 }: {
   /** docs/ux-audit-2026-11 (B): the MRP may be left empty (it goes to the admin MRP queue). */
   mrpOptional?: boolean;
+  /** docs/food-pack-sizes-2026-12: a food shop may sell a product in 250 g / 500 g / 1 kg packs. */
+  foodShop?: boolean;
   shopId: string;
   rows: ListingRow[];
   mode: "setup" | "manage";
@@ -121,6 +125,8 @@ export function StockEditor({
   const [result, setResult] = useState<ListingSaveResult | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [menuFor, setMenuFor] = useState<string | null>(null);
+  /** The listing whose "Sell in packs" box is open (docs/food-pack-sizes-2026-12). */
+  const [packEditorFor, setPackEditorFor] = useState<string | null>(null);
   const [confirmPause, setConfirmPause] = useState<string | null>(null);
   /** The row whose country of origin is being edited (docs/made-in-india-filter-2026-11). */
   const [originFor, setOriginFor] = useState<string | null>(null);
@@ -134,7 +140,8 @@ export function StockEditor({
   const dirtyIds = rows.filter((r) => isDirty(r.shopProductId)).map((r) => r.shopProductId);
   const dirtyCount = dirtyIds.length;
   // In setup every row is saved; in My products only the edited ones, so old gaps never block a save.
-  const counts = (r: ListingRow) => mode === "setup" || isDirty(r.shopProductId);
+  // A pack listing is edited in its own pack box (PackEditor), never through these fields.
+  const counts = (r: ListingRow) => !r.packOptions && (mode === "setup" || isDirty(r.shopProductId));
   const hasProblems = rows.some((r) => counts(r) && Object.values(problems(r, draftOf(r.shopProductId), mrpOptional)).some(Boolean));
 
   const visible = useMemo(() => {
@@ -371,6 +378,7 @@ export function StockEditor({
     setError(null);
     setRowErrors(new Map());
     const payload = rows.flatMap((r) => {
+      if (r.packOptions) return [];
       const d = draftOf(r.shopProductId);
       const before = initial.get(r.shopProductId)!;
       const stockChanged = d.stock.trim() !== "" && d.stock.trim() !== before.stock;
@@ -735,6 +743,34 @@ export function StockEditor({
                   {rowErrors.get(r.shopProductId) ? <p className="mt-1 text-sm font-medium text-red-700">{rowErrors.get(r.shopProductId)}</p> : null}
                 </div>
               </div>
+              {r.packOptions || packEditorFor === r.shopProductId ? (
+                <div className="col-span-2 lg:col-span-3">
+                  <PackEditor
+                    shopId={shopId}
+                    row={r}
+                    onCancel={r.packOptions ? undefined : () => setPackEditorFor(null)}
+                    onSaved={(message) => {
+                      setPackEditorFor(null);
+                      setToast(message);
+                      router.refresh();
+                    }}
+                  />
+                </div>
+              ) : null}
+              {r.packOptions || packEditorFor === r.shopProductId ? null : (
+              <>
+              {foodShop && mode === "manage" ? (
+                <p className="col-span-2 -mb-1 lg:col-span-3 lg:order-last">
+                  <button
+                    type="button"
+                    className="text-xs font-semibold text-kesari-800 underline"
+                    data-testid="sell-in-packs"
+                    onClick={() => setPackEditorFor(r.shopProductId)}
+                  >
+                    Sell in 250 g / 500 g / 1 kg packs
+                  </button>
+                </p>
+              ) : null}
               {field(r, "mrp", "MRP (₹)", { message: p.mrp, rupee: true, placeholder: "Enter MRP", required: r.kind === "PACKAGED", visibleLabel: "MRP" })}
               {field(r, "price", "Selling price (₹)", { message: p.price, rupee: true, placeholder: "Enter price", required: true, visibleLabel: "Selling price" })}
               <div className="col-span-2 lg:col-span-1">
@@ -760,6 +796,8 @@ export function StockEditor({
                   </button>
                 </div>
               </div>
+              </>
+              )}
               {mode === "manage" ? (
                 <RowMenu
                   row={r}

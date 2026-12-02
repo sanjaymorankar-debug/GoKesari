@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useState, useTransition, type ReactNode } from "react";
 
 import { FavouriteHeart } from "@/components/favourites/favourite-heart";
 import { useGuestCart, useGuestCartEnabled } from "@/components/guest-cart/guest-cart-context";
@@ -12,6 +12,7 @@ import { categoryEmoji, priceUnitLabel } from "@/lib/board/product-look";
 import { formatQuantity } from "@/lib/money";
 import { addToGuestCart, guestCartRefusal, setGuestCartQuantity } from "@/lib/guest-cart";
 import { discountPercent } from "@/lib/price-rules";
+import { packBuyable, type PackOption } from "@/lib/pack-options";
 import { cartQuantityStep, formatStock, quantityToMilli, roundStock, type ProductKind } from "@/lib/stock-quantity";
 import { AvailabilityBadge, Button, Card, Money } from "@/components/ui";
 import { NotifyMeButton } from "@/components/ux-audit/notify-me-button";
@@ -32,6 +33,9 @@ const T = {
   onlyLeft: L("Only {n} left", "केवल {n} बचे हैं", "फक्त {n} शिल्लक"),
   inShop: L("in shop", "दुकान में", "दुकानात"),
   priceOnRequest: L("Price on request", "दाम पूछने पर", "किंमत विचारल्यावर"),
+  priceSoon: L("Price coming soon", "दाम जल्द आएगा", "किंमत लवकरच"),
+  packOutOfStock: L("Out of stock", "स्टॉक में नहीं", "स्टॉक संपला"),
+  packSize: L("Pack size", "पैक साइज़", "पॅक साइज"),
   compareN: L("Compare {n} prices", "{n} दाम मिलाएँ", "{n} दर तुलना करा"),
   compareOthers: L("Compare prices at other shops →", "दूसरी दुकानों के दाम मिलाएँ →", "इतर दुकानांचे दर तुलना करा →"),
   added: L("Added ✓", "जुड़ गया ✓", "जोडले ✓"),
@@ -90,6 +94,8 @@ export interface ProductCardData {
    * the flag brand_barcode_favourites_enabled is on — without it the card has no heart.
    */
   favouriteProductId?: string;
+  /** docs/food-pack-sizes-2026-12: the packs to pick from; null / absent = an ordinary product. */
+  packOptions?: PackOption[] | null;
 }
 
 /**
@@ -103,6 +109,7 @@ export function ProductCard({
   product,
   signedIn,
   cartLine = null,
+  packCartLines,
   lang = "en",
 }: {
   product: ProductCardData;
@@ -111,7 +118,102 @@ export function ProductCard({
   lang?: Lang;
   /** This product's line in the viewer's cart when the page was rendered. */
   cartLine?: CartLineQuantity | null;
+  /** docs/food-pack-sizes-2026-12: a pack listing's cart lines, by pack key. */
+  packCartLines?: Record<string, CartLineQuantity>;
 }) {
+  if (product.packOptions && product.packOptions.length > 0) {
+    return <PackProductCard product={product} packs={product.packOptions} signedIn={signedIn} lang={lang} packCartLines={packCartLines} />;
+  }
+  return <BaseProductCard product={product} signedIn={signedIn} cartLine={cartLine} lang={lang} />;
+}
+
+/**
+ * docs/food-pack-sizes-2026-12: a product sold in packs (250 g / 500 g / 1 kg). The customer picks
+ * a pack; the card then shows and sells that pack — its price ("Price coming soon" while the shop
+ * has not set one) and its In stock state — through the ordinary card.
+ */
+function PackProductCard({
+  product,
+  packs,
+  signedIn,
+  lang,
+  packCartLines,
+}: {
+  product: ProductCardData;
+  packs: PackOption[];
+  signedIn: boolean;
+  lang: Lang;
+  packCartLines?: Record<string, CartLineQuantity>;
+}) {
+  const [selected, setSelected] = useState(() => (packs.find(packBuyable) ?? packs[0]).key);
+  const pack = packs.find((p) => p.key === selected) ?? packs[0];
+  const effective: ProductCardData = {
+    ...product,
+    onlinePricePaise: pack.pricePaise,
+    offlinePricePaise: pack.pricePaise,
+    onlineSaleEnabled: pack.pricePaise != null,
+    offlineSaleEnabled: pack.pricePaise != null,
+    isAvailable: pack.inStock,
+    trackInventory: false,
+    // The shop's offers are applied by the cart and checkout; the MRP is the listing's, not a pack's.
+    offerPricePaise: null,
+    offerTitle: null,
+    mrpPaise: null,
+    subscribable: false,
+    packOptions: null,
+  };
+  const picker = (
+    <div className="mb-2" role="radiogroup" aria-label={tr(T.packSize, lang)} data-testid="pack-picker">
+      <div className="flex flex-wrap gap-1">
+        {packs.map((p) => {
+          const on = p.key === pack.key;
+          return (
+            <button
+              key={p.key}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              data-testid="pack-option"
+              data-pack={p.key}
+              onClick={() => setSelected(p.key)}
+              className={`min-h-9 rounded-full border px-2.5 text-xs font-semibold ${
+                on ? "border-kesari-600 bg-kesari-50 text-kesari-800" : "border-cream-200 bg-white text-ink-700 hover:border-kesari-300"
+              } ${p.inStock ? "" : "line-through opacity-60"}`}
+            >
+              {p.label}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+  return (
+    <BaseProductCard
+      key={pack.key}
+      product={effective}
+      signedIn={signedIn}
+      lang={lang}
+      cartLine={packCartLines?.[pack.key] ?? null}
+      pack={{ key: pack.key, picker, priceSoon: pack.pricePaise == null, outOfStock: !pack.inStock }}
+    />
+  );
+}
+
+function BaseProductCard({
+  product,
+  signedIn,
+  cartLine = null,
+  lang = "en",
+  pack,
+}: {
+  product: ProductCardData;
+  signedIn: boolean;
+  lang?: Lang;
+  cartLine?: CartLineQuantity | null;
+  /** Set for one pack of a pack listing: its key, the picker to show, and its state. */
+  pack?: { key: string; picker: ReactNode; priceSoon: boolean; outOfStock: boolean };
+}) {
+  const packKey = pack?.key ?? "";
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [busy, setBusy] = useState(false);
@@ -132,7 +234,9 @@ export function ProductCard({
   const guestCartOn = useGuestCartEnabled();
   const guestCart = !signedIn && guestCartOn;
   const guestCartState = useGuestCart(guestCart);
-  const guestLine = guestCart ? guestCartState.lines.find((l) => l.shopProductId === product.shopProductId) : undefined;
+  const guestLine = guestCart
+    ? guestCartState.lines.find((l) => l.shopProductId === product.shopProductId && (l.packKey ?? "") === packKey)
+    : undefined;
   const shownLine: CartLineQuantity | null = guestCart
     ? guestLine
       ? { cartItemId: guestLine.shopProductId, quantity: guestLine.quantity }
@@ -183,7 +287,7 @@ export function ProductCard({
       }
       const found = (payload as CartSummary | null)?.groups
         .flatMap((group) => group.lines)
-        .find((l) => l.shopProductId === product.shopProductId);
+        .find((l) => l.shopProductId === product.shopProductId && (l.packKey ?? "") === packKey);
       setLine(found ? { cartItemId: found.cartItemId, quantity: found.quantity } : null);
       startTransition(() => router.refresh());
       return true;
@@ -198,7 +302,7 @@ export function ProductCard({
   async function addToCart() {
     if (guestCart) {
       setError(null);
-      const change = addToGuestCart(product.shopProductId, quantity);
+      const change = addToGuestCart(product.shopProductId, quantity, packKey);
       if (!change.ok) {
         setError(guestCartRefusal(change.reason));
         return;
@@ -214,7 +318,7 @@ export function ProductCard({
     }
     const added = await updateCart(
       "/api/cart",
-      { method: "POST", body: JSON.stringify({ shopProductId: product.shopProductId, quantity }) },
+      { method: "POST", body: JSON.stringify({ shopProductId: product.shopProductId, quantity, ...(packKey ? { packKey } : {}) }) },
       lang === "en" ? "Could not add to cart." : tr(T.addFailed, lang),
     );
     if (added) {
@@ -227,7 +331,7 @@ export function ProductCard({
   /** Sets the line's quantity; 0 removes it (PATCH /api/cart/items/:id). */
   function setCartQuantity(next: number) {
     if (guestCart) {
-      setGuestCartQuantity(product.shopProductId, next);
+      setGuestCartQuantity(product.shopProductId, next, packKey);
       return;
     }
     if (!line) return;
@@ -308,6 +412,7 @@ export function ProductCard({
       ) : null}
 
       <div className="mt-auto">
+        {pack?.picker}
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
           {showMrp ? (
             <span className="text-xs text-ink-500" data-testid="card-mrp">
@@ -326,7 +431,7 @@ export function ProductCard({
               <Money paise={product.offerPricePaise ?? product.onlinePricePaise} />
               <span className="text-sm font-normal text-ink-600">
                 {" "}
-                {priceUnitLabel(product.unit)}
+                {pack ? "" : priceUnitLabel(product.unit)}
                 {product.offlinePricePaise != null && product.offlinePricePaise !== product.onlinePricePaise ? tr(T.online, lang) : ""}
               </span>
             </span>
@@ -343,7 +448,9 @@ export function ProductCard({
             </span>
           ) : null}
           {product.onlinePricePaise == null && product.offlinePricePaise == null ? (
-            <span className="text-sm font-medium text-ink-700">{tr(T.priceOnRequest, lang)}</span>
+            <span className="text-sm font-medium text-ink-700" data-testid={pack ? "pack-price-soon" : undefined}>
+              {tr(pack?.priceSoon ? T.priceSoon : T.priceOnRequest, lang)}
+            </span>
           ) : null}
         </div>
         {onlyLeft != null && canBuyOnline ? (
@@ -471,7 +578,11 @@ export function ProductCard({
                 <NotifyMeButton shopProductId={product.shopProductId} signedIn={signedIn} label="Notify me" className="flex-1" />
               ) : (
                 <Button size="sm" variant="secondary" disabled className="flex-1">
-                  {product.onlinePricePaise == null && product.offlinePricePaise == null
+                  {pack?.outOfStock
+                    ? tr(T.packOutOfStock, lang)
+                    : pack?.priceSoon
+                      ? tr(T.priceSoon, lang)
+                      : product.onlinePricePaise == null && product.offlinePricePaise == null
                     ? tr(T.askShop, lang)
                     : product.offlineSaleEnabled && !product.onlineSaleEnabled
                       ? tr(T.inShopOnly, lang)

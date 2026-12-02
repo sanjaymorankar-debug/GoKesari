@@ -6,6 +6,7 @@
  *  - Quantity is ALWAYS integer milli-units (thousandths). 2 L → 2000, 0.5 L → 500.
  *  - Financial rows (wallet_transactions, order_items) are immutable once written.
  */
+import type { PackOption } from "@/lib/pack-options";
 import { sql } from "drizzle-orm";
 import {
   DISPUTE_LEVELS,
@@ -1907,6 +1908,13 @@ export const shopProducts = pgTable(
     isActive: boolean("is_active").notNull().default(true),
     /** Temporary availability toggle (e.g. sold out today) distinct from isActive. */
     isAvailable: boolean("is_available").notNull().default(true),
+    /**
+     * docs/food-pack-sizes-2026-12: the packs this listing sells in (250 g / 500 g / 1 kg), each
+     * with its own price (null = "Price coming soon") and In stock flag; null = an ordinary
+     * listing. While set, the price, sale and availability columns summarise the packs
+     * (src/lib/pack-options.ts packSummary) and stock is not counted (trackInventory false).
+     */
+    packOptions: jsonb("pack_options").$type<PackOption[]>(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -2070,6 +2078,8 @@ export const cartItems = pgTable(
       .references(() => shopProducts.id, { onDelete: "cascade" }),
     /** Sellable units (not milli-units): whole for packaged goods, up to three decimals for loose ones (D-95). */
     quantity: numeric("quantity", { precision: 10, scale: 3, mode: "number" }).notNull(),
+    /** The chosen pack (shop_products.pack_options key, e.g. "500g"); "" = no pack / the default pack. */
+    packKey: text("pack_key").notNull().default(""),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -2078,7 +2088,7 @@ export const cartItems = pgTable(
       .defaultNow(),
   },
   (t) => [
-    uniqueIndex("cart_items_cart_product_unique").on(t.cartId, t.shopProductId),
+    uniqueIndex("cart_items_cart_product_pack_unique").on(t.cartId, t.shopProductId, t.packKey),
     index("cart_items_cart_idx").on(t.cartId),
     check("cart_items_quantity_positive", sql`${t.quantity} > 0`),
   ],
@@ -2271,6 +2281,9 @@ export const orderItems = pgTable(
       .references(() => shopProducts.id, { onDelete: "restrict" }),
     productNameSnapshot: text("product_name_snapshot").notNull(),
     unitSnapshot: text("unit_snapshot").notNull(),
+    /** docs/food-pack-sizes-2026-12: the pack bought (key and label); the label is also in the name snapshot. */
+    packKey: text("pack_key"),
+    packLabel: text("pack_label"),
     unitPricePaise: bigint("unit_price_paise", { mode: "number" }).notNull(),
     /** Milli-units, so 2.5 L is exactly 2500. */
     quantityMilli: integer("quantity_milli").notNull(),

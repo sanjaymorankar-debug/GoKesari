@@ -7,6 +7,7 @@
  * on add-to-cart, at checkout, and on every subscription order generation.
  * Nothing bypasses it.
  */
+import { normalisePacks, resolvePack, type PackOption } from "@/lib/pack-options";
 import { newListingStockDefaults } from "@/server/ux-audit/stock-defaults";
 import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { and, asc, desc, eq, getTableColumns, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
@@ -1205,6 +1206,8 @@ export interface StorefrontProduct {
   shortDescription?: string | null;
   /** The master MRP, for the struck-through MRP and "x% off" on a card (TC-CAT-008). */
   mrpPaise?: number | null;
+  /** docs/food-pack-sizes-2026-12: the packs the customer picks from; null = an ordinary listing. */
+  packOptions?: PackOption[] | null;
 }
 
 interface StorefrontFilters {
@@ -1253,12 +1256,14 @@ const storefrontBuyable = sql<boolean>`(${shopProducts.onlineSaleEnabled}
   AND (NOT ${shopProducts.trackInventory} OR ${shopProducts.onlineStock} > 0))`;
 
 /** Customers see only Live listings: the customer-side form of listingStatus (src/lib/listing-status.ts). */
-export const storefrontLive = sql<boolean>`(NOT ${shopProducts.ownerPaused}
+export const storefrontLive = sql<boolean>`((${shopProducts.packOptions} IS NOT NULL
+  AND NOT ${shopProducts.ownerPaused} AND ${shopProducts.isAvailable})
+  OR (NOT ${shopProducts.ownerPaused}
   AND (NOT ${shopProducts.onlineSaleEnabled} OR ${shopProducts.isAvailable})
   AND (${shopProducts.onlinePricePaise} IS NOT NULL OR ${shopProducts.offlinePricePaise} IS NOT NULL)
   AND (${shopProducts.onlineSaleEnabled} OR ${shopProducts.offlineSaleEnabled})
   AND (NOT ${shopProducts.trackInventory}
-       OR CASE WHEN ${shopProducts.onlineSaleEnabled} THEN ${shopProducts.onlineStock} > 0 ELSE ${shopProducts.offlineStock} > 0 END))`;
+       OR CASE WHEN ${shopProducts.onlineSaleEnabled} THEN ${shopProducts.onlineStock} > 0 ELSE ${shopProducts.offlineStock} > 0 END)))`;
 
 /**
  * docs/ux-audit-2026-11 (A2): storefrontLive without its stock half — a listing that is live
@@ -1266,8 +1271,9 @@ export const storefrontLive = sql<boolean>`(NOT ${shopProducts.ownerPaused}
  * uxAudit2026.showOutOfStock is on (callers pass `includeOutOfStock`).
  */
 const storefrontLiveAnyStock = sql<boolean>`(NOT ${shopProducts.ownerPaused}
-  AND (${shopProducts.onlinePricePaise} IS NOT NULL OR ${shopProducts.offlinePricePaise} IS NOT NULL)
-  AND (${shopProducts.onlineSaleEnabled} OR ${shopProducts.offlineSaleEnabled}))`;
+  AND (${shopProducts.packOptions} IS NOT NULL
+    OR ((${shopProducts.onlinePricePaise} IS NOT NULL OR ${shopProducts.offlinePricePaise} IS NOT NULL)
+      AND (${shopProducts.onlineSaleEnabled} OR ${shopProducts.offlineSaleEnabled}))))`;
 
 /** What makes a listing visible to customers, plus the caller's filters. */
 function storefrontConditions(options: StorefrontFilters) {
@@ -1419,6 +1425,7 @@ export async function listStorefrontProducts(
     shortDescription: effectiveDescriptions(r.sp, r.product.description).shortDescription,
     // A shop's own MRP applies to that shop only.
     mrpPaise: r.shopMrpPaise ?? r.product.mrpPaise,
+    packOptions: normalisePacks(r.sp.packOptions),
   }));
 }
 
@@ -1503,6 +1510,32 @@ export interface PurchasabilityContext {
 }
 
 /**
+ * docs/food-pack-sizes-2026-12: a listing as one of its packs. For a listing that sells in
+ * packs, the pack's price and In stock flag stand in for the listing's (stock is not counted);
+ * an ordinary listing comes back unchanged. Every purchasability check and price read goes
+ * through this, so the cart, checkout and product card agree on what a pack costs.
+ */
+export function listingForPack<
+  T extends { packOptions?: unknown; isActive: boolean; isAvailable: boolean; onlineSaleEnabled: boolean; onlinePricePaise: number | null; trackInventory: boolean; onlineStock: number },
+>(sp: T, packKey: string | null | undefined): T & { pack: PackOption | null } {
+  const packs = normalisePacks(sp.packOptions);
+  if (!packs) return { ...sp, pack: null };
+  const pack = resolvePack(packs, packKey);
+  if (!pack) {
+    // A pack the shop no longer sells: the line stays in the cart, flagged.
+    return { ...sp, pack: null, isAvailable: false };
+  }
+  return {
+    ...sp,
+    pack,
+    onlinePricePaise: pack.pricePaise,
+    onlineSaleEnabled: sp.onlineSaleEnabled && pack.pricePaise != null,
+    isAvailable: sp.isAvailable && pack.inStock,
+    trackInventory: false,
+  };
+}
+
+/**
  * The §14 rule, expressed once.
  *
  * `requiredUnits` is in sellable units (parts of one for loose goods, D-95).
@@ -1563,11 +1596,15 @@ export async function loadPurchasableShopProduct(
   shopProductId: string,
   requiredUnits: number,
   client: DbClient = db,
+  /** docs/food-pack-sizes-2026-12: the cart line's pack ("" = the default pack). */
+  packKey = "",
 ): Promise<{
   shopProduct: ShopProduct;
   product: Product;
   shopId: string;
   unitPricePaise: number;
+  /** The pack bought, when the listing sells in packs. */
+  pack: PackOption | null;
 }> {
   const [row] = await client
     .select({
@@ -1587,15 +1624,25 @@ export async function loadPurchasableShopProduct(
     throw notPurchasableOnline("This shop is not offering this product right now.");
   }
 
+  const sp = listingForPack(row.sp, packKey);
+  if (normalisePacks(row.sp.packOptions) && !sp.pack) {
+    throw notPurchasableOnline("This pack size is no longer sold — choose another.");
+  }
+  if (sp.pack && sp.pack.pricePaise == null) {
+    throw notPurchasableOnline(`The ${sp.pack.label} pack is not priced yet.`);
+  }
+  if (sp.pack && !sp.pack.inStock) {
+    throw outOfStock(`The ${sp.pack.label} pack is out of stock.`);
+  }
   assertOnlinePurchasable(
     {
       shopStatus: row.shopStatus,
-      isActive: row.sp.isActive,
-      isAvailable: row.sp.isAvailable,
-      onlineSaleEnabled: row.sp.onlineSaleEnabled,
-      onlinePricePaise: row.sp.onlinePricePaise,
-      trackInventory: row.sp.trackInventory,
-      onlineStock: row.sp.onlineStock,
+      isActive: sp.isActive,
+      isAvailable: sp.isAvailable,
+      onlineSaleEnabled: sp.onlineSaleEnabled,
+      onlinePricePaise: sp.onlinePricePaise,
+      trackInventory: sp.trackInventory,
+      onlineStock: sp.onlineStock,
     },
     requiredUnits,
   );
@@ -1605,7 +1652,8 @@ export async function loadPurchasableShopProduct(
     product: row.product,
     shopId: row.sp.shopId,
     // Non-null: assertOnlinePurchasable already rejected a null price.
-    unitPricePaise: row.sp.onlinePricePaise!,
+    unitPricePaise: sp.onlinePricePaise!,
+    pack: sp.pack,
   };
 }
 
