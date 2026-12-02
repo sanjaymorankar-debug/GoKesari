@@ -7,6 +7,18 @@ import { createHmac } from "node:crypto";
  */
 import { z } from "zod";
 
+/** Test-site inbox lists (SMS_MOCK_EMAIL_TO, EMAIL_CODE_COPY_TO): empty, or e-mails separated by commas or spaces. */
+const emailListSchema = z
+  .string()
+  .trim()
+  .refine((v) => v === "" || v.split(/[\s,;]+/).filter(Boolean).every((a) => z.string().email().safeParse(a).success), "Use e-mail addresses separated by commas.")
+  .optional();
+
+/** "a@x.com, b@y.com" → ["a@x.com", "b@y.com"] (lower-case, no repeats). */
+export function emailListFrom(raw: string | undefined | null): string[] {
+  return [...new Set((raw ?? "").split(/[\s,;]+/).map((a) => a.trim().toLowerCase()).filter(Boolean))];
+}
+
 const serverEnvSchema = z.object({
   NODE_ENV: z
     .enum(["development", "test", "production"])
@@ -67,16 +79,17 @@ const serverEnvSchema = z.object({
   EMAIL_REDIRECT_TO: z.union([z.literal(""), z.string().trim().email()]).optional(),
   /**
    * Test site only (owner, 28 Nov 2026): with SMS_PROVIDER=mock, every SMS written to the test outbox
-   * (one-time codes included) is also e-mailed to this inbox, the code in the subject. Ignored on
-   * gokesari.com. Empty = off.
+   * (one-time codes included) is also e-mailed to these inboxes (comma-separated), the code in the
+   * subject. Since 02 Dec 2026 a mock SMS also goes to the e-mail of the account that owns the number.
+   * Ignored on gokesari.com. Empty = off.
    */
-  SMS_MOCK_EMAIL_TO: z.union([z.literal(""), z.string().trim().email()]).optional(),
+  SMS_MOCK_EMAIL_TO: emailListSchema,
   /**
    * Test site only (owner, 02 Dec 2026): a copy of every e-mailed one-time code (sign-in, e-mail check)
-   * also goes to this inbox, the code's own address named in the subject. The original still goes to
+   * also goes to these inboxes (comma-separated), the code's own address named in the subject. The original still goes to
    * its own address. Ignored on gokesari.com. Empty = off.
    */
-  EMAIL_CODE_COPY_TO: z.union([z.literal(""), z.string().trim().email()]).optional(),
+  EMAIL_CODE_COPY_TO: emailListSchema,
   /**
    * Mailbox rotation (owner, 21 Nov 2026; src/server/email/mailbox-pool.ts).
    * Since 30 Nov 2026 (owner) only one-time codes use these mailboxes; every

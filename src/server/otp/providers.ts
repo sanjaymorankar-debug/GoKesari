@@ -29,6 +29,8 @@ export interface OtpMessage {
   purpose?: "LOGIN" | "EMAIL_CHANGE";
   /** batch-2026-10 WS-D: a ready-made email for a purpose with its own wording (overrides `purpose`). */
   rendered?: { subject: string; text: string; html: string };
+  /** Test site (02 Dec 2026): the account's e-mail, so a mock SMS code reaches the inbox it signs in with. */
+  accountEmail?: string | null;
 }
 
 export interface OtpProvider {
@@ -46,8 +48,8 @@ export const emailOtpProvider: OtpProvider = {
       rendered ?? (purpose === "EMAIL_CHANGE" ? renderEmailChangeOtpEmail(code, expiryMinutes) : renderOtpEmail(code, expiryMinutes));
     // A one-time code always goes to the address it verifies, even where the test site sends other mail to one
     // inbox (28-Nov-2026: a shop owner registering on test.gokesari.com never saw the e-mail code, which went to
-    // the shared test inbox). Ready-made e-mails (rendered) keep the normal routing.
-    await sendEmail({ to, ...message, keepRecipient: !rendered, oneTimeCode: true });
+    // the shared test inbox). Since 02-Dec-2026 (owner) ready-made code e-mails (rendered) do too.
+    await sendEmail({ to, ...message, keepRecipient: true, oneTimeCode: true });
   },
 };
 
@@ -73,8 +75,8 @@ export function codeFromSmsOtpText(body: string): string | null {
 const mockSmsOtpProvider: OtpProvider = {
   channel: "SMS",
   isAvailable: () => smsOtpMode() === "mock",
-  async send({ to, code, expiryMinutes }) {
-    await sendText("SMS", to, smsOtpText(code, expiryMinutes), "otp");
+  async send({ to, code, expiryMinutes, accountEmail }) {
+    await sendText("SMS", to, smsOtpText(code, expiryMinutes), "otp", { accountEmail });
   },
 };
 
