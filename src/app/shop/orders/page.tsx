@@ -23,6 +23,21 @@ import { getPickupQrsForOrders, PICKUP_QR_ORDER_STATUSES } from "@/server/servic
 import { getShopOrderPartners } from "@/server/services/society-partner-access";
 import { ShopOrderRequests } from "@/components/flows-v3/shop-order-requests";
 import { flowOn } from "@/server/flows/wave2-rules";
+import { ShopOrderBoard } from "@/components/shop-order-board";
+import { EmptyIllustration } from "@/components/empty-illustrations";
+import {
+  BOARD_STAGES,
+  boardStageOf,
+  countByStage,
+  defaultStage,
+  matchesOrderQuery,
+  normaliseOrderQuery,
+  type BoardStage,
+} from "@/lib/board/order-board";
+import { isFoodBusinessShopType } from "@/lib/shop-types";
+import { isFeatureEnabledForShop } from "@/server/services/feature-flags";
+import type { PartnerTrackingView } from "@/server/delivery/tracking";
+import { courierViewsForOrders, customerAreaOf, customerFirstNames } from "@/server/services/shop-order-board";
 
 export const metadata = { title: "Shop Orders" };
 export const dynamic = "force-dynamic";
@@ -45,9 +60,39 @@ const T = {
   ),
   moveText: L("Orders move to the next tab as you work on them.", "काम आगे बढ़ने पर ऑर्डर अगले टैब में चले जाते हैं।", "काम पुढे सरकताच ऑर्डर पुढील टॅबमध्ये जातात."),
 } as const;
+
+/** docs/shop-order-board-2026-12 (flag shop_order_board_enabled): the stage tabs and their empty states. */
+const B = {
+  tabs: {
+    new: L("New", "नए", "नवीन"),
+    preparing: L("Preparing", "तैयार हो रहे", "तयार होत आहेत"),
+    ready: L("Ready", "तैयार", "तयार"),
+    out: L("Out for delivery", "डिलीवरी के लिए निकले", "डिलिव्हरीसाठी निघाल्या"),
+    scheduled: L("Scheduled", "शेड्यूल्ड", "नियोजित"),
+    completed: L("Completed", "पूरे हुए", "पूर्ण"),
+  } satisfies Record<BoardStage, ReturnType<typeof L>>,
+  empty: {
+    new: L("No new orders right now.", "अभी कोई नया ऑर्डर नहीं है।", "सध्या नवीन ऑर्डर नाही."),
+    preparing: L("No orders are currently being prepared!", "अभी कोई ऑर्डर तैयार नहीं हो रहा है!", "सध्या कोणतीही ऑर्डर तयार होत नाही!"),
+    ready: L("No orders are ready right now.", "अभी कोई ऑर्डर तैयार नहीं है।", "सध्या कोणतीही ऑर्डर तयार नाही."),
+    out: L("No orders are out for delivery.", "डिलीवरी के लिए कोई ऑर्डर नहीं निकला है।", "डिलिव्हरीसाठी कोणतीही ऑर्डर निघालेली नाही."),
+    scheduled: L("No scheduled orders.", "कोई शेड्यूल्ड ऑर्डर नहीं।", "नियोजित ऑर्डर नाहीत."),
+    completed: L("No completed orders yet.", "अभी तक कोई पूरा ऑर्डर नहीं।", "अजून पूर्ण झालेली ऑर्डर नाही."),
+  } satisfies Record<BoardStage, ReturnType<typeof L>>,
+  search: L("Enter order no. to find it", "ऑर्डर नंबर डालकर खोजें", "ऑर्डर क्रमांक टाकून शोधा"),
+  find: L("Find", "खोजें", "शोधा"),
+  clear: L("Clear", "हटाएँ", "काढा"),
+  noMatch: L("No order matches “{q}”.", "“{q}” से कोई ऑर्डर नहीं मिला।", "“{q}” शी जुळणारी ऑर्डर नाही."),
+  results: L("Orders matching “{q}”", "“{q}” से मिलते ऑर्डर", "“{q}” शी जुळणाऱ्या ऑर्डर"),
+};
+const BOARD_PAGE_SIZE = 10;
 const TAB_KEYS = ["new", "packing", "ready", "out", "done", "all"] as const satisfies readonly ShopOrderTab[];
 
-export default async function ShopOrdersPage({ searchParams }: { searchParams: Promise<{ status?: string; page?: string }> }) {
+export default async function ShopOrdersPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ status?: string; page?: string; stage?: string; q?: string }>;
+}) {
   const user = await getCurrentUser();
   if (!user) redirect("/signin");
 
@@ -55,12 +100,13 @@ export default async function ShopOrdersPage({ searchParams }: { searchParams: P
   if (shops.length === 0) redirect("/shop");
   const shop = await activeShop(shops);
 
-  const [allOrders, onlineProducts, wallet, lang, query] = await Promise.all([
+  const [allOrders, onlineProducts, wallet, lang, query, boardOn] = await Promise.all([
     listOrdersForShop(shop.id, { limit: 100 }),
     listShopProducts(shop.id, { onlineOnly: true }),
     getShopWalletStatus(shop.id),
     getBoardLang(),
     searchParams,
+    isFeatureEnabledForShop("shop_order_board_enabled", shop),
   ]);
 
   // Tabs = the board's Orders submenus (same status groups as its badges), plus Done and All.
@@ -74,7 +120,17 @@ export default async function ShopOrdersPage({ searchParams }: { searchParams: P
   // No tab chosen: the first one with work waiting, else everything.
   const firstBusy = (["new", "packing", "ready", "out"] as const).find((t) => countOf(t) > 0) ?? "all";
   const tab = pickTab<ShopOrderTab>(query.status, TAB_KEYS, firstBusy);
-  const page = paginate(allOrders.filter((o) => inGroup(tab, o.status)), query.page, PAGE_SIZE);
+  // docs/shop-order-board-2026-12 (flag shop_order_board_enabled): stage tabs + order search instead.
+  const now = new Date();
+  const stageCounts = countByStage(allOrders, now);
+  const orderQuery = normaliseOrderQuery(query.q);
+  const stage = pickTab<BoardStage>(query.stage, BOARD_STAGES, defaultStage(stageCounts));
+  const boardRows = orderQuery
+    ? allOrders.filter((o) => boardStageOf(o, now) && matchesOrderQuery(o.orderNumber, orderQuery))
+    : allOrders.filter((o) => boardStageOf(o, now) === stage);
+  const page = boardOn
+    ? paginate(boardRows, query.page, BOARD_PAGE_SIZE)
+    : paginate(allOrders.filter((o) => inGroup(tab, o.status)), query.page, PAGE_SIZE);
   const orders = page.rows;
   const menuLabels = Object.fromEntries((SHOP_MENUS.find((m) => m.key === "orders")?.items ?? []).map((i) => [i.key, tr(i.label, lang)]));
   const tabs = TAB_KEYS.map((key) => ({
@@ -127,6 +183,138 @@ export default async function ShopOrdersPage({ searchParams }: { searchParams: P
     .filter((sp) => sp.onlinePricePaise != null)
     .map((sp) => ({ shopProductId: sp.id, label: `${sp.product.name} (${sp.product.unit})` }));
 
+  const rows = orders.map((o) => ({
+    id: o.id,
+    orderNumber: o.orderNumber,
+    status: o.status,
+    totalPaise: o.totalPaise,
+    createdAt: o.createdAt.toISOString(),
+    orderType: o.orderType,
+    paymentMethod: o.paymentMethod,
+    cashCollected: o.codCollectedAt != null,
+    acceptByAt: o.acceptByAt ? o.acceptByAt.toISOString() : null,
+    invoiceUrl: o.status === "DELIVERED" && invoicingRule.enabled ? `/api/orders/${o.id}/invoice` : null,
+    invoiceLabel: orderInvoiceLabel(invoiceKinds.get(o.id)),
+    proofPhotoUrl: proofPhotos.get(o.id)?.url ?? null,
+    signatureUrl: signatures.get(o.id)?.url ?? null,
+    signatureAt: signatures.get(o.id)?.takenAt.toISOString() ?? null,
+    scheduledSlot:
+      o.scheduledSlotStart && o.scheduledSlotEnd
+        ? { start: o.scheduledSlotStart.toISOString(), end: o.scheduledSlotEnd.toISOString() }
+        : null,
+    // Explicit fields only — never pass the customer's delivery OTP to the shop.
+    items: o.items.map((i) => ({
+      id: i.id,
+      productNameSnapshot: i.productNameSnapshot,
+      unitSnapshot: i.unitSnapshot,
+      quantityMilli: i.quantityMilli,
+      unitPricePaise: i.unitPricePaise,
+      lineTotalPaise: i.lineTotalPaise,
+      fulfilmentStatus: i.fulfilmentStatus,
+      substituteNameSnapshot: i.substituteNameSnapshot,
+      substituteUnitSnapshot: i.substituteUnitSnapshot,
+      substituteQuantityMilli: i.substituteQuantityMilli,
+      substituteLineTotalPaise: i.substituteLineTotalPaise,
+    })),
+    fulfilmentPlan: plans.get(o.id) ?? null,
+    hasAddress: o.deliveryAddressSnapshot != null,
+    addressPending: o.addressPendingSince != null,
+    notes: o.notes,
+    completedAt: o.completedAt ? o.completedAt.toISOString() : null,
+    packFromAccepted: packFromAccepted,
+    deliveryPartner: partners.has(o.id) ? { label: partners.get(o.id)!.label, partner: partners.get(o.id)!.partner } : null,
+    deliveryFeePaise: o.deliveryFeePaise,
+    deliveryStatus: deliveryOrders.get(o.id)?.status ?? null,
+    pickupCode: deliveryOrders.get(o.id)?.pickupCode ?? null,
+    pickupQr: pickupQrs.has(o.id) ? { svg: pickupQrs.get(o.id)!.svg, expiresAt: pickupQrs.get(o.id)!.expiresAt } : null,
+    packingSlipUrl: pickupQrs.has(o.id) ? `/shop/orders/${o.id}/packing-slip` : null,
+    riderSearch: searchByOrder.has(o.id)
+      ? {
+          state: searchByOrder.get(o.id)!.state,
+          message: searchByOrder.get(o.id)!.message,
+          attempts: searchByOrder.get(o.id)!.attempts,
+          maxAttempts: searchByOrder.get(o.id)!.maxAttempts,
+          canRetry: searchByOrder.get(o.id)!.canRetry,
+        }
+      : null,
+  }));
+  // Board cards: the customer as on the packing slip (first name + area) and any courier booking.
+  const [firstNames, couriers] = boardOn
+    ? await Promise.all([customerFirstNames(orders.map((o) => o.userId)), courierViewsForOrders(orders.map((o) => o.id))])
+    : [new Map<string, string>(), new Map<string, PartnerTrackingView>()] as const;
+  const boardCards = orders.map((o, i) => ({
+    ...rows[i],
+    customerFirstName: firstNames.get(o.userId) ?? "Customer",
+    customerArea: customerAreaOf(o.deliveryAddressSnapshot),
+    deliveryInstructions: o.deliveryAddressSnapshot?.deliveryInstructions ?? null,
+    courier: couriers.get(o.id) ?? null,
+  }));
+
+  if (boardOn) {
+    const qText = typeof query.q === "string" ? query.q.trim().slice(0, 40) : "";
+    const stageTabs = BOARD_STAGES.map((key) => ({
+      key,
+      label: tr(B.tabs[key], lang),
+      href: `/shop/orders?stage=${key}`,
+      count: key === "completed" ? undefined : stageCounts[key],
+      urgent: key === "new",
+    }));
+    return (
+      <>
+        <PageHeader title={tr(T.title, lang)} description={tr(T.description, lang).replace("{shop}", shop.name)} />
+        <ShopWalletBanner {...wallet} lang={lang} />
+        <ShopOrderRequests shopId={shop.id} />
+        <form method="get" action="/shop/orders" role="search" className="mb-3 flex gap-2" data-testid="board-search">
+          <input
+            type="search"
+            name="q"
+            defaultValue={qText}
+            inputMode="search"
+            placeholder={tr(B.search, lang)}
+            aria-label={tr(B.search, lang)}
+            className="h-11 min-w-0 flex-1 rounded-xl border border-[var(--gk-line)] bg-white px-4 text-base"
+          />
+          <button type="submit" className="h-11 rounded-xl bg-kesari-700 px-4 text-sm font-bold text-white">
+            {tr(B.find, lang)}
+          </button>
+          {qText ? (
+            <a href={`/shop/orders?stage=${stage}`} className="grid h-11 place-items-center rounded-xl border border-[var(--gk-line)] bg-white px-4 text-sm font-bold text-ink-900">
+              {tr(B.clear, lang)}
+            </a>
+          ) : null}
+        </form>
+        {orderQuery ? (
+          <p className="mb-3 text-sm font-semibold text-ink-700">{tr(B.results, lang).replace("{q}", qText)}</p>
+        ) : (
+          <ListTabs tabs={stageTabs} active={stage} label={tr(UI.orders, lang)} />
+        )}
+        {orders.length === 0 ? (
+          <EmptyState
+            testId="board-empty"
+            illustration={<EmptyIllustration name={orderQuery ? "search" : "orders"} />}
+            title={orderQuery ? tr(B.noMatch, lang).replace("{q}", qText) : tr(B.empty[stage], lang)}
+            description={orderQuery ? undefined : tr(T.moveText, lang)}
+          />
+        ) : (
+          <ShopOrderBoard
+            orders={boardCards}
+            deliveryAvailable={shop.deliveryAvailable}
+            substitutes={substitutes}
+            fulfilment={fulfilment}
+            isFood={isFoodBusinessShopType(shop.shopType)}
+            lang={lang}
+          />
+        )}
+        <Pager
+          lang={lang}
+          page={page.page}
+          pageCount={page.pageCount}
+          hrefFor={(n) => (orderQuery ? `/shop/orders?q=${encodeURIComponent(qText)}&page=${n}` : `/shop/orders?stage=${stage}&page=${n}`)}
+        />
+      </>
+    );
+  }
+
   return (
     <>
       <PageHeader title={tr(T.title, lang)} description={tr(T.description, lang).replace("{shop}", shop.name)} />
@@ -148,61 +336,7 @@ export default async function ShopOrdersPage({ searchParams }: { searchParams: P
           substitutes={substitutes}
           fulfilment={fulfilment}
           lang={lang}
-          orders={orders.map((o) => ({
-            id: o.id,
-            orderNumber: o.orderNumber,
-            status: o.status,
-            totalPaise: o.totalPaise,
-            createdAt: o.createdAt.toISOString(),
-            orderType: o.orderType,
-            paymentMethod: o.paymentMethod,
-            cashCollected: o.codCollectedAt != null,
-            acceptByAt: o.acceptByAt ? o.acceptByAt.toISOString() : null,
-            invoiceUrl: o.status === "DELIVERED" && invoicingRule.enabled ? `/api/orders/${o.id}/invoice` : null,
-            invoiceLabel: orderInvoiceLabel(invoiceKinds.get(o.id)),
-            proofPhotoUrl: proofPhotos.get(o.id)?.url ?? null,
-            signatureUrl: signatures.get(o.id)?.url ?? null,
-            signatureAt: signatures.get(o.id)?.takenAt.toISOString() ?? null,
-            scheduledSlot:
-              o.scheduledSlotStart && o.scheduledSlotEnd
-                ? { start: o.scheduledSlotStart.toISOString(), end: o.scheduledSlotEnd.toISOString() }
-                : null,
-            // Explicit fields only — never pass the customer's delivery OTP to the shop.
-            items: o.items.map((i) => ({
-              id: i.id,
-              productNameSnapshot: i.productNameSnapshot,
-              unitSnapshot: i.unitSnapshot,
-              quantityMilli: i.quantityMilli,
-              unitPricePaise: i.unitPricePaise,
-              lineTotalPaise: i.lineTotalPaise,
-              fulfilmentStatus: i.fulfilmentStatus,
-              substituteNameSnapshot: i.substituteNameSnapshot,
-              substituteUnitSnapshot: i.substituteUnitSnapshot,
-              substituteQuantityMilli: i.substituteQuantityMilli,
-              substituteLineTotalPaise: i.substituteLineTotalPaise,
-            })),
-            fulfilmentPlan: plans.get(o.id) ?? null,
-            hasAddress: o.deliveryAddressSnapshot != null,
-            addressPending: o.addressPendingSince != null,
-            notes: o.notes,
-            completedAt: o.completedAt ? o.completedAt.toISOString() : null,
-            packFromAccepted: packFromAccepted,
-            deliveryPartner: partners.has(o.id) ? { label: partners.get(o.id)!.label, partner: partners.get(o.id)!.partner } : null,
-            deliveryFeePaise: o.deliveryFeePaise,
-            deliveryStatus: deliveryOrders.get(o.id)?.status ?? null,
-            pickupCode: deliveryOrders.get(o.id)?.pickupCode ?? null,
-            pickupQr: pickupQrs.has(o.id) ? { svg: pickupQrs.get(o.id)!.svg, expiresAt: pickupQrs.get(o.id)!.expiresAt } : null,
-            packingSlipUrl: pickupQrs.has(o.id) ? `/shop/orders/${o.id}/packing-slip` : null,
-            riderSearch: searchByOrder.has(o.id)
-              ? {
-                  state: searchByOrder.get(o.id)!.state,
-                  message: searchByOrder.get(o.id)!.message,
-                  attempts: searchByOrder.get(o.id)!.attempts,
-                  maxAttempts: searchByOrder.get(o.id)!.maxAttempts,
-                  canRetry: searchByOrder.get(o.id)!.canRetry,
-                }
-              : null,
-          }))}
+          orders={rows}
         />
       )}
       <Pager lang={lang} page={page.page} pageCount={page.pageCount} hrefFor={(n) => `/shop/orders?status=${tab}&page=${n}`} />

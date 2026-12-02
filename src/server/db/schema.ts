@@ -11371,6 +11371,8 @@ export const FEATURE_FLAG_KEYS = [
   "shop_fee_pay_later_enabled",
   // docs/delivery-partner-hub-2026-11 (0236)
   "delivery_options_compare_enabled",
+  // docs/shop-order-board-2026-12 (0246): Seller Central order board — stage tabs, order cards, one next-step button.
+  "shop_order_board_enabled",
 ] as const;
 export type FeatureFlagKey = (typeof FEATURE_FLAG_KEYS)[number];
 
