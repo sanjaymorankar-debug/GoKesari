@@ -62,7 +62,7 @@ import {
 import { precheckPhoto } from "@/server/media/photo-pipeline";
 import { compareNames } from "@/server/pmd/match/score";
 import { localBannerLanguage } from "@/server/shop-banner/render";
-import { findProductByBarcode } from "./barcode-lookup";
+import { cleanBarcode, findProductByBarcode } from "./barcode-lookup";
 import { createProductForShop, createShopProduct, updateShopProduct } from "./catalogue";
 import { requireFeatureForShop } from "./feature-flags";
 import { appliesImmediately, submitPriceRequests, type ProposedChange } from "./price-requests";
@@ -456,7 +456,12 @@ async function categoryChoices(shopId: string): Promise<{ id: string; name: stri
  * Reads 1–4 photos of one product with AI and saves a draft for review. An unreadable read is saved as
  * UNREADABLE with the reason (the owner retakes). The AI call runs before any database write.
  */
-export async function readProductPhotos(shopId: string, actor: PhotoListingActor, photos: PhotoInput[]): Promise<PhotoListingDraftView> {
+export async function readProductPhotos(
+  shopId: string,
+  actor: PhotoListingActor,
+  photos: PhotoInput[],
+  options: { scannedBarcode?: string | null } = {},
+): Promise<PhotoListingDraftView> {
   const { shop } = await assertPhotoListingAccess(shopId, actor);
   const rule = await getRule("smartShopping");
   if (photos.length === 0) throw validationFailed("Take at least one photo of the product.");
@@ -484,6 +489,10 @@ export async function readProductPhotos(shopId: string, actor: PhotoListingActor
 
   const read = result.output;
   const fields = fieldsOf(read as unknown as Record<string, unknown> | null);
+  // A code the owner scanned with the camera is exact; it beats the AI's reading of the bars' digits, and it
+  // finds the catalogue product (and so its details) even when the photos themselves are hard to read.
+  const scanned = options.scannedBarcode ? cleanBarcode(options.scannedBarcode) : null;
+  if (scanned) fields.barcode = { value: scanned, confidence: 100 };
   const readable = Boolean(read?.readable) && (fields.name.value !== null || fields.brand.value !== null || fields.barcode.value !== null);
   const unreadableReason = readable ? null : (read?.unreadableReason ?? (read ? "OTHER" : "OTHER"));
   const categoryName = typeof fields.category.value === "string" ? fields.category.value.toLowerCase() : null;
