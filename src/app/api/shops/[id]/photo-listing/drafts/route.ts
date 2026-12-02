@@ -1,7 +1,8 @@
 /**
  * Add product by photo + voice (docs/smart-shopping-2026-11/FEATURE2_PRODUCT_BY_PHOTO.md).
  *   GET   the shop's open drafts (bulk mode: review them all at the end)
- *   POST  multipart: `photo` 1–4 files (front, back, label, barcode) and `side` for each, in the same order.
+ *   POST  multipart: `photo` 1–4 files (front, back, label, barcode) and `side` for each, in the same order;
+ *         optional `barcode`: the code the owner scanned with the camera (beats what the AI reads off the photo).
  *         AI reads them; the answer is a draft with every field's confidence and the master-catalogue match,
  *         or an UNREADABLE draft with the reason and a "please retake" message.
  * The shop's owner only (and support staff with PRODUCT_CREATE_ANY); 404 while shop_photo_listing_enabled is off.
@@ -44,5 +45,6 @@ export const POST = route(async (request: NextRequest, context: RouteContext<{ i
   const photos = await Promise.all(
     files.map(async (file, i) => ({ bytes: Buffer.from(await file.arrayBuffer()), side: side.parse(sides[i] ?? (i === 0 ? "FRONT" : "OTHER")) })),
   );
-  return ok(await readProductPhotos(id, user, photos), 201);
+  const scanned = form?.get("barcode");
+  return ok(await readProductPhotos(id, user, photos, { scannedBarcode: typeof scanned === "string" ? scanned : null }), 201);
 });
