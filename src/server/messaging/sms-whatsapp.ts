@@ -11,9 +11,12 @@
  * here; callers do not change. WhatsApp's Meta Cloud API mode is used only by
  * the shop-order alerts (notifications/providers/whatsapp-meta.ts).
  */
-import { getEnv, isProductionSite, messagingConfigProblem, msg91ConfigProblem, smsFortiusConfigProblem } from "@/lib/env";
+import { and, eq, isNull } from "drizzle-orm";
+
+import { emailListFrom, getEnv, isProductionSite, messagingConfigProblem, msg91ConfigProblem, smsFortiusConfigProblem } from "@/lib/env";
+import { isPlaceholderEmail } from "@/lib/placeholder-email";
 import { db } from "@/server/db";
-import { outboundTestMessages } from "@/server/db/schema";
+import { outboundTestMessages, users } from "@/server/db/schema";
 import { sendEmail } from "@/server/email/transport";
 
 export type TextChannel = "SMS" | "WHATSAPP";
@@ -47,7 +50,14 @@ export function isTextChannelAvailable(channel: TextChannel): boolean {
 }
 
 /** Sends one text message. Throws MessagingUnavailableError when the channel is not set up. */
-export async function sendText(channel: TextChannel, to: string, body: string, purpose: string): Promise<{ providerRef: string }> {
+export async function sendText(
+  channel: TextChannel,
+  to: string,
+  body: string,
+  purpose: string,
+  /** Test site: the e-mail of the account the text is for, when the caller knows it (one-time codes). */
+  options: { accountEmail?: string | null } = {},
+): Promise<{ providerRef: string }> {
   const mode = textChannelMode(channel);
   if (mode === "none") {
     const problem = messagingConfigProblem();
@@ -57,15 +67,14 @@ export async function sendText(channel: TextChannel, to: string, body: string, p
     .insert(outboundTestMessages)
     .values({ channel, toAddress: to, body: body.slice(0, 2000), purpose: purpose.slice(0, 80) })
     .returning({ id: outboundTestMessages.id });
-  if (channel === "SMS") emailMockSmsCopy(to, body);
+  if (channel === "SMS") emailMockSmsCopy(to, body, options.accountEmail);
   return { providerRef: `mock:${row.id}` };
 }
 
-/** The test inbox that gets a copy of each mock SMS (SMS_MOCK_EMAIL_TO), or null: unset, or gokesari.com. */
-export function mockSmsEmailTarget(env = getEnv()): string | null {
-  const target = env.SMS_MOCK_EMAIL_TO?.trim();
-  if (!target || isProductionSite(env)) return null;
-  return target;
+/** The test inboxes that get a copy of each mock SMS (SMS_MOCK_EMAIL_TO), or none: unset, or gokesari.com. */
+export function mockSmsEmailTargets(env = getEnv()): string[] {
+  if (isProductionSite(env)) return [];
+  return emailListFrom(env.SMS_MOCK_EMAIL_TO);
 }
 
 /** "[test SMS to +91…] Code 482913": the first 4–8 digit number in the text, else its start. */
@@ -74,20 +83,44 @@ export function mockSmsEmailSubject(to: string, body: string): string {
   return `[test SMS to ${to}] ${code ? `Code ${code}` : body.slice(0, 60)}`;
 }
 
+/** The mock SMS e-mail's recipients: the account's own (real) e-mail first, then the copy inboxes, no repeats. */
+export function mockSmsRecipients(accountEmail: string | null | undefined, targets: string[]): string[] {
+  const own = accountEmail && !isPlaceholderEmail(accountEmail) ? accountEmail.trim().toLowerCase() : null;
+  return [...new Set([...(own ? [own] : []), ...targets])];
+}
+
+/** The real e-mail of the account with this mobile number, or null. */
+async function accountEmailForPhone(phoneE164: string): Promise<string | null> {
+  const [row] = await db
+    .select({ email: users.email })
+    .from(users)
+    .where(and(eq(users.phoneE164, phoneE164), isNull(users.deletedAt)))
+    .limit(1);
+  return row?.email ?? null;
+}
+
 /**
- * Test site (owner, 28 Nov 2026): testers get the mock SMS by e-mail, the code in the subject.
+ * Test site (owner, 28 Nov / 02 Dec 2026): no phone gets an SMS. With SMS_MOCK_EMAIL_TO set, the mock SMS is
+ * e-mailed to the account's own e-mail (the one it signs in with) and to every listed inbox, the code in the subject.
  * Sent after the outbox row, never awaited: a full mail quota leaves the code on /admin/test-messages.
  */
-function emailMockSmsCopy(to: string, body: string): void {
-  const target = mockSmsEmailTarget();
-  if (!target) return;
-  void sendEmail({
-    to: target,
-    keepRecipient: true,
-    oneTimeCode: true,
-    subject: mockSmsEmailSubject(to, body),
-    text: `Test site: this SMS was not sent to a phone (SMS_PROVIDER=mock).\n\nTo: ${to}\n\n${body}`,
-  }).catch((error: unknown) => console.warn("[sms:mock] e-mail copy not sent:", error instanceof Error ? error.message : error));
+function emailMockSmsCopy(to: string, body: string, accountEmail?: string | null): void {
+  // Off unless SMS_MOCK_EMAIL_TO lists an inbox (test.gokesari.com); development and tests read the outbox only.
+  const targets = mockSmsEmailTargets();
+  if (targets.length === 0) return;
+  void (async () => {
+    const own = accountEmail && !isPlaceholderEmail(accountEmail) ? accountEmail : await accountEmailForPhone(to).catch(() => null);
+    for (const recipient of mockSmsRecipients(own, targets)) {
+      await sendEmail({
+        to: recipient,
+        keepRecipient: true,
+        oneTimeCode: true,
+        noCodeCopy: true,
+        subject: mockSmsEmailSubject(to, body),
+        text: `Test site: this SMS was not sent to a phone (SMS_PROVIDER=mock).\n\nTo: ${to}\n\n${body}`,
+      }).catch((error: unknown) => console.warn("[sms:mock] e-mail copy not sent:", error instanceof Error ? error.message : error));
+    }
+  })();
 }
 
 /**
