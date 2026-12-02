@@ -151,7 +151,7 @@ export const FRANCHISE_DEFAULTS: FranchiseConfig = {
   // §4.2: the owner keeps recurring commission on his own team's shops for 2 more years after he stops renewing.
   tailMode: "years_after_lapse",
   tailYears: 2,
-  expiryCc: ["ceo@agtci.com"],
+  expiryCc: ["ceo@gokesari.com"],
   reminderHourIst: 10,
   digestHourIst: 9,
   calcHourIst: 2,

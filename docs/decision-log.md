@@ -424,3 +424,8 @@ Plan, runbook and records: [docs/neon-to-vps-2026-11/](neon-to-vps-2026-11/) (da
 - Built: "Become a franchisee" → "Request to become a free franchisee" (live shop required) → dealer row PENDING, source `SHOP_REQUEST` (migration 0227) → the shop owner and the admins are told → an admin approves in Admin → Dealers → Pending approval on the shop's verified details (no documents, mobile call or bank check; PAN and payout bank before the first payout) → GKD code issued, DEALER role, role history `dealer_free`, e-mail with the code. Rejecting works as for any application.
 - The full dealer application (`/dealer/apply`) also needs a live shop now: rule `dealerApplication.requireLiveShop` (default on).
 
+
+## Checkout: "Pay cash at the shop" for pickup carts; online payments on (01/02-Dec-2026, owner)
+
+- *Owner, 01-Dec-2026 23.50 IST ("Yes, both"):* rule `onlinePayments` ON on gokesari.com and cash ON for RV FOODS / Shidori, after checkout there showed no usable payment mode.
+- *Owner, 02-Dec-2026 ("Yes, rename it"):* a pickup-only cart shows the cash option as **"Pay cash at the shop"** (Hindi / Marathi too), and a shop without cash says "does not accept cash at the shop". Wording only; the order's method stays `COD`. PR #769, live via #771 at 08.36 IST. Record: [checkout-payments-2026-12/](checkout-payments-2026-12/README.md).

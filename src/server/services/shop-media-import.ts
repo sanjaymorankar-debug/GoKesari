@@ -35,6 +35,7 @@ import {
   productImages,
   products,
   shopMediaImportItems,
+  shopListingDetails,
   shopMediaImports,
   shopProducts,
   shops,
@@ -92,19 +93,24 @@ async function buildMatcher(shopId: string, client: DbClient = db) {
       productId: products.id,
       productName: products.name,
       code: products.code,
+      sellerSku: shopListingDetails.sellerSku,
       gtin: products.gtin,
       barcode: products.barcode,
       ownPhotos: sql<number>`(select count(*)::int from ${productImages} pi where pi.shop_product_id = ${shopProducts.id})`,
     })
     .from(shopProducts)
     .innerJoin(products, eq(products.id, shopProducts.productId))
+    .leftJoin(shopListingDetails, eq(shopListingDetails.shopProductId, shopProducts.id))
     .where(and(eq(shopProducts.shopId, shopId), isNull(shopProducts.deletedAt)));
   const byCode = new Map<string, ListingKey>();
+  // The shop's own SKU (the upload sheet's SKU column, e.g. EKT-001) — owners name photos by it.
+  const bySellerSku = new Map<string, ListingKey>();
   const byGtin = new Map<string, ListingKey>();
   const byBarcode = new Map<string, ListingKey>();
   for (const r of rows) {
     const key: ListingKey = { listingId: r.listingId, productId: r.productId, productName: r.productName, ownPhotos: r.ownPhotos };
     byCode.set(r.code.toUpperCase(), key);
+    if (r.sellerSku) bySellerSku.set(r.sellerSku.trim().toUpperCase(), key);
     if (r.gtin) byGtin.set(r.gtin, key);
     if (r.barcode) byBarcode.set(r.barcode.trim().toUpperCase(), key);
   }
@@ -112,7 +118,7 @@ async function buildMatcher(shopId: string, client: DbClient = db) {
     const key = raw.trim();
     if (!key) return null;
     const upper = key.toUpperCase();
-    const code = byCode.get(upper);
+    const code = byCode.get(upper) ?? bySellerSku.get(upper);
     if (code) return { listing: code, method: "SKU" };
     const digits = key.replace(/[\s-]/g, "");
     if (/^\d+$/.test(digits)) {

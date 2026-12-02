@@ -56,7 +56,7 @@ export interface PoolMail {
   text: string;
   html?: string;
   attachments?: { filename: string; content: Buffer; contentType: string; cid?: string }[];
-  /** docs/seller-agreements-2026-11: copied recipients (signed agreements → ceo@agtci.com). */
+  /** docs/seller-agreements-2026-11: copied recipients (signed agreements → ceo@gokesari.com). */
   cc?: string[];
   /** Called once the server accepted the message, with its Message-ID (the signed-agreement send log). */
   onSent?: (info: { messageId: string | null; mailbox: string }) => void;
