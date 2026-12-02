@@ -8,6 +8,7 @@
  * while the file's other rows still go in. `previewChecks` are warnings: they
  * never block the row; they say what will happen.
  */
+import { parsePackList } from "@/lib/pack-options";
 import { STANDARD_GST_RATES } from "@/server/gst/product-rates";
 import type { ImportFields } from "./fields";
 
@@ -51,9 +52,12 @@ export function rowErrors(f: ImportFields, opts: { categoryKnown?: boolean } = {
     if (field === "mrp" && loose) continue;
     out.push(`${VALUE_LABEL[field] ?? field} "${raw}" is not a valid ${field === "gstPercent" ? "GST rate" : "amount (a number, 0 or more)"}`);
   }
-  if (!loose && f.mrpPaise == null && !f.invalidValues?.mrp) out.push("MRP missing");
+  // docs/food-pack-sizes-2026-12: "250 g, 500 g, 1 kg" in Pack Size = a food product sold in packs,
+  // priced per pack (later, by the shop) and marked In stock / Out of stock — no MRP or count needed.
+  const packs = parsePackList(f.packSize) != null;
+  if (!loose && !packs && f.mrpPaise == null && !f.invalidValues?.mrp) out.push("MRP missing");
   if (f.quantityInvalid != null) out.push(`Stock Qty "${f.quantityInvalid}" is not a valid quantity (a number, 0 or more)`);
-  else if (f.quantity == null) out.push("Stock Qty missing");
+  else if (f.quantity == null && !packs) out.push("Stock Qty missing");
   if (f.pricePaise != null && f.pricePaise <= 0) out.push("Selling Price must be more than 0");
   if (f.pricePaise != null && f.mrpPaise != null && f.pricePaise > f.mrpPaise) {
     out.push(`Selling Price ${rupees(f.pricePaise)} > MRP ${rupees(f.mrpPaise)}`);

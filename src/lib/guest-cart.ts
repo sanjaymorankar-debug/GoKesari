@@ -21,7 +21,13 @@ export const GUEST_CART_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export interface GuestCartLine {
   shopProductId: string;
   quantity: number;
+  /** docs/food-pack-sizes-2026-12: the pack chosen on a pack listing; absent = none / the default pack. */
+  packKey?: string;
 }
+
+const PACK_KEY = /^[a-z0-9.]{1,20}$/;
+const sameLine = (l: GuestCartLine, shopProductId: string, packKey: string) =>
+  l.shopProductId === shopProductId && (l.packKey ?? "") === packKey;
 
 export interface GuestCart {
   lines: GuestCartLine[];
@@ -59,11 +65,12 @@ export function parseGuestCart(raw: string | null | undefined, now: number): Gue
   const kept: GuestCartLine[] = [];
   for (const line of lines) {
     if (!line || typeof line !== "object") continue;
-    const { shopProductId, quantity } = line as { shopProductId?: unknown; quantity?: unknown };
-    if (typeof shopProductId !== "string" || !UUID.test(shopProductId) || seen.has(shopProductId)) continue;
+    const { shopProductId, quantity, packKey: rawPack } = line as { shopProductId?: unknown; quantity?: unknown; packKey?: unknown };
+    const packKey = typeof rawPack === "string" && PACK_KEY.test(rawPack) ? rawPack : "";
+    if (typeof shopProductId !== "string" || !UUID.test(shopProductId) || seen.has(`${shopProductId}|${packKey}`)) continue;
     if (!validQuantity(quantity)) continue;
-    seen.add(shopProductId);
-    kept.push({ shopProductId, quantity: roundStock(Math.min(quantity, MAX_CART_LINE_QUANTITY)) });
+    seen.add(`${shopProductId}|${packKey}`);
+    kept.push({ shopProductId, quantity: roundStock(Math.min(quantity, MAX_CART_LINE_QUANTITY)), ...(packKey ? { packKey } : {}) });
     if (kept.length >= GUEST_CART_MAX_LINES) break;
   }
   return { lines: kept, updatedAt };
@@ -72,25 +79,26 @@ export function parseGuestCart(raw: string | null | undefined, now: number): Gue
 export type GuestCartChange = { ok: true; cart: GuestCart } | { ok: false; reason: "FULL" | "BAD_QUANTITY" };
 
 /** Adds `quantity` to a line (capped at the per-line maximum), or a new line while there is room. */
-export function addGuestCartLine(cart: GuestCart, shopProductId: string, quantity: number, now: number): GuestCartChange {
+export function addGuestCartLine(cart: GuestCart, shopProductId: string, quantity: number, now: number, packKey = ""): GuestCartChange {
   if (!validQuantity(quantity) || !UUID.test(shopProductId)) return { ok: false, reason: "BAD_QUANTITY" };
-  const existing = cart.lines.find((l) => l.shopProductId === shopProductId);
+  if (packKey && !PACK_KEY.test(packKey)) return { ok: false, reason: "BAD_QUANTITY" };
+  const existing = cart.lines.find((l) => sameLine(l, shopProductId, packKey));
   if (!existing && cart.lines.length >= GUEST_CART_MAX_LINES) return { ok: false, reason: "FULL" };
   const lines = existing
     ? cart.lines.map((l) =>
-        l.shopProductId === shopProductId ? { ...l, quantity: roundStock(Math.min(MAX_CART_LINE_QUANTITY, l.quantity + quantity)) } : l,
+        sameLine(l, shopProductId, packKey) ? { ...l, quantity: roundStock(Math.min(MAX_CART_LINE_QUANTITY, l.quantity + quantity)) } : l,
       )
-    : [...cart.lines, { shopProductId, quantity: roundStock(Math.min(MAX_CART_LINE_QUANTITY, quantity)) }];
+    : [...cart.lines, { shopProductId, quantity: roundStock(Math.min(MAX_CART_LINE_QUANTITY, quantity)), ...(packKey ? { packKey } : {}) }];
   return { ok: true, cart: { lines, updatedAt: now } };
 }
 
 /** Sets a line's quantity; 0 removes the line. Unknown lines are left alone. */
-export function setGuestCartLine(cart: GuestCart, shopProductId: string, quantity: number, now: number): GuestCart {
+export function setGuestCartLine(cart: GuestCart, shopProductId: string, quantity: number, now: number, packKey = ""): GuestCart {
   if (!(Number.isFinite(quantity) && quantity >= 0)) return cart;
   const lines =
     quantity === 0
-      ? cart.lines.filter((l) => l.shopProductId !== shopProductId)
-      : cart.lines.map((l) => (l.shopProductId === shopProductId ? { ...l, quantity: roundStock(Math.min(MAX_CART_LINE_QUANTITY, quantity)) } : l));
+      ? cart.lines.filter((l) => !sameLine(l, shopProductId, packKey))
+      : cart.lines.map((l) => (sameLine(l, shopProductId, packKey) ? { ...l, quantity: roundStock(Math.min(MAX_CART_LINE_QUANTITY, quantity)) } : l));
   return { lines, updatedAt: now };
 }
 
@@ -129,14 +137,14 @@ export function clearGuestCart(): void {
 }
 
 /** Adds to the browser's guest cart; false when it is full or the quantity is not valid. */
-export function addToGuestCart(shopProductId: string, quantity: number): GuestCartChange {
-  const change = addGuestCartLine(readGuestCart(), shopProductId, quantity, Date.now());
+export function addToGuestCart(shopProductId: string, quantity: number, packKey = ""): GuestCartChange {
+  const change = addGuestCartLine(readGuestCart(), shopProductId, quantity, Date.now(), packKey);
   if (change.ok) writeGuestCart(change.cart);
   return change;
 }
 
-export function setGuestCartQuantity(shopProductId: string, quantity: number): GuestCart {
-  const next = setGuestCartLine(readGuestCart(), shopProductId, quantity, Date.now());
+export function setGuestCartQuantity(shopProductId: string, quantity: number, packKey = ""): GuestCart {
+  const next = setGuestCartLine(readGuestCart(), shopProductId, quantity, Date.now(), packKey);
   writeGuestCart(next);
   return next;
 }

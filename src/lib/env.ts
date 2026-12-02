@@ -72,6 +72,12 @@ const serverEnvSchema = z.object({
    */
   SMS_MOCK_EMAIL_TO: z.union([z.literal(""), z.string().trim().email()]).optional(),
   /**
+   * Test site only (owner, 02 Dec 2026): a copy of every e-mailed one-time code (sign-in, e-mail check)
+   * also goes to this inbox, the code's own address named in the subject. The original still goes to
+   * its own address. Ignored on gokesari.com. Empty = off.
+   */
+  EMAIL_CODE_COPY_TO: z.union([z.literal(""), z.string().trim().email()]).optional(),
+  /**
    * Mailbox rotation (owner, 21 Nov 2026; src/server/email/mailbox-pool.ts).
    * Since 30 Nov 2026 (owner) only one-time codes use these mailboxes; every
    * other e-mail goes from AUTH_EMAIL_SERVER (the no-reply address).

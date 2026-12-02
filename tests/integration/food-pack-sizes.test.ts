@@ -1,0 +1,123 @@
+/**
+ * docs/food-pack-sizes-2026-12 (owner, 02-Dec-2026): a food shop lists a product in 250 g / 500 g /
+ * 1 kg packs before it has prices ("Price coming soon"), sets each pack's price and In stock state
+ * later, and customers buy a chosen pack — cart, checkout and the order all carry it.
+ */
+import { eq } from "drizzle-orm";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { db } from "@/server/db";
+import { cartItems, orderItems, shopProducts } from "@/server/db/schema";
+import { addToCart, getCart } from "@/server/services/cart";
+import { listStorefrontProducts } from "@/server/services/catalogue";
+import { setListingPacks } from "@/server/services/listing-packs";
+import { checkout } from "@/server/services/orders";
+import {
+  createCategory,
+  createProduct,
+  createShop,
+  createShopProduct,
+  createUser,
+  createUserWithWallet,
+  deliveryAddressId,
+  resetDatabase,
+} from "../helpers/fixtures";
+
+beforeEach(resetDatabase);
+
+async function sweetShop() {
+  const owner = await createUser({ role: "SHOP_OWNER" });
+  const shop = await createShop(owner.id, { shopType: "SWEET_SHOP", latitude: 0, longitude: 0 });
+  const category = await createCategory({ department: "SWEET_SHOP", name: "Sweets" });
+  const ladoo = await createProduct(category.id, { name: "Besan Ladoo", unit: "pcs" });
+  // A listing as the bulk upload leaves it: no price, no counted stock.
+  const sp = await createShopProduct(shop.id, ladoo.id, { onlinePricePaise: null, onlineSaleEnabled: false, onlineStock: 0 });
+  return { owner, shop, sp };
+}
+
+const all3 = (prices: (number | null)[], inStock = [true, true, true]) =>
+  [250, 500, 1000].map((grams, i) => ({ grams, pricePaise: prices[i], inStock: inStock[i] }));
+
+describe("food pack sizes", () => {
+  it("shows an unpriced pack listing to customers but refuses to sell an unpriced pack", async () => {
+    const { owner, shop, sp } = await sweetShop();
+    await setListingPacks(shop.id, sp.id, all3([null, null, null]), owner);
+
+    const listed = await listStorefrontProducts({ shopId: shop.id });
+    expect(listed.map((p) => p.productName)).toEqual(["Besan Ladoo"]);
+    expect(listed[0].packOptions?.map((p) => [p.label, p.pricePaise])).toEqual([
+      ["250 g", null],
+      ["500 g", null],
+      ["1 kg", null],
+    ]);
+
+    const { user } = await createUserWithWallet({ balancePaise: 500_000 });
+    await expect(addToCart(user.id, sp.id, 1, "500g")).rejects.toThrow(/not priced yet/);
+  });
+
+  it("sells chosen packs at their own prices; the order names the pack", async () => {
+    const { owner, shop, sp } = await sweetShop();
+    await setListingPacks(shop.id, sp.id, all3([12000, 22000, 42000]), owner);
+    const [row] = await db.select().from(shopProducts).where(eq(shopProducts.id, sp.id));
+    expect(row.onlinePricePaise).toBe(12000);
+    expect(row.trackInventory).toBe(false);
+
+    const { user } = await createUserWithWallet({ balancePaise: 500_000 });
+    await addToCart(user.id, sp.id, 2, "500g");
+    await addToCart(user.id, sp.id, 1, "1kg");
+    await addToCart(user.id, sp.id, 1, "500g");
+    const lines = await db.select().from(cartItems).where(eq(cartItems.shopProductId, sp.id));
+    expect(lines.map((l) => [l.packKey, l.quantity]).sort()).toEqual([
+      ["1kg", 1],
+      ["500g", 3],
+    ]);
+
+    const cart = await getCart(user.id);
+    const priced = cart.groups[0].lines.map((l) => [l.productName, l.unitPricePaise, l.lineTotalPaise, l.purchasable]).sort();
+    expect(priced).toEqual([
+      ["Besan Ladoo (1 kg)", 42000, 42000, true],
+      ["Besan Ladoo (500 g)", 22000, 66000, true],
+    ]);
+    expect(cart.subtotalPaise).toBe(108000);
+
+    const { orders } = await checkout({ userId: user.id, addressId: await deliveryAddressId(user.id), requestId: `packs-${user.id}` });
+    const items = await db.select().from(orderItems).where(eq(orderItems.orderId, orders[0].id));
+    expect(items.map((i) => [i.productNameSnapshot, i.packKey, i.packLabel, i.unitPricePaise, i.lineTotalPaise]).sort()).toEqual([
+      ["Besan Ladoo (1 kg)", "1kg", "1 kg", 42000, 42000],
+      ["Besan Ladoo (500 g)", "500g", "500 g", 22000, 66000],
+    ]);
+  });
+
+  it("refuses an out-of-stock pack and flags it in the cart", async () => {
+    const { owner, shop, sp } = await sweetShop();
+    await setListingPacks(shop.id, sp.id, all3([12000, 22000, 42000]), owner);
+    const { user } = await createUserWithWallet({ balancePaise: 500_000 });
+    await addToCart(user.id, sp.id, 1, "250g");
+
+    await setListingPacks(shop.id, sp.id, all3([12000, 22000, 42000], [false, true, true]), owner);
+    await expect(addToCart(user.id, sp.id, 1, "250g")).rejects.toThrow(/out of stock/);
+    const cart = await getCart(user.id);
+    expect(cart.groups[0].lines[0]).toMatchObject({ purchasable: false, unavailableReason: "The 250 g pack is out of stock." });
+  });
+
+  it("is refused for a shop that does not sell food", async () => {
+    const owner = await createUser({ role: "SHOP_OWNER" });
+    const shop = await createShop(owner.id, { shopType: "HARDWARE_STORE", latitude: 0, longitude: 0 });
+    const category = await createCategory({ department: "HARDWARE_STORE", name: "Tools" });
+    const hammer = await createProduct(category.id, { name: "Hammer" });
+    const sp = await createShopProduct(shop.id, hammer.id);
+    await expect(setListingPacks(shop.id, sp.id, all3([100, 200, 300]), owner)).rejects.toThrow(/food shops/);
+  });
+
+  it("leaves ordinary listings as they were", async () => {
+    const owner = await createUser({ role: "SHOP_OWNER" });
+    const shop = await createShop(owner.id, { latitude: 0, longitude: 0 });
+    const category = await createCategory({ department: "DAIRY", name: "Milk" });
+    const milk = await createProduct(category.id, { name: "Cow Milk", unit: "L" });
+    const sp = await createShopProduct(shop.id, milk.id, { onlinePricePaise: 7000, onlineStock: 5 });
+    const { user } = await createUserWithWallet({ balancePaise: 100_000 });
+    await addToCart(user.id, sp.id, 2);
+    const cart = await getCart(user.id);
+    expect(cart.groups[0].lines[0]).toMatchObject({ productName: "Cow Milk", packKey: "", packLabel: null, lineTotalPaise: 14000 });
+  });
+});

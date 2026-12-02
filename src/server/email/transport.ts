@@ -7,7 +7,8 @@
  *
  * Test site (owner, 20 Nov 2026): with EMAIL_REDIRECT_TO set, every message
  * except a sign-in code goes to that one inbox instead of the test accounts'
- * own addresses. Never on gokesari.com.
+ * own addresses. With EMAIL_CODE_COPY_TO set (02 Dec 2026), every e-mailed
+ * one-time code is also copied to that inbox. Never on gokesari.com.
  */
 import { getEnv, isProductionSite, type ServerEnv } from "@/lib/env";
 
@@ -96,7 +97,44 @@ export function redirectedEmail(message: OutboundEmail, env: RedirectEnv = getEn
   };
 }
 
+type CodeCopyEnv = Pick<ServerEnv, "EMAIL_CODE_COPY_TO" | "NODE_ENV" | "AUTH_URL" | "KYC_PRODUCTION_HOST">;
+
+/** The inbox that gets a copy of each e-mailed one-time code (EMAIL_CODE_COPY_TO), or null: unset, or gokesari.com. */
+export function codeCopyTarget(env: CodeCopyEnv = getEnv()): string | null {
+  const target = env.EMAIL_CODE_COPY_TO?.trim();
+  if (!target || isProductionSite(env as ServerEnv)) return null;
+  return target;
+}
+
+/**
+ * Test site (owner, 02 Dec 2026): the copy of a one-time code e-mail for the EMAIL_CODE_COPY_TO inbox, or null
+ * (not a code, off, or the code already goes to that inbox).
+ */
+export function codeCopyEmail(sent: OutboundEmail, env: CodeCopyEnv = getEnv()): OutboundEmail | null {
+  if (!sent.oneTimeCode) return null;
+  const target = codeCopyTarget(env);
+  if (!target || target.toLowerCase() === sent.to.trim().toLowerCase()) return null;
+  const note = `Test site: copy of a code e-mailed to ${sent.to}.`;
+  return {
+    to: target,
+    keepRecipient: true,
+    oneTimeCode: true,
+    subject: `[code for ${sent.to}] ${sent.subject}`,
+    text: `${note}\n\n${sent.text}`,
+    html: sent.html
+      ? `<p style="margin:0 0 12px;padding:8px 10px;background:#fef3c7;border-radius:6px;color:#92400e;font-size:12px">${escapeHtml(note)}</p>${sent.html}`
+      : undefined,
+  };
+}
+
 export async function sendEmail(original: OutboundEmail): Promise<void> {
+  await sendOne(original);
+  const copy = codeCopyEmail(redirectedEmail(original));
+  // Not awaited: a full mail quota must never fail the real code.
+  if (copy) void sendOne(copy).catch((error: unknown) => console.warn("[email] code copy not sent:", error instanceof Error ? error.message : error));
+}
+
+async function sendOne(original: OutboundEmail): Promise<void> {
   const env = getEnv();
   const mode = emailMode();
   if (mode === "disabled") throw new EmailUnavailableError();

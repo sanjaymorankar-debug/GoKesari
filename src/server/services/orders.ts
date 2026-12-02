@@ -18,6 +18,7 @@
  *    are under the cart's lock, and exactly those lines leave the cart: a unit
  *    added while checkout runs is ordered or stays in the cart, never dropped.
  */
+import { nameWithPack } from "@/lib/pack-options";
 import { randomUUID } from "node:crypto";
 
 import { and, desc, eq, inArray, isNull, like, sql, type SQL } from "drizzle-orm";
@@ -638,6 +639,8 @@ export async function checkout(input: CheckoutInput): Promise<CheckoutResult> {
       const lines: {
         shopProductId: string;
         productName: string;
+        packKey: string | null;
+        packLabel: string | null;
         unit: string;
         unitPricePaise: number;
         quantityUnits: number;
@@ -650,7 +653,7 @@ export async function checkout(input: CheckoutInput): Promise<CheckoutResult> {
       // view is a hint; this is the authority. Every line is read at once.
       const toOrder = cartLinesToOrder(group.lines, inCart);
       const loadedLines = await together(
-        toOrder.map((line) => loadPurchasableShopProduct(line.shopProductId, line.quantity, tx)),
+        toOrder.map((line) => loadPurchasableShopProduct(line.shopProductId, line.quantity, tx, line.packKey)),
       );
       for (const [i, line] of toOrder.entries()) {
         const loaded = loadedLines[i];
@@ -664,7 +667,10 @@ export async function checkout(input: CheckoutInput): Promise<CheckoutResult> {
           ).unitPricePaise ?? loaded.unitPricePaise;
         lines.push({
           shopProductId: loaded.shopProduct.id,
-          productName: loaded.product.name,
+          // docs/food-pack-sizes-2026-12: the pack is part of the name everywhere the order is shown.
+          productName: nameWithPack(loaded.product.name, loaded.pack),
+          packKey: loaded.pack?.key ?? null,
+          packLabel: loaded.pack?.label ?? null,
           unit: loaded.product.unit,
           unitPricePaise,
           quantityUnits: line.quantity,
@@ -782,6 +788,8 @@ export async function checkout(input: CheckoutInput): Promise<CheckoutResult> {
             shopProductId: l.shopProductId,
             productNameSnapshot: l.productName,
             unitSnapshot: l.unit,
+            packKey: l.packKey,
+            packLabel: l.packLabel,
             unitPricePaise: l.unitPricePaise,
             quantityMilli: l.quantityMilli,
             lineTotalPaise: l.lineTotalPaise,

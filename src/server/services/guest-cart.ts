@@ -13,6 +13,7 @@ import { eq, inArray } from "drizzle-orm";
 
 import { AppError } from "@/lib/errors";
 import { GUEST_CART_MAX_LINES, type GuestCartLine } from "@/lib/guest-cart";
+import { cartLineKey } from "@/lib/pack-options";
 import { MAX_CART_LINE_QUANTITY, roundStock } from "@/lib/stock-quantity";
 import { db } from "@/server/db";
 import { cartItems, carts, productCategories, products, shopProducts, shops } from "@/server/db/schema";
@@ -23,9 +24,14 @@ export function normaliseGuestLines(lines: GuestCartLine[]): GuestCartLine[] {
   const seen = new Set<string>();
   const out: GuestCartLine[] = [];
   for (const line of lines) {
-    if (seen.has(line.shopProductId) || !(Number.isFinite(line.quantity) && line.quantity > 0)) continue;
-    seen.add(line.shopProductId);
-    out.push({ shopProductId: line.shopProductId, quantity: roundStock(Math.min(line.quantity, MAX_CART_LINE_QUANTITY)) });
+    const key = cartLineKey(line.shopProductId, line.packKey);
+    if (seen.has(key) || !(Number.isFinite(line.quantity) && line.quantity > 0)) continue;
+    seen.add(key);
+    out.push({
+      shopProductId: line.shopProductId,
+      quantity: roundStock(Math.min(line.quantity, MAX_CART_LINE_QUANTITY)),
+      ...(line.packKey ? { packKey: line.packKey } : {}),
+    });
     if (out.length >= GUEST_CART_MAX_LINES) break;
   }
   return out;
@@ -36,7 +42,7 @@ export interface GuestCartPreview extends Omit<CartSummary, "cartId"> {
   missingShopProductIds: string[];
 }
 
-/** Prices a guest's lines like a cart (each line's cartItemId is its shopProductId). Reads only. */
+/** Prices a guest's lines like a cart (each line's cartItemId is cartLineKey: its shopProductId, plus "|pack"). Reads only. */
 export async function previewGuestCart(input: GuestCartLine[]): Promise<GuestCartPreview> {
   const lines = normaliseGuestLines(input);
   const ids = lines.map((l) => l.shopProductId);
@@ -54,7 +60,7 @@ export async function previewGuestCart(input: GuestCartLine[]): Promise<GuestCar
   const priced = await priceLines(
     lines.flatMap((l) => {
       const row = byId.get(l.shopProductId);
-      return row ? [{ lineId: l.shopProductId, quantity: l.quantity, ...row }] : [];
+      return row ? [{ lineId: cartLineKey(l.shopProductId, l.packKey), quantity: l.quantity, packKey: l.packKey ?? "", ...row }] : [];
     }),
   );
   return { ...priced, missingShopProductIds: ids.filter((id) => !byId.has(id)) };
@@ -89,11 +95,11 @@ export async function mergeGuestCart(userId: string, input: GuestCartLine[]): Pr
   const existing = new Map(
     (
       await db
-        .select({ shopProductId: cartItems.shopProductId, quantity: cartItems.quantity })
+        .select({ shopProductId: cartItems.shopProductId, quantity: cartItems.quantity, packKey: cartItems.packKey })
         .from(cartItems)
         .innerJoin(carts, eq(cartItems.cartId, carts.id))
         .where(eq(carts.userId, userId))
-    ).map((r) => [r.shopProductId, r.quantity]),
+    ).map((r) => [cartLineKey(r.shopProductId, r.packKey), r.quantity]),
   );
 
   for (const line of lines) {
@@ -102,7 +108,7 @@ export async function mergeGuestCart(userId: string, input: GuestCartLine[]): Pr
       result.dropped.push({ shopProductId: line.shopProductId, productName: null, reason: "This item is no longer sold." });
       continue;
     }
-    const already = existing.get(line.shopProductId) ?? 0;
+    const already = existing.get(cartLineKey(line.shopProductId, line.packKey)) ?? 0;
     // Owner rule: add to what is there, capped at the per-line maximum and (when counted) the stock.
     let room = MAX_CART_LINE_QUANTITY - already;
     if (listing.trackInventory) room = Math.min(room, (listing.onlineStock ?? 0) - already);
@@ -117,7 +123,7 @@ export async function mergeGuestCart(userId: string, input: GuestCartLine[]): Pr
       continue;
     }
     try {
-      await addCartLine(userId, line.shopProductId, quantity);
+      await addCartLine(userId, line.shopProductId, quantity, line.packKey ?? "");
       if (quantity < line.quantity) result.reduced.push({ shopProductId: line.shopProductId, productName: listing.name, quantity });
       else result.added += 1;
     } catch (error) {
