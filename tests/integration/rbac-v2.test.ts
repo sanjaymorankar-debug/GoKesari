@@ -187,7 +187,7 @@ describe("approval engine — two-admin (four-eye)", () => {
   });
 
   it("bootstrap: the Super Admin approves alone while fewer than two admins are active, marked single-admin", async () => {
-    const superAdmin = await admin("ceo@agtci.com");
+    const superAdmin = await admin("ceo@gokesari.com");
     const target = await createUser();
     const { approvalId } = await requestFourEye(FOUR_EYE_TYPES.USER_ROLE_SET, superAdmin, {
       subjectType: "user", subjectId: target.id, title: "t", reason: "first CA", payload: { userId: target.id, role: "CA" },
@@ -199,11 +199,11 @@ describe("approval engine — two-admin (four-eye)", () => {
     const audit = await db.select().from(auditLogs).where(eq(auditLogs.action, "approval.single_admin"));
     expect(audit).toHaveLength(1);
     const { sendEmail } = await import("@/server/email/transport");
-    expect(sendEmail).toHaveBeenCalledWith(expect.objectContaining({ to: "ceo@agtci.com" }));
+    expect(sendEmail).toHaveBeenCalledWith(expect.objectContaining({ to: "ceo@gokesari.com" }));
   });
 
   it("bootstrap switches off once a second admin is active, and never applies to another admin", async () => {
-    const superAdmin = await admin("ceo@agtci.com");
+    const superAdmin = await admin("ceo@gokesari.com");
     const target = await createUser();
     const { approvalId } = await requestFourEye(FOUR_EYE_TYPES.USER_ROLE_SET, superAdmin, {
       subjectType: "user", subjectId: target.id, title: "t", reason: "first CA", payload: { userId: target.id, role: "CA" },

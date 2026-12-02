@@ -133,7 +133,7 @@ export function ShopRegistrationSettingsForm({
         {field("Expiry reminders: days before expiry (0 = expiry day)", s.expiryText, (v) => setS({ ...s, expiryText: v }), "e.g. 30, 15, 7, 6, 5, 4, 3, 2, 1, 0")}
         {box("Every day during the grace period", s.graceDaily, (v) => setS({ ...s, graceDaily: v }))}
         {box("Create a payment link for the reminder when none is active", s.autoCreateLink, (v) => setS({ ...s, autoCreateLink: v }))}
-        {field("CC e-mails for the daily expiry digest", s.ccText, (v) => setS({ ...s, ccText: v }), "Comma-separated (default ceo@agtci.com).")}
+        {field("CC e-mails for the daily expiry digest", s.ccText, (v) => setS({ ...s, ccText: v }), "Comma-separated (default ceo@gokesari.com).")}
       </Card>
       <Card className="p-4">
         <h2 className="mb-3 text-base font-semibold">Payment links and fees</h2>
