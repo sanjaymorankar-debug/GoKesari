@@ -158,7 +158,7 @@ describe("GET /api/returns/[id]", () => {
     expect(r.body.items[0]).toMatchObject({ productName: "Cow Milk", quantityMilli: 1000, condition: "UNOPENED" });
     expect(r.body.history.length).toBeGreaterThanOrEqual(3);
     for (const h of r.body.history) expect(Object.keys(h).sort()).toEqual(HISTORY_KEYS);
-    expect(Object.keys(r.body.pickup).sort()).toEqual(["scheduledFor", "status"]);
+    expect(Object.keys(r.body.pickup).sort()).toEqual(["courier", "scheduledFor", "status"]);
     expect(r.body.pickup.status).toBe("PENDING");
     expect(r.body.actions).toContain("retry_pickup");
     // GAP-013: no manual completion while the rider has not brought the goods back — the shop is told to wait.
@@ -193,7 +193,7 @@ describe("GET /api/returns/[id]", () => {
     expect(r.status).toBe(200);
     expect(r.body.viewer).toBe("STAFF");
     expect(r.body.customerName).toBe(customer.name);
-    expect(Object.keys(r.body.pickup).sort()).toEqual(["scheduledFor", "status"]);
+    expect(Object.keys(r.body.pickup).sort()).toEqual(["courier", "scheduledFor", "status"]);
     expectNoRowLeaks(r.body, [customer.id, owner.id]);
   });
 });

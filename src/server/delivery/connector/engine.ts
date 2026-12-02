@@ -71,6 +71,8 @@ export function buildContext(
       isCod: s.codPaise > 0,
       cod: s.codPaise > 0 ? 1 : 0,
       paymentMethod: s.codPaise > 0 ? "COD" : "Prepaid",
+      /** Lower-case form some partners require ("cod" / "prepaid", e.g. Shadowfax). */
+      paymentMode: s.codPaise > 0 ? "cod" : "prepaid",
       weightGrams: s.weightGrams,
       weightKg: Math.round(weightKg * 1000) / 1000,
       itemCount: s.itemCount,
@@ -86,6 +88,7 @@ export function buildContext(
       pricePaise: i.pricePaise,
       priceRupees: Math.round(i.pricePaise) / 100,
       hsn: i.hsn ?? "",
+      reason: i.reason ?? "",
     }));
     const pickup: Record<string, unknown> = { ...party(req.pickup), shopId: book.shopId ?? "", shopCode: book.shopCode ?? "" };
     pickup.locationName =
@@ -248,7 +251,10 @@ async function send(rt: ConnectorRuntime, spec: RequestSpec, ctx: Context, opts:
   if (spec.okWhen) {
     const v = getPath(json, spec.okWhen.path);
     if (String(v) !== String(spec.okWhen.equals) && !accepts) {
-      throw new ProviderError(`${label}: partner refused — ${partnerMessage(json, text) || `${spec.okWhen.path} is ${String(v)}`}.`, "REJECTED", false, response.status);
+      // Partners that answer 200 with message "Failure" put the reason under errors (Shadowfax).
+      const errors = getPath(json, "errors");
+      const detail = typeof errors === "string" && errors.trim() ? errors.replace(/\s+/g, " ").trim().slice(0, 240) : partnerMessage(json, text);
+      throw new ProviderError(`${label}: partner refused — ${detail || `${spec.okWhen.path} is ${String(v)}`}.`, "REJECTED", false, response.status);
     }
   }
   return { status: response.status, json, text, accepted: accepts && !response.ok };
@@ -284,8 +290,9 @@ export async function connectorQuote(rt: ConnectorRuntime, req: QuoteRequest): P
       const s = getPath(e, r.serviceable);
       if (s === false || s === 0 || s === "false" || s === "0" || s === "no") continue;
     }
-    const fee = feeToPaise(getPath(e, r.fee), r.feeUnit);
-    if (fee == null) continue;
+    const base = feeToPaise(getPath(e, r.fee), r.feeUnit);
+    if (base == null) continue;
+    const fee = base + ((r.feeExtra ? feeToPaise(getPath(e, r.feeExtra), r.feeUnit) : null) ?? 0);
     const eta = r.eta ? etaToMinutes(getPath(e, r.eta), r.etaUnit) : null;
     const id = r.serviceId ? getPath(e, r.serviceId) : null;
     const name = r.serviceName ? getPath(e, r.serviceName) : null;
@@ -469,10 +476,37 @@ export function connectorParseWebhook(config: ConnectorConfig, rawBody: string):
 
 /* ------------------------------------------------------------------- adapter */
 
+/**
+ * docs/shadowfax-2026-12: the setup as seen by a return pickup — the reverse calls and the reverse status table
+ * in place of the forward ones (sign-in, base URL, constants and webhook fields stay shared). A reverse setup
+ * without its own price call reuses the forward one (pickup = customer, drop = shop).
+ */
+export function reverseView(config: ConnectorConfig): ConnectorConfig | null {
+  const r = config.reverse;
+  if (!r) return null;
+  return {
+    ...config,
+    operations: { quote: r.quote ?? config.operations.quote, book: r.book, track: r.track, cancel: r.cancel },
+    statusMap: r.statusMap,
+    reverse: undefined,
+  };
+}
+
 /** The adapter for one partner's approved setup. */
 export function connectorAdapter(code: string, version: number, config: ConnectorConfig, overrides: Partial<Pick<ConnectorRuntime, "fetchFn" | "checkUrl">> = {}): DeliveryProviderAdapter {
   const rt = (ctx: ProviderContext): ConnectorRuntime => ({ code, version, config, credentials: ctx.credentials, timeoutMs: ctx.timeoutMs, ...overrides });
+  const rev = reverseView(config);
+  const rrt = (ctx: ProviderContext): ConnectorRuntime => ({ ...rt(ctx), config: rev! });
   return {
+    reverse: rev
+      ? {
+          quote: (ctx, req) => connectorQuote(rrt(ctx), req),
+          book: (ctx, req) => connectorBook(rrt(ctx), req),
+          track: (ctx, ref, data) => connectorTrack(rrt(ctx), ref, data),
+          cancel: (ctx, ref, reason, data) => connectorCancel(rrt(ctx), ref, reason, data),
+          parseWebhook: (raw) => connectorParseWebhook(rev, raw).events,
+        }
+      : undefined,
     code,
     integrated: true,
     bookRetrySafe: config.operations.book.retrySafe,

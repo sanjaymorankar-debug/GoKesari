@@ -3482,11 +3482,28 @@ export const returnPickups = pgTable(
     /** Riders who declined or let the offer lapse — never re-offered this pickup. */
     rejectedPartnerIds: uuid("rejected_partner_ids").array().notNull().default(sql`'{}'::uuid[]`),
     attempts: integer("attempts").notNull().default(0),
+    /**
+     * docs/shadowfax-2026-12 (0244): a courier partner collects instead of a rider. Set → no rider is offered
+     * this pickup; the partner's callbacks / tracking move it. courier_status is the partner's status in
+     * GoKesari terms (BookingStatus; DELIVERED = handed to the shop).
+     */
+    courierProviderCode: text("courier_provider_code"),
+    courierRef: text("courier_ref"),
+    courierStatus: text("courier_status"),
+    courierFeePaise: integer("courier_fee_paise"),
+    courierLabelUrl: text("courier_label_url"),
+    courierTrackingUrl: text("courier_tracking_url"),
+    courierData: jsonb("courier_data").$type<Record<string, unknown>>(),
+    courierNote: text("courier_note"),
+    courierUpdatedAt: timestamp("courier_updated_at", { withTimezone: true }),
+    courierPolledAt: timestamp("courier_polled_at", { withTimezone: true }),
+    courierDeliveredAt: timestamp("courier_delivered_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     index("return_pickups_return_idx").on(t.returnId),
+    uniqueIndex("return_pickups_courier_ref_unique").on(t.courierProviderCode, t.courierRef).where(sql`${t.courierRef} IS NOT NULL`),
     index("return_pickups_partner_idx").on(t.deliveryPartnerId, t.status),
     // One live pickup per return.
     uniqueIndex("return_pickups_one_live")

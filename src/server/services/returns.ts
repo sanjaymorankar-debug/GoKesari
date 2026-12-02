@@ -447,7 +447,23 @@ export interface ReturnDetail {
   })[];
   history: Pick<typeof returnStatusHistory.$inferSelect, "id" | "toStatus" | "note" | "createdAt">[];
   /** `handoverCode` only for the customer, while the pickup is live. */
-  pickup: (Pick<ReturnPickup, "status" | "scheduledFor"> & { handoverCode?: string }) | null;
+  pickup:
+    | (Pick<ReturnPickup, "status" | "scheduledFor"> & {
+        handoverCode?: string;
+        /** docs/shadowfax-2026-12: set when a courier partner collects; fee and label only for shop / staff. */
+        courier: {
+          providerCode: string | null;
+          awb: string;
+          status: string | null;
+          note: string | null;
+          updatedAt: Date | null;
+          deliveredAt: Date | null;
+          trackingUrl: string | null;
+          feePaise?: number | null;
+          labelUrl?: string | null;
+        } | null;
+      })
+    | null;
   viewer: "CUSTOMER" | "SHOP" | "STAFF";
   /** Actions the viewer may take right now — the UI shows exactly these. */
   actions: string[];
@@ -487,7 +503,20 @@ export async function getReturnDetail(returnId: string, actor: Actor): Promise<R
     .where(eq(returnStatusHistory.returnId, ret.id))
     .orderBy(returnStatusHistory.createdAt);
   const [pickup] = await db
-    .select({ status: returnPickups.status, scheduledFor: returnPickups.scheduledFor, handoverCode: returnPickups.handoverCode })
+    .select({
+      status: returnPickups.status,
+      scheduledFor: returnPickups.scheduledFor,
+      handoverCode: returnPickups.handoverCode,
+      courierProviderCode: returnPickups.courierProviderCode,
+      courierRef: returnPickups.courierRef,
+      courierStatus: returnPickups.courierStatus,
+      courierFeePaise: returnPickups.courierFeePaise,
+      courierLabelUrl: returnPickups.courierLabelUrl,
+      courierTrackingUrl: returnPickups.courierTrackingUrl,
+      courierNote: returnPickups.courierNote,
+      courierUpdatedAt: returnPickups.courierUpdatedAt,
+      courierDeliveredAt: returnPickups.courierDeliveredAt,
+    })
     .from(returnPickups)
     .where(eq(returnPickups.returnId, ret.id))
     .orderBy(desc(returnPickups.createdAt))
@@ -499,11 +528,16 @@ export async function getReturnDetail(returnId: string, actor: Actor): Promise<R
   const s = ret.status as ReturnStatus;
   if (viewer === "CUSTOMER" || ret.userId === actor.id) {
     if (["RETURN_REQUESTED", "UNDER_REVIEW", "APPROVED", "PICKUP_ASSIGNED", "PICKUP_SCHEDULED"].includes(s)) actions.push("cancel");
-    if (["PICKUP_ASSIGNED", "PICKUP_SCHEDULED"].includes(s)) actions.push("schedule");
+    // A courier partner sets its own pickup time; the customer only chooses one for a GoKesari rider.
+    if (["PICKUP_ASSIGNED", "PICKUP_SCHEDULED"].includes(s) && !pickup?.courierRef) actions.push("schedule");
   }
   if (viewer !== "CUSTOMER") {
     if (s === "UNDER_REVIEW") actions.push("approve", "reject");
-    if (s === "APPROVED" && ret.pickupRequired) actions.push("retry_pickup");
+    if (s === "APPROVED" && ret.pickupRequired) actions.push("retry_pickup", "book_courier");
+    // docs/shadowfax-2026-12: a courier pickup not yet collected can be cancelled at the partner.
+    if (pickup?.courierRef && ["ACCEPTED", "EN_ROUTE"].includes(pickup.status) && !["CANCELLED", "FAILED", "DELIVERED"].includes(pickup.courierStatus ?? "")) {
+      actions.push("cancel_courier");
+    }
     if (s === "APPROVED" && !ret.pickupRequired) actions.push("receive");
     if (s === "PICKUP_COMPLETED") actions.push("receive");
     if (["PICKUP_COMPLETED", "INSPECTION_PENDING"].includes(s)) actions.push("inspect");
@@ -533,8 +567,21 @@ export async function getReturnDetail(returnId: string, actor: Actor): Promise<R
       ? {
           status: pickup.status,
           scheduledFor: pickup.scheduledFor,
-          // Only the customer is shown the code the rider must be given.
-          ...(isCustomer && LIVE_PICKUP_STATUSES.includes(pickup.status as never) ? { handoverCode: pickup.handoverCode } : {}),
+          // Only the customer is shown the code the rider must be given (a courier's rider never asks for it).
+          ...(isCustomer && !pickup.courierRef && LIVE_PICKUP_STATUSES.includes(pickup.status as never) ? { handoverCode: pickup.handoverCode } : {}),
+          courier: pickup.courierRef
+            ? {
+                providerCode: pickup.courierProviderCode,
+                awb: pickup.courierRef,
+                status: pickup.courierStatus,
+                note: pickup.courierNote,
+                updatedAt: pickup.courierUpdatedAt,
+                deliveredAt: pickup.courierDeliveredAt,
+                trackingUrl: pickup.courierTrackingUrl,
+                // The fee and the label are for the shop and staff.
+                ...(viewer === "CUSTOMER" ? {} : { feePaise: pickup.courierFeePaise, labelUrl: pickup.courierLabelUrl }),
+              }
+            : null,
         }
       : null,
     viewer,
@@ -609,6 +656,9 @@ export async function cancelReturn(returnId: string, actor: Actor, note?: string
     await cancelLivePickup(returnId, tx);
     return result;
   });
+  // A courier partner's return pickup (docs/shadowfax-2026-12) is cancelled there too, after the commit.
+  const { cancelCourierForCancelledReturn } = await import("@/server/delivery/return-courier");
+  await cancelCourierForCancelledReturn(returnId).catch((error) => console.error("[returns] courier cancel", returnId, error));
   const recipients = new Set([ret.userId, shopOwnerId].filter((id): id is string => Boolean(id) && id !== actor.id));
   for (const userId of recipients) {
     await notify({

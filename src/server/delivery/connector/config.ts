@@ -69,6 +69,8 @@ export const quoteSchema = requestSpecSchema.extend({
     listPath: path.optional(),
     /** Inside each list entry (or the reply): */
     fee: path,
+    /** Optional second amount added to the fee (e.g. GST that the partner quotes separately), same unit. */
+    feeExtra: path.optional(),
     feeUnit: unitFee.default("RUPEES"),
     eta: path.optional(),
     etaUnit: unitEta.default("MINUTES"),
@@ -178,6 +180,21 @@ export const connectorConfigSchema = z.object({
   /** Partner status text → GoKesari status (case-insensitive). Unknown statuses are logged, never applied. */
   statusMap: statusMapSchema.min(1),
   webhook: webhookSchema.optional(),
+  /**
+   * docs/shadowfax-2026-12: return pickups (reverse logistics), optional. The partner collects from the customer
+   * ({{pickup.*}}) and delivers to the shop ({{drop.*}}); {{order.reference}} is the return number and
+   * {{item.reason}} each item's return reason. Its own status table: "delivered to the shop" is DELIVERED here.
+   * Webhooks use the main webhook section (same fields) with this status table.
+   */
+  reverse: z
+    .object({
+      quote: quoteSchema.optional(),
+      book: bookSchema,
+      track: trackSchema,
+      cancel: cancelSchema.optional(),
+      statusMap: statusMapSchema.min(1),
+    })
+    .optional(),
 });
 export type ConnectorConfig = z.infer<typeof connectorConfigSchema>;
 
