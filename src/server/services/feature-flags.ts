@@ -129,6 +129,7 @@ export const FEATURE_FLAG_LABELS: Record<FeatureFlagKey, string> = {
   flow_f22: "Flows v3 F22: commission payable 3 days after it is earned; GST and invoice for GST-registered dealers",
   delivery_partner_picoxpress_enabled: "Pico Xpress: gokesari.com delivery partner (booking, tracking, cancel)",
   delivery_options_compare_enabled: "Delivery options: compare own riders, shop riders and every delivery partner by price",
+  shop_order_board_enabled: "Shop order board: stage tabs, order cards with OTP and rider, one next-step button",
   pico_live_location_enabled: "Pico Xpress live rider location webhook (paid add-on)",
   shop_fee_pay_later_enabled: "Shop registration fee: Pay later (admin approval, recovered from payouts)",
 };
@@ -285,6 +286,8 @@ export const FEATURE_FLAG_HINTS: Record<FeatureFlagKey, string> = {
     "docs/pico-xpress-2026-11: on a ready delivery order the shop can choose \"gokesari.com delivery partner (Pico Xpress)\" when Pico says the address is serviceable. The booking takes an AWB from the pool, sends the order to Pico with the customer's 6-digit delivery code and a pickup code for the shop, and Pico's tracking webhook moves the order on (rider details, map, ETA in IST). The shop, the customer and operations can cancel before pickup. Settings: rule picoXpress (bill-to, pickup types, weights, AWB pool, PAN-only shops). Off: the choice is hidden and the webhooks answer 404; existing bookings stay readable.",
   delivery_options_compare_enabled:
     "docs/delivery-partner-hub-2026-11 (needs hdms_enabled): when a delivery order is ready the shop sees one list of every available way to deliver it — GoKesari's own riders (cost = rider pay), the shop's own riders on duty, and every switched-on delivery partner (live quotes; each Shiprocket courier separately) — with price, time and a \"Best\" tag chosen by rule deliveryChoice. The shop taps one, or the best is booked automatically after the wait; if a booking fails the next option is tried. The shop sees the live map / courier timeline and label. Off: delivery works exactly as before (the fixed order shop rider → GoKesari rider → partner).",
+  shop_order_board_enabled:
+    "docs/shop-order-board-2026-12: Seller Central → Orders becomes a board for every shop type — tabs New, Preparing, Ready, Out for delivery, Scheduled, Completed with live counts and an empty message; an \"Enter order no. to find it\" search; one card per order (number, time, customer's first name and area, amount, ONLINE/COD, home delivery or pickup, the rider's pickup OTP, rider or courier name, phone and status, order instructions) and one big button for the next step (Accept → Start preparing → Ready / Food is ready → Find rider or Dispatched → Delivered), with a call button and More actions for everything else. Uses the existing order statuses and APIs; the page refreshes every 30 seconds. Off: the order list works exactly as before.",
   pico_live_location_enabled:
     "docs/pico-xpress-2026-11: store Pico's live rider location pushes (POST /api/webhooks/picoxpress/location) and show them on the customer's map. Pico charges per push, so keep it off until the add-on is agreed. Off: pushes are acknowledged and dropped.",
   shop_fee_pay_later_enabled:
