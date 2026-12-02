@@ -95,6 +95,8 @@ const T = {
   payWith: L("Pay with", "भुगतान का तरीका", "पेमेंटची पद्धत"),
   wallet: L("Wallet", "वॉलेट", "वॉलेट"),
   cod: L("Cash on delivery", "कैश ऑन डिलीवरी", "कॅश ऑन डिलिव्हरी"),
+  /** Owner 02-Dec-2026: a pickup-only cart pays cash at the shop's counter, so it is not "on delivery". */
+  codAtShop: L("Pay cash at the shop", "दुकान पर नकद भुगतान करें", "दुकानात रोख पैसे द्या"),
   payOnline: L("Pay online (UPI / card / netbanking)", "ऑनलाइन भुगतान (UPI / कार्ड / नेटबैंकिंग)", "ऑनलाइन पेमेंट (UPI / कार्ड / नेटबँकिंग)"),
   businessWallet: L("Business orders are paid from the wallet.", "व्यापार ऑर्डर का भुगतान वॉलेट से होता है।", "व्यवसाय ऑर्डरचे पेमेंट वॉलेटमधून होते."),
   chooseAddressCod: L(
@@ -974,7 +976,7 @@ export function CartView({
                   checked={payingCod}
                   onChange={() => setPaymentMethod("COD")}
                 />
-                {tr(T.cod, lang)}
+                {tr(pickupOnly ? T.codAtShop : T.cod, lang)}
               </label>
               {payingCod && !addressId && !pickupOnly ? (
                 <label className="ml-6 flex items-center gap-2 text-sm" data-testid="cod-pickup-option">

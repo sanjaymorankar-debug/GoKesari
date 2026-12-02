@@ -72,7 +72,7 @@ qa("TC-PAY-007", "checkout offers Wallet, Cash on delivery (with the reason when
     // The "Pay with" field label wraps all three radios, so the wallet radio is found by its own label.
     const wallet = pay.locator("label").filter({ hasText: /^\s*Wallet\s*$/ }).getByRole("radio");
     await expect(wallet).toBeVisible();
-    const cod = pay.getByRole("radio", { name: "Cash on delivery", exact: true });
+    const cod = pay.getByRole("radio", { name: /^(Cash on delivery|Pay cash at the shop)$/ });
     await expect(cod).toBeVisible();
     const online = pay.getByTestId("pay-online-option");
     if (!(await online.count())) blocked("'Pay online' is not offered on this site (rule onlinePayments off)");
@@ -88,7 +88,7 @@ qa("TC-PAY-007", "checkout offers Wallet, Cash on delivery (with the reason when
     const label = (await button.textContent())?.trim() ?? "";
     await wallet.check();
     await expect(wallet).toBeChecked();
-    return `options: Wallet, Cash on delivery (${codDisabled ? `disabled — "${(await pay.textContent())?.match(/[^.]*does not accept cash on delivery[^.]*\.|Cash on delivery is[^.]*\./)?.[0] ?? "reason shown"}"` : "enabled"}), Pay online (UPI / card / netbanking); with Pay online chosen the button reads "${label}"`;
+    return `options: Wallet, Cash on delivery (${codDisabled ? `disabled — "${(await pay.textContent())?.match(/[^.]*does not accept cash (?:on delivery|at the shop)[^.]*\.|Cash on delivery is[^.]*\./)?.[0] ?? "reason shown"}"` : "enabled"}), Pay online (UPI / card / netbanking); with Pay online chosen the button reads "${label}"`;
   } finally {
     await context.close();
     await emptyCart("customer");

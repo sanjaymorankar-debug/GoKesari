@@ -36,7 +36,8 @@ export async function pickPaymentIfNone(page: Page, method: "Wallet" | "Cash on 
   await fieldset.waitFor({ state: "visible", timeout: 15_000 }).catch(() => {});
   if ((await fieldset.count()) === 0) return false;
   if ((await fieldset.locator("input[type=radio]:checked").count()) > 0) return false;
-  const radio = fieldset.getByRole("radio", { name: method, exact: true });
+  // A pickup-only cart labels cash "Pay cash at the shop" (02-Dec-2026).
+  const radio = fieldset.getByRole("radio", { name: method === "Cash on delivery" ? /^(Cash on delivery|Pay cash at the shop)$/ : method, exact: method !== "Cash on delivery" });
   if ((await radio.count()) === 0 || !(await radio.isEnabled())) return false;
   await radio.check();
   return true;

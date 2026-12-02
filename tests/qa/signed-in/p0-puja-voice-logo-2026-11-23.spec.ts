@@ -494,7 +494,7 @@ qa("TC-PUJA-059", "a second puja order paid by cash on delivery from the same ca
     await page.goto("/cart");
     const pay = page.getByTestId("payment-method");
     await expect(pay).toBeVisible();
-    const cod = pay.getByRole("radio", { name: "Cash on delivery", exact: true });
+    const cod = pay.getByRole("radio", { name: /^(Cash on delivery|Pay cash at the shop)$/ });
     if (await cod.isDisabled()) {
       const reason = (await pay.locator("p").last().innerText().catch(() => "")).trim();
       blocked(`cash on delivery is not offered for shop A's cart: “${reason}” (shop A's own COD setting is off; changing a shop setting is outside this run)`);
