@@ -1203,7 +1203,7 @@ async function reconcileOpenLinks(now: Date): Promise<number> {
   return open.length;
 }
 
-/** Once a day after the reminders: the CC list (default ceo@agtci.com) gets the shops expiring, in grace and expired. */
+/** Once a day after the reminders: the CC list (default ceo@gokesari.com) gets the shops expiring, in grace and expired. */
 async function sendCcDigest(now: Date, today: IsoDate): Promise<string> {
   const sub = await getRule("shopRegistrationSubscription");
   if (sub.ccEmails.length === 0) return "no CC list";

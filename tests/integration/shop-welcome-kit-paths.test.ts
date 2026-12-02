@@ -212,7 +212,7 @@ describe("TC-WKIT-032 … 034: existing shops, resend, payment QR", () => {
     await deliverDocumentEmails();
     const update = sent.emails.find((e) => e.subject.includes("updated GoKesari banners"))!;
     expect(update.to).toBe(owner.email);
-    expect(update.cc).toEqual(["ceo@agtci.com"]); // owner, 28-Nov-2026: the company gets a copy of every banner resend
+    expect(update.cc).toEqual(["ceo@gokesari.com"]); // owner, 28-Nov-2026: the company gets a copy of every banner resend
     expect(update.text).toContain("Dear Sunita Patil, here are the updated GoKesari banners for Samarth Tea Center.");
     expect(update.text).not.toContain("congratulations");
     expect(update.attachments!.filter((a) => a.contentType === "application/pdf")).toHaveLength(3);

@@ -100,7 +100,7 @@ qa("TC-REGSUB-004", "Settings carry the brief's defaults", async () => {
   expect(s.expiryReminderDays).toEqual([30, 15, 7, 6, 5, 4, 3, 2, 1, 0]);
   expect(s.graceDaily).toBe(true);
   expect(s.paymentLinkValidityDays).toBe(7);
-  expect(s.ccEmails).toContain("ceo@agtci.com");
+  expect(s.ccEmails).toContain("ceo@gokesari.com");
   expect(s.payCommissionOnRenewals).toBe(false);
   expect(s.reminderHourIst).toBe(9);
   if (m.graceDays !== 7) {
