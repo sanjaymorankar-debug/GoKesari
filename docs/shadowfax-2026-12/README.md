@@ -101,3 +101,8 @@ The customer sees the courier and the AWB (no handover code, no time picker — 
 the shop and staff also see the charge. Nothing changes for returns collected by GoKesari riders.
 
 Test results: [TEST_REPORT.md](TEST_REPORT.md).
+
+## 7. Hyperlocal (shop → customer, no hub)
+
+Owner, 02-Dec-2026: same-city deliveries should not go through a hub. That is Shadowfax's separate Hyperlocal
+product (own servers and credentials): [HYPERLOCAL.md](HYPERLOCAL.md).
