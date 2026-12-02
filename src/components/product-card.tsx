@@ -399,12 +399,15 @@ function BaseProductCard({
             </p>
           ) : null}
         </div>
-        <AvailabilityBadge
-          onlineSaleEnabled={product.onlineSaleEnabled}
-          offlineSaleEnabled={product.offlineSaleEnabled}
-          isAvailable={product.isAvailable}
-          outOfStock={outOfStock}
-        />
+        {/* A pack with no price yet is not "Unavailable": the card says "Price coming soon" instead. */}
+        {pack?.priceSoon && !pack.outOfStock ? null : (
+          <AvailabilityBadge
+            onlineSaleEnabled={product.onlineSaleEnabled}
+            offlineSaleEnabled={product.offlineSaleEnabled}
+            isAvailable={product.isAvailable}
+            outOfStock={outOfStock}
+          />
+        )}
       </div>
 
       {product.distanceKm != null && product.shopName ? (
