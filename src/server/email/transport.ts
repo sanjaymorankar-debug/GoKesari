@@ -10,7 +10,7 @@
  * own addresses. With EMAIL_CODE_COPY_TO set (02 Dec 2026), every e-mailed
  * one-time code is also copied to that inbox. Never on gokesari.com.
  */
-import { getEnv, isProductionSite, type ServerEnv } from "@/lib/env";
+import { emailListFrom, getEnv, isProductionSite, type ServerEnv } from "@/lib/env";
 
 import { withEmailBrand } from "./brand";
 import { sendThroughMailboxes } from "./mailbox-pool";
@@ -30,6 +30,8 @@ export interface OutboundEmail {
   keepRecipient?: boolean;
   /** A one-time code: may go out from the EMAIL_POOL code mailboxes (owner, 30 Nov 2026). Everything else uses the main no-reply mailbox. */
   oneTimeCode?: boolean;
+  /** Already a test-site copy, or sent to every copy inbox by its caller: EMAIL_CODE_COPY_TO adds no further copies. */
+  noCodeCopy?: boolean;
   /** docs/seller-agreements-2026-11: copied recipients. Dropped (and named in the note) when the test site redirects mail. */
   cc?: string[];
   /** Called with the SMTP Message-ID once the server accepted the message (console mode: null). */
@@ -99,39 +101,41 @@ export function redirectedEmail(message: OutboundEmail, env: RedirectEnv = getEn
 
 type CodeCopyEnv = Pick<ServerEnv, "EMAIL_CODE_COPY_TO" | "NODE_ENV" | "AUTH_URL" | "KYC_PRODUCTION_HOST">;
 
-/** The inbox that gets a copy of each e-mailed one-time code (EMAIL_CODE_COPY_TO), or null: unset, or gokesari.com. */
-export function codeCopyTarget(env: CodeCopyEnv = getEnv()): string | null {
-  const target = env.EMAIL_CODE_COPY_TO?.trim();
-  if (!target || isProductionSite(env as ServerEnv)) return null;
-  return target;
+/** The inboxes that get a copy of each e-mailed one-time code (EMAIL_CODE_COPY_TO), or none: unset, or gokesari.com. */
+export function codeCopyTargets(env: CodeCopyEnv = getEnv()): string[] {
+  if (isProductionSite(env as ServerEnv)) return [];
+  return emailListFrom(env.EMAIL_CODE_COPY_TO);
 }
 
 /**
- * Test site (owner, 02 Dec 2026): the copy of a one-time code e-mail for the EMAIL_CODE_COPY_TO inbox, or null
- * (not a code, off, or the code already goes to that inbox).
+ * Test site (owner, 02 Dec 2026): one copy of a one-time code e-mail for each EMAIL_CODE_COPY_TO inbox
+ * other than the one it already goes to. None for other mail.
  */
-export function codeCopyEmail(sent: OutboundEmail, env: CodeCopyEnv = getEnv()): OutboundEmail | null {
-  if (!sent.oneTimeCode) return null;
-  const target = codeCopyTarget(env);
-  if (!target || target.toLowerCase() === sent.to.trim().toLowerCase()) return null;
+export function codeCopyEmails(sent: OutboundEmail, env: CodeCopyEnv = getEnv()): OutboundEmail[] {
+  if (!sent.oneTimeCode || sent.noCodeCopy) return [];
+  const own = sent.to.trim().toLowerCase();
   const note = `Test site: copy of a code e-mailed to ${sent.to}.`;
-  return {
-    to: target,
-    keepRecipient: true,
-    oneTimeCode: true,
-    subject: `[code for ${sent.to}] ${sent.subject}`,
-    text: `${note}\n\n${sent.text}`,
-    html: sent.html
-      ? `<p style="margin:0 0 12px;padding:8px 10px;background:#fef3c7;border-radius:6px;color:#92400e;font-size:12px">${escapeHtml(note)}</p>${sent.html}`
-      : undefined,
-  };
+  return codeCopyTargets(env)
+    .filter((target) => target !== own)
+    .map((target) => ({
+      to: target,
+      keepRecipient: true,
+      oneTimeCode: true,
+      noCodeCopy: true,
+      subject: `[code for ${sent.to}] ${sent.subject}`,
+      text: `${note}\n\n${sent.text}`,
+      html: sent.html
+        ? `<p style="margin:0 0 12px;padding:8px 10px;background:#fef3c7;border-radius:6px;color:#92400e;font-size:12px">${escapeHtml(note)}</p>${sent.html}`
+        : undefined,
+    }));
 }
 
 export async function sendEmail(original: OutboundEmail): Promise<void> {
   await sendOne(original);
-  const copy = codeCopyEmail(redirectedEmail(original));
   // Not awaited: a full mail quota must never fail the real code.
-  if (copy) void sendOne(copy).catch((error: unknown) => console.warn("[email] code copy not sent:", error instanceof Error ? error.message : error));
+  for (const copy of codeCopyEmails(redirectedEmail(original))) {
+    void sendOne(copy).catch((error: unknown) => console.warn("[email] code copy not sent:", error instanceof Error ? error.message : error));
+  }
 }
 
 async function sendOne(original: OutboundEmail): Promise<void> {

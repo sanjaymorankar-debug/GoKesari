@@ -43,6 +43,7 @@ import {
   platformSettings,
   productImages,
   products,
+  shopListingDetails,
   shopMediaImportItems,
   shopMediaImports,
   shopProducts,
@@ -481,6 +482,20 @@ describe("bulk ZIP + CSV", () => {
     const [breadRow] = await db.select().from(products).where(eq(products.id, bread.id));
     return { ...base, bread: breadRow, breadListing };
   }
+
+  it("matches a photo named by the shop's own SKU (the upload sheet's SKU column)", async () => {
+    const { owner, shop, breadListing } = await bulkSetup();
+    await db.insert(shopListingDetails).values({ shopProductId: breadListing.id, shopId: shop.id, sellerSku: "EKT-001" });
+    const zip = new JSZip();
+    zip.file("ekt-001.jpg", await png(400, 400));
+    const preview = await createMediaImport(
+      shop.id,
+      { zip: { name: "photos.zip", bytes: await zip.generateAsync({ type: "nodebuffer" }) }, csv: null },
+      "REPLACE",
+      ownerActor(owner),
+    );
+    expect(preview.items[0]).toMatchObject({ status: "MATCHED", matchMethod: "SKU", shopProductId: breadListing.id });
+  });
 
   it("matches by SKU and barcode, reports what it cannot use, then applies in order", async () => {
     const { owner, shop, listing, product, bread, breadListing } = await bulkSetup();
