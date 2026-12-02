@@ -11,6 +11,7 @@ import {
   boardStageOf,
   countByStage,
   defaultStage,
+  dialableIndianPhone,
   isScheduledForLater,
   matchesOrderQuery,
   normaliseOrderQuery,
@@ -92,6 +93,17 @@ describe("order search", () => {
     expect(matchesOrderQuery("GK-1", "")).toBe(true);
     expect(normaliseOrderQuery(["7", "8"])).toBe("7");
     expect(normaliseOrderQuery(undefined)).toBe("");
+  });
+});
+
+describe("call the customer", () => {
+  it("turns any stored Indian mobile into a +91 number, and refuses anything else", () => {
+    expect(dialableIndianPhone("+919876543210")).toBe("+919876543210");
+    expect(dialableIndianPhone("98765 43210")).toBe("+919876543210");
+    expect(dialableIndianPhone("09876543210")).toBe("+919876543210");
+    expect(dialableIndianPhone("12345")).toBeNull();
+    expect(dialableIndianPhone("+15551234567")).toBeNull();
+    expect(dialableIndianPhone(null)).toBeNull();
   });
 });
 

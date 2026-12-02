@@ -37,7 +37,8 @@ import {
 import { isFoodBusinessShopType } from "@/lib/shop-types";
 import { isFeatureEnabledForShop } from "@/server/services/feature-flags";
 import type { PartnerTrackingView } from "@/server/delivery/tracking";
-import { courierViewsForOrders, customerAreaOf, customerFirstNames } from "@/server/services/shop-order-board";
+import type { CustomerContact } from "@/server/services/shop-order-board";
+import { courierViewsForOrders, customerAreaOf, customerContacts } from "@/server/services/shop-order-board";
 
 export const metadata = { title: "Shop Orders" };
 export const dynamic = "force-dynamic";
@@ -239,12 +240,14 @@ export default async function ShopOrdersPage({
       : null,
   }));
   // Board cards: the customer as on the packing slip (first name + area) and any courier booking.
-  const [firstNames, couriers] = boardOn
-    ? await Promise.all([customerFirstNames(orders.map((o) => o.userId)), courierViewsForOrders(orders.map((o) => o.id))])
-    : [new Map<string, string>(), new Map<string, PartnerTrackingView>()] as const;
+  const [contacts, couriers] = boardOn
+    ? await Promise.all([customerContacts(orders.map((o) => o.userId)), courierViewsForOrders(orders.map((o) => o.id))])
+    : ([new Map<string, CustomerContact>(), new Map<string, PartnerTrackingView>()] as const);
   const boardCards = orders.map((o, i) => ({
     ...rows[i],
-    customerFirstName: firstNames.get(o.userId) ?? "Customer",
+    customerFirstName: contacts.get(o.userId)?.firstName ?? "Customer",
+    // Owner 02-Dec-2026: the shop may call the customer, while the order is still open.
+    customerPhone: ["new", "preparing", "ready", "out", "scheduled"].includes(boardStageOf(o, now) ?? "") ? (contacts.get(o.userId)?.phone ?? null) : null,
     customerArea: customerAreaOf(o.deliveryAddressSnapshot),
     deliveryInstructions: o.deliveryAddressSnapshot?.deliveryInstructions ?? null,
     courier: couriers.get(o.id) ?? null,

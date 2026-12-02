@@ -45,6 +45,7 @@ const T = {
   otpHint: L("Tell this code to the rider at handover", "सौंपते समय राइडर को यह कोड बताएँ", "देताना रायडरला हा कोड सांगा"),
   rider: L("Rider", "राइडर", "रायडर"),
   call: L("Call rider", "राइडर को कॉल करें", "रायडरला कॉल करा"),
+  callCustomer: L("Call customer", "ग्राहक को कॉल करें", "ग्राहकाला कॉल करा"),
   track: L("Track", "ट्रैक करें", "ट्रॅक करा"),
   instructions: L("Order instructions", "ऑर्डर निर्देश", "ऑर्डर सूचना"),
   more: L("More actions", "और विकल्प", "आणखी पर्याय"),
@@ -92,6 +93,8 @@ const RIDER_STATUS: Record<string, Text> = {
 export interface BoardCardRow extends ShopOrderRow {
   customerFirstName: string;
   customerArea: string | null;
+  /** +91… while the order is open (owner 02-Dec-2026: the shop may call the customer); null otherwise. */
+  customerPhone?: string | null;
   /** The rider's / courier's delivery instructions from the address (shown with the customer's note). */
   deliveryInstructions?: string | null;
   /** A delivery partner (courier) booking: Shadowfax, Pico… as the customer's tracking shows it. */
@@ -252,6 +255,11 @@ function BoardCard({
           <div className="min-w-0">
             <p className="font-semibold text-ink-900" data-testid="board-customer">{order.customerFirstName}</p>
             {order.customerArea ? <p className="text-sm text-ink-500">{order.customerArea}</p> : null}
+            {order.customerPhone ? (
+              <a href={`tel:${order.customerPhone}`} className="text-sm font-medium text-kesari-700 hover:underline" data-testid="board-customer-phone">
+                {order.customerPhone.replace(/^\+91/, "+91 ")}
+              </a>
+            ) : null}
           </div>
           <div className="shrink-0 text-right">
             <p className="text-lg font-bold text-ink-900">
@@ -324,15 +332,24 @@ function BoardCard({
 
       <div className="flex items-center justify-between gap-3 border-t border-cream-100 px-4 py-3">
         <div className="flex items-center gap-2">
+          {order.customerPhone ? (
+            <a
+              href={`tel:${order.customerPhone}`}
+              className="flex h-11 items-center gap-1 rounded-xl border border-[var(--gk-line)] px-3 text-sm font-semibold text-ink-900"
+              data-testid="board-call-customer"
+            >
+              <span aria-hidden>📞</span> {tr(T.callCustomer, lang)}
+            </a>
+          ) : null}
           {riderPhone ? (
             <a
               href={`tel:+91${riderPhone}`}
               aria-label={tr(T.call, lang)}
               title={tr(T.call, lang)}
-              className="grid h-11 w-11 place-items-center rounded-xl border border-[var(--gk-line)] text-lg"
+              className="flex h-11 items-center gap-1 rounded-xl border border-[var(--gk-line)] px-3 text-sm font-semibold text-ink-900"
               data-testid="board-call"
             >
-              📞
+              <span aria-hidden>🛵</span> {tr(T.rider, lang)}
             </a>
           ) : null}
           <Button size="sm" variant="ghost" onClick={() => setOpen((v) => !v)} aria-expanded={open} data-testid="board-more">

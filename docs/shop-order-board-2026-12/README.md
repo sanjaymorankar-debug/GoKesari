@@ -26,7 +26,8 @@ capitals don't matter); matching orders from every tab are listed.
 The page refreshes itself every 30 seconds while it is open.
 
 **Each order card:** order number, time and date (IST), status, Home delivery or Pickup from shop,
-the customer's **first name and area** (as on the packing slip), amount and **ONLINE / COD**, the
+the customer's **first name and area** (as on the packing slip) and **phone number, with a Call
+customer button** while the order is open (not after it is delivered or cancelled), amount and **ONLINE / COD**, the
 **pickup OTP** the shop tells the rider at handover (while a rider is assigned), the rider's or
 courier's **name, phone (tap to call) and status** (assigned / picked up / delivered; a courier such
 as Shadowfax shows its own status, masked phone and a Track link), and **Order instructions** (the
@@ -45,7 +46,7 @@ customer's note and delivery instructions) behind a link.
 | A rider / courier has it | grey/blue state ("Rider is coming", "Out with rider") | Nothing to press — the rider completes it with the customer's code |
 | Delivered | green **Delivered ✓** | — |
 
-Next to it: a **call button** (calls the rider) and **More actions**, which opens the full order panel
+Next to it: **Call customer**, **Rider** (calls the rider, once one is assigned) and **More actions**, which opens the full order panel
 as before: reject, substitutes, remove an item, delivery options, the fulfilment planner, packing slip
 and pickup QR, retry or return a failed delivery, cancel & refund, invoice and delivery photo.
 
@@ -58,8 +59,8 @@ Nothing new is allowed: every button calls the existing order API, which still c
    orders whose slot / day is later), not a status. A partner app's "Scheduled" is the same idea.
 2. **The OTP on the card is the pickup OTP** (the shop gives it to the rider). The customer's
    delivery OTP is never shown to the shop — it is what proves the customer received the order.
-3. **The call button calls the rider, not the customer.** Shops do not get the customer's phone
-   number today (privacy); tell us if shops should be able to call the customer (masked call or
-   number on the card).
+3. **Calling the customer — decided by the owner 02-Dec-2026: yes.** The card shows the customer's
+   number and a Call customer button while the order is open; it disappears once the order is
+   delivered, cancelled or refunded.
 4. **Production:** switch `shop_order_board_enabled` ON at Admin → Feature flags when you are happy
    with it on test.gokesari.com (it can be limited to some districts).

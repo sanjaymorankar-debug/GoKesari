@@ -88,6 +88,13 @@ export function matchesOrderQuery(orderNumber: string, query: string): boolean {
   return orderNumber.replace(/[^0-9a-z]/gi, "").toUpperCase().includes(query);
 }
 
+/** "+919876543210", "9876543210" or "09876543210" → "+919876543210"; anything else → null. */
+export function dialableIndianPhone(value: string | null | undefined): string | null {
+  const digits = (value ?? "").replace(/\D/g, "");
+  const local = digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits.length === 11 && digits.startsWith("0") ? digits.slice(1) : digits;
+  return /^[6-9]\d{9}$/.test(local) ? `+91${local}` : null;
+}
+
 /* ------------------------------------------------------------ the one big button */
 
 export type BoardActionKey =
