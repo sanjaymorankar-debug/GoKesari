@@ -41,6 +41,7 @@ export const metadata = { title: "Cart" };
 /** Module 6 (docs/hindi-marathi-2026-11): the cart page's own wording. */
 const T = {
   noCod: L("{shop} does not accept cash on delivery.", "{shop} कैश ऑन डिलीवरी नहीं लेती।", "{shop} कॅश ऑन डिलिव्हरी स्वीकारत नाही."),
+  noCodPickup: L("{shop} does not accept cash at the shop.", "{shop} दुकान पर नकद नहीं लेती।", "{shop} दुकानात रोख स्वीकारत नाही."),
   codLimit: L(
     "Cash on delivery is available up to {amount} per shop order.",
     "कैश ऑन डिलीवरी हर दुकान के ऑर्डर पर {amount} तक ही है।",
@@ -127,7 +128,7 @@ export default async function CartPage({ searchParams }: { searchParams?: Promis
   const codUnavailableReason = !codEligibility.allowed
     ? codEligibility.reason
     : noCodShop
-      ? tr(T.noCod, lang).replace("{shop}", noCodShop.name)
+      ? tr(noCodShop.deliveryAvailable ? T.noCod : T.noCodPickup, lang).replace("{shop}", noCodShop.name)
       : tooLarge
         ? tr(T.codLimit, lang).replace("{amount}", `₹${(codEligibility.maxOrderPaise / 100).toFixed(0)}`)
         : cart.groups.length > codEligibility.maxOpenOrders - codEligibility.openOrders

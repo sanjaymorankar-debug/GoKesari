@@ -190,7 +190,7 @@ qa(["TC-OV2-015"], "returning customer: no sheet; no payment preselected (button
     await expect(place).toBeDisabled();
     expect(await page.locator('input[name="payment-method"]:checked').count(), "no payment method preselected").toBe(0);
     await page.locator("#deliver-to").selectOption("");
-    const cod = page.getByRole("radio", { name: "Cash on delivery" });
+    const cod = page.getByRole("radio", { name: /^(Cash on delivery|Pay cash at the shop)$/ });
     // Staging: shop A (the only delivering test shop) takes no cash on delivery, and "Pay online" opens
     // Cashfree's sandbox checkout page (not automated here) — the wallet pays when COD is off.
     const codNote = (await cod.isDisabled()) ? "COD disabled for shop A (shop setting), paid from the wallet" : "COD";
