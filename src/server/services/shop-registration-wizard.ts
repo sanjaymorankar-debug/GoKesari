@@ -178,6 +178,8 @@ type PartialDetails = Partial<DraftShopDetails> & {
   licencesDone?: boolean;
   /** Owner, 21-Nov-2026: the optional documents screen was answered (Continue or Upload later). */
   documentsStepDone?: boolean;
+  /** Owner, 02-Dec-2026: "Skip for now" on the add-products screen — the shop is live; products are added later. */
+  productsSkipped?: boolean;
 };
 
 function partialOf(draft: ShopRegistrationDraft): PartialDetails {
@@ -301,7 +303,7 @@ export interface WizardView extends ShopRegistrationDraftView {
   /** The fee covers this many months, then renews (rule shopMembership; owner 05-Nov-2026: yearly). */
   membershipMonths: number;
   /** After approval: what the owner has set up on the shop (map pin, categories, products). */
-  setup: { location: boolean; categories: boolean; products: boolean } | null;
+  setup: { location: boolean; categories: boolean; products: boolean; productsSkipped: boolean } | null;
   /** Where the wizard resumes. */
   /** Days a licence may follow after going live (rule shopDocumentFollowUp). */
   licenceGraceDays: number;
@@ -444,7 +446,7 @@ export async function toWizardView(draft: ShopRegistrationDraft): Promise<Wizard
         feePaymentStatus: s.feePaymentStatus,
         lastPaymentFailed: attempt?.status === "FAILED" || attempt?.status === "EXPIRED",
       };
-      if (s.status === "APPROVED") setup = await shopSetup(s);
+      if (s.status === "APPROVED") setup = await shopSetup(s, partialOf(draft).productsSkipped === true);
       if (s.status === "PENDING_APPROVAL" && registrationFeeDue(s) > 0) documentsStep = await documentsStepOf(s);
     }
   }
@@ -745,7 +747,7 @@ async function completeAccountFromShop(actor: Actor, ownerName: string, phone: s
 }
 
 /** What an approved shop has set up after registration: the map pin, categories and products. */
-async function shopSetup(shop: Shop): Promise<NonNullable<WizardView["setup"]>> {
+async function shopSetup(shop: Shop, skipped = false): Promise<NonNullable<WizardView["setup"]>> {
   const [categories] = await db
     .select({ n: count() })
     .from(shopCategoryMapping)
@@ -757,7 +759,9 @@ async function shopSetup(shop: Shop): Promise<NonNullable<WizardView["setup"]>> 
   return {
     location: shop.latitude != null && shop.longitude != null,
     categories: Number(categories?.n ?? 0) > 0,
-    products: Number(products?.n ?? 0) > 0,
+    // "Skip for now" counts as answered: the wizard ends (DONE) and stops sending the owner back here.
+    products: Number(products?.n ?? 0) > 0 || skipped,
+    productsSkipped: Number(products?.n ?? 0) === 0 && skipped,
   };
 }
 
@@ -1744,4 +1748,26 @@ function v2PrepaidFee(open: ShopRegistrationDraft): PrepaidRegistrationFee {
     couponCode: quote.couponCode ?? null,
     trialDays: quote.trialDays ?? null,
   };
+}
+
+/**
+ * Owner, 02-Dec-2026: after go-live, "Skip for now" on the add-products screen. The shop is already live
+ * (APPROVED); the wizard finishes and the owner adds products later from My shop → Products.
+ */
+export async function skipProductsForNow(actor: Pick<Actor, "id">): Promise<WizardView> {
+  const [draft] = await db
+    .select()
+    .from(shopRegistrationDrafts)
+    .where(and(eq(shopRegistrationDrafts.ownerId, actor.id), inArray(shopRegistrationDrafts.status, ["SUBMITTED", "COMPLETED"])))
+    .orderBy(desc(shopRegistrationDrafts.updatedAt))
+    .limit(1);
+  if (!draft?.shopId) throw notFound("Registration");
+  const [shop] = await db.select({ status: shops.status }).from(shops).where(eq(shops.id, draft.shopId));
+  if (shop?.status !== "APPROVED") throw notFound("Live shop");
+  const [updated] = await db
+    .update(shopRegistrationDrafts)
+    .set({ details: { ...partialOf(draft), productsSkipped: true }, updatedAt: new Date() })
+    .where(eq(shopRegistrationDrafts.id, draft.id))
+    .returning();
+  return toWizardView(updated);
 }

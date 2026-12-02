@@ -172,7 +172,7 @@ export interface WizardState {
   feeRule: TurnoverFeeRule;
   /** The fee covers this many months and then renews (rule shopMembership). */
   membershipMonths: number;
-  setup: { location: boolean; categories: boolean; products: boolean } | null;
+  setup: { location: boolean; categories: boolean; products: boolean; productsSkipped?: boolean } | null;
   licenceGraceDays: number;
   /** DF-09: the documents each shop type needs, from the admin's rules (shop-type screen notice). */
   documentNotices?: Record<string, { label: string; level: "MUST_HAVE" | "PROMISE" }[]>;
@@ -947,7 +947,12 @@ export function OnboardingWizard({
         </StepCard>
       ) : null}
       {step === "LIVE" && state?.shop && !staffDraft ? (
-        <LiveStep state={state} lang={lang} addProducts={() => setViewing(state.setup?.categories ? "PRODUCTS" : "CATEGORY")} />
+        <LiveStep
+          state={state}
+          lang={lang}
+          addProducts={() => setViewing(state.setup?.categories ? "PRODUCTS" : "CATEGORY")}
+          skip={<SkipProductsButton busy={busy} lang={lang} onSkip={() => void send("/api/shops/registration-draft/skip-products")} />}
+        />
       ) : null}
       {/* Flow 2: /shop/register?return=… — back to where the owner came from (the franchise flow). */}
       {(step === "LIVE" || step === "DONE") && state?.v2?.returnTo && !staffDraft ? <ReturnToLink returnTo={state.v2.returnTo} /> : null}
@@ -993,11 +998,22 @@ export function OnboardingWizard({
               Add products one by one
             </Link>
           </div>
+          <SkipProductsButton busy={busy} lang={lang} onSkip={() => void send("/api/shops/registration-draft/skip-products")} />
         </StepCard>
       ) : null}
       {step === "DONE" && state?.shop && !staffDraft ? (
         <StepCard title="Registration successful 🎉">
-          <p className="text-sm text-ink-700">Your shop is set up: location, categories and products are in place.</p>
+          {state.setup?.productsSkipped ? (
+            <Alert tone="warning" title="Your shop is live — add products when you are ready">
+              Customers can find your shop, but can order only once your products are listed. Add them any time from{" "}
+              <Link href="/shop/manage/products" className="underline" data-testid="done-add-products-later">
+                My shop → Products
+              </Link>
+              .
+            </Alert>
+          ) : (
+            <p className="text-sm text-ink-700">Your shop is set up: location, categories and products are in place.</p>
+          )}
           {/* Onboarding Phase 2 (WP3): the two set-up steps left after going live, each one tap away. */}
           <div className="grid gap-2 sm:grid-cols-2" data-testid="done-next-steps">
             <Link href="/shop/bank-account" className="flex min-h-14 items-center gap-3 rounded-xl border border-[var(--gk-line)] bg-white px-3 py-2 text-sm">
@@ -1825,7 +1841,21 @@ function ShopStep({
 /** A file download, so a plain link. */
 const PRODUCT_TEMPLATE_URL = "/api/v1/product-imports/template";
 
-function LiveStep({ state, addProducts, lang }: { state: WizardState; addProducts: () => void; lang: Lang }) {
+/** Owner, 02-Dec-2026: skip the product upload for now and finish — the shop is already live. */
+function SkipProductsButton({ busy, lang, onSkip }: { busy: boolean; lang: Lang; onSkip: () => void }) {
+  return (
+    <div className="space-y-1 border-t border-[var(--gk-line)] pt-3" data-testid="skip-products">
+      <Button type="button" variant="ghost" size="lg" className="w-full" disabled={busy} onClick={onSkip} data-testid="skip-products-go-live">
+        {tr({ en: "Skip product upload for now — keep my shop live", hi: "अभी उत्पाद अपलोड छोड़ें — दुकान लाइव रखें", mr: "उत्पादने आत्ता अपलोड करणे वगळा — दुकान लाइव्ह ठेवा" }, lang)}
+      </Button>
+      <p className="text-center text-xs text-ink-600">
+        {tr({ en: "You can add products later from My shop → Products. Customers can order once products are listed.", hi: "आप बाद में मेरी दुकान → उत्पाद से उत्पाद जोड़ सकते हैं। उत्पाद सूचीबद्ध होने पर ग्राहक ऑर्डर कर सकते हैं।", mr: "तुम्ही नंतर माझे दुकान → उत्पादने मधून उत्पादने जोडू शकता. उत्पादने सूचीबद्ध झाल्यावर ग्राहक ऑर्डर देऊ शकतात." }, lang)}
+      </p>
+    </div>
+  );
+}
+
+function LiveStep({ state, addProducts, lang, skip }: { state: WizardState; addProducts: () => void; lang: Lang; skip?: ReactNode }) {
   const [template, setTemplate] = useState(false);
   const choice = "inline-flex min-h-11 items-center justify-center rounded-lg px-4 text-sm font-medium";
   return (
@@ -1858,6 +1888,7 @@ function LiveStep({ state, addProducts, lang }: { state: WizardState; addProduct
           </div>
         </div>
       ) : null}
+      {skip}
       <p className="text-xs text-ink-600">
         Upload the Shop Act and other licences on{" "}
         <Link href="/shop/documents" className="underline">
