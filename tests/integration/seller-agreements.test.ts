@@ -268,7 +268,7 @@ describe("signing", () => {
     await deliverDocumentEmails();
     const mail = state.outbox.find((m) => m.subject.includes("your signed gokesari.com agreements"));
     expect(mail).toBeTruthy();
-    expect(mail!.cc).toEqual(["ceo@agtci.com"]);
+    expect(mail!.cc).toEqual(["ceo@gokesari.com"]);
     expect(mail!.subject).toContain("आपले स्वाक्षरी केलेले करार");
     expect(mail!.attachments!.filter((a) => a.filename.endsWith(".pdf")).length).toBe(6);
     const [sent] = await db.select().from(documentEmails).where(eq(documentEmails.docType, "SELLER_AGREEMENTS"));

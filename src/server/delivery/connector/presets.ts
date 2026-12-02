@@ -535,7 +535,158 @@ function shadowfax(env: "staging" | "production"): ConnectorPreset {
   };
 }
 
-export const CONNECTOR_PRESETS: readonly ConnectorPreset[] = [SHIPROCKET, shadowfax("production"), shadowfax("staging"), HYPERLOCAL_TEMPLATE];
+/**
+ * Shadowfax Hyperlocal, marketplace model (developer.shadowfax.in/docs/hyperlocal/marketplace, read 02-Dec-2026;
+ * owner 02-Dec: "from shop pick up and deliver directly to customer, not to a hub"). A rider collects at the shop
+ * and drops at the customer's door by map point — no AWB, no label, no hub. A separate Shadowfax product: its own
+ * hosts and its own credentials (sent by Shadowfax by e-mail, not from the SFX 360 portal), plus the merchant
+ * code `client_code`. Production also needs our server's address whitelisted at Shadowfax.
+ *
+ * Serviceability gives `delivery_cost` (incl. GST) and `pickup_eta` / `drop_eta` (minutes); `serviceable: false`
+ * with a `reason` (e.g. no free rider) is "not serviceable". The order id is the integer `sfx_order_id`.
+ * No documented idempotency window for a repeated `client_order_id`, so a booking is not repeated blindly.
+ * Callbacks (POST, JSON) carry `sfx_order_id` + `order_status` and no signature: the webhook secret travels in
+ * the URL (?token=…) or in a custom header x-gk-webhook-token that Shadowfax can be asked to send.
+ * Shadowfax retries a failed callback every 5 minutes up to 7 times; a repeated status is answered 200.
+ */
+function shadowfaxHyperlocal(env: "staging" | "production"): ConnectorPreset {
+  const staging = env === "staging";
+  return {
+    key: staging ? "shadowfax-hyperlocal-staging" : "shadowfax-hyperlocal",
+    name: staging ? "Shadowfax Hyperlocal (test server, for test.gokesari.com)" : "Shadowfax Hyperlocal",
+    code: staging ? "SHADOWFAX_HL_TEST" : "SHADOWFAX_HL",
+    kind: "HYPERLOCAL",
+    description:
+      "Shadowfax Hyperlocal (marketplace): a Shadowfax rider picks up at the shop and delivers straight to the customer, in minutes, with live rider tracking. No hub, no AWB." +
+      (staging ? " Test server: no real rider; move an order with Shadowfax's sandbox calls." : ""),
+    coverage: { codAllowed: true },
+    partnerSideSteps: [
+      `Ask Shadowfax (account manager) to activate Hyperlocal – Marketplace and e-mail the ${staging ? "staging" : "production"} Hyperlocal API token and your client code; enter both under Credentials here. The SFX 360 courier token does not work here.`,
+      ...(staging ? [] : ["Ask Shadowfax to whitelist GoKesari's server address 189.72.155.162 for production calls."]),
+      "Give Shadowfax this partner's webhook URL followed by ?token=<the webhook secret entered here> as the order status callback (POST). If they can add a custom header instead, the header is x-gk-webhook-token with the same secret.",
+      "Set Max distance (km) under Delivery providers & API to the radius you want Shadowfax to cover (e.g. 10).",
+    ],
+    config: {
+      version: 1,
+      baseUrl: staging ? "https://hlbackend.staging.shadowfax.in" : "https://api.shadowfax.in",
+      credentialFields: [
+        { key: "apiToken", label: "Hyperlocal API token (e-mailed by Shadowfax)", secret: true },
+        { key: "clientCode", label: "Client code (merchant code from Shadowfax)", secret: false },
+      ],
+      auth: { type: "API_KEY", header: "Authorization", credential: "apiToken", prefix: "Token " },
+      constants: {},
+      operations: {
+        quote: {
+          name: "serviceability",
+          method: "PUT",
+          path: "/api/v1/order-serviceability/",
+          body: {
+            pickup_latitude: "{{pickup.lat}}",
+            pickup_longitude: "{{pickup.lng}}",
+            drop_latitude: "{{drop.lat}}",
+            drop_longitude: "{{drop.lng}}",
+            paid: "{{order.paidText}}",
+            order_value: "{{order.valueRupees}}",
+            COID: "{{order.reference}}",
+            stage_of_check: "pre_order",
+          },
+          result: { serviceable: "serviceable", fee: "delivery_cost", feeUnit: "RUPEES", eta: "drop_eta", etaUnit: "MINUTES" },
+        },
+        book: {
+          retrySafe: false,
+          steps: [
+            {
+              name: "place order",
+              method: "POST",
+              path: "/api/v2/orders/",
+              body: {
+                client_code: "{{credentials.clientCode}}",
+                order_details: {
+                  client_order_id: "{{order.reference}}",
+                  order_value: "{{order.valueRupees}}",
+                  paid: "{{order.paidText}}",
+                  lm_distance: "{{order.distanceKm}}",
+                },
+                pickup_details: {
+                  name: "{{pickup.name}}",
+                  contact_number: "{{pickup.phone10}}",
+                  address: "{{pickup.address}}",
+                  city: "{{pickup.city ?? drop.city}}",
+                  latitude: "{{pickup.lat}}",
+                  longitude: "{{pickup.lng}}",
+                },
+                drop_details: {
+                  name: "{{drop.name}}",
+                  contact_number: "{{drop.phone10}}",
+                  address: "{{drop.address}}",
+                  city: "{{drop.city ?? pickup.city}}",
+                  latitude: "{{drop.lat}}",
+                  longitude: "{{drop.lng}}",
+                },
+                order_items: { $each: "items", $item: { id: "{{item.sku}}", name: "{{item.name}}", price: "{{item.priceRupees}}", quantity: "{{item.units}}" } },
+              },
+              extract: { sfxOrderId: "data.sfx_order_id", trackUrl: "data.track_url", fee: "data.delivery_cost" },
+            },
+          ],
+          // ACCEPTED: Shadowfax is finding a rider; ALLOTTED follows by callback.
+          result: { externalRef: "{{vars.sfxOrderId}}", trackingUrl: "{{vars.trackUrl}}", fee: "{{vars.fee}}", feeUnit: "RUPEES", status: "SEARCHING" },
+        },
+        track: {
+          name: "order status",
+          method: "GET",
+          path: "/api/v2/orders/{{booking.ref}}/status/",
+          result: {
+            status: "data.status",
+            riderName: "data.rider_details.rider_name",
+            riderPhone: "data.rider_details.rider_phone",
+            trackingUrl: "data.track_url",
+          },
+        },
+        cancel: {
+          name: "cancel order",
+          method: "PUT",
+          path: "/api/v2/orders/{{booking.ref}}/cancel/",
+          body: { reason: "{{reason ?? 'Cancelled by seller'}}", user: "Seller" },
+        },
+      },
+      // Shadowfax Hyperlocal order_status (9 values) → GoKesari. ARRIVED, ARRIVED_CUSTOMER_DOORSTEP and
+      // RETURNED_TO_SELLER come by callback only.
+      statusMap: [
+        { value: "ACCEPTED", status: "SEARCHING" },
+        { value: "ALLOTTED", status: "ASSIGNED" },
+        { value: "ARRIVED", status: "AT_PICKUP" },
+        { value: "DISPATCHED", status: "PICKED_UP" },
+        { value: "ARRIVED_CUSTOMER_DOORSTEP", status: "IN_TRANSIT" },
+        { value: "DELIVERED", status: "DELIVERED" },
+        { value: "CANCELLED", status: "CANCELLED" },
+        // Refused at the door after pickup: the rider brings the goods (and any cash) back to the shop.
+        { value: "CANCELLED_BY_CUSTOMER", status: "RETURNING" },
+        { value: "RETURNED_TO_SELLER", status: "RETURNED" },
+      ],
+      webhook: {
+        auth: { type: "HEADER_TOKEN", header: "x-gk-webhook-token" },
+        ref: "sfx_order_id",
+        status: "order_status",
+        riderName: "rider_name",
+        riderPhone: "rider_contact",
+        lat: "rider_latitude",
+        lng: "rider_longitude",
+        eta: "drop_eta",
+        etaUnit: "MINUTES",
+        reason: "cancel_reason_text",
+      },
+    },
+  };
+}
+
+export const CONNECTOR_PRESETS: readonly ConnectorPreset[] = [
+  SHIPROCKET,
+  shadowfax("production"),
+  shadowfax("staging"),
+  shadowfaxHyperlocal("production"),
+  shadowfaxHyperlocal("staging"),
+  HYPERLOCAL_TEMPLATE,
+];
 
 export function presetByKey(key: string): ConnectorPreset | null {
   return CONNECTOR_PRESETS.find((p) => p.key === key) ?? null;
