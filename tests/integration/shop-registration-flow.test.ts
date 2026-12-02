@@ -69,6 +69,7 @@ import { clearRuleCache } from "@/server/services/settings";
 import { ABANDONED_AFTER_MS, submitDraftGstin, submitDraftPan } from "@/server/services/shop-registration-draft";
 import {
   finishDraftDocumentsStep,
+  skipProductsForNow,
   answerDocumentsReady,
   answerDraftReferral,
   confirmDraftEmailCode,
@@ -311,6 +312,13 @@ describe("Flow 1 with a GSTIN", () => {
     const [ready] = await db.select().from(notifications).where(eq(notifications.type, "shop.ready_for_product_upload"));
     expect(ready.body).toContain("Your onboarding is complete. Your shop is now live and accepting orders.");
     expect(ready.body).toContain("Add your products now so customers can find them and place orders with you");
+
+    // Owner, 02-Dec-2026: "Skip product upload for now" finishes the wizard; the shop stays live with no products.
+    const skipped = await skipProductsForNow(owner);
+    expect(skipped.nextStep).toBe("DONE");
+    expect(skipped.setup).toMatchObject({ products: true, productsSkipped: true });
+    expect((await shopRow(shopId)).status).toBe("APPROVED");
+    expect((await getWizardDraft(owner))!.nextStep).toBe("DONE");
   });
 
   it("the shop email goes to the shop when it is created", async () => {
