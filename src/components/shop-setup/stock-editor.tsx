@@ -252,6 +252,28 @@ export function StockEditor({
     }
   }
 
+  /** Owner 02-Dec-2026: delete the selected listings (hidden in the database; restorable from the Deleted tab). */
+  async function bulkDeleteNow() {
+    const n = selected.size;
+    if (n === 0) return;
+    if (!window.confirm(`Delete ${n} ${n === 1 ? "product" : "products"} from your shop? Customers will not see ${n === 1 ? "it" : "them"}. You can restore ${n === 1 ? "it" : "them"} from the "Deleted" tab.`)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/shops/${shopId}/product-setup/listings/delete`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ shopProductIds: [...selected] }) });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error?.message ?? "Could not delete the products.");
+      const deleted = json?.data?.deleted ?? json?.deleted ?? n;
+      setToast(`${deleted} ${deleted === 1 ? "product" : "products"} deleted. Restore from the "Deleted" tab.`);
+      setSelected(new Set());
+      router.refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   /** In-shop price = online price for these listings (owner 30-Nov-2026). */
   async function matchPrices(ids: string[], label?: string) {
     if (ids.length === 0) return;
@@ -625,6 +647,9 @@ export function StockEditor({
               </Button>
               <Button variant="secondary" className="min-h-12" disabled={busy} onClick={() => saveOrigin([...selected], "India")} data-testid="bulk-made-in-india">
                 🇮🇳 Mark as Made in India
+              </Button>
+              <Button variant="danger" className="min-h-12" disabled={busy} onClick={bulkDeleteNow} data-testid="bulk-delete">
+                🗑 Delete {selected.size === 1 ? "product" : `${selected.size} products`}
               </Button>
             </div>
           ) : null}
