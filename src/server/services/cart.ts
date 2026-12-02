@@ -38,12 +38,16 @@ import {
   type Shop,
   type ShopProduct,
 } from "@/server/db/schema";
-import { assertOnlinePurchasable, isOnlinePurchasable } from "./catalogue";
+import { normalisePacks, nameWithPack } from "@/lib/pack-options";
+import { assertOnlinePurchasable, isOnlinePurchasable, listingForPack } from "./catalogue";
 import { getLiveOffers, priceWithOffers } from "./shop-offers";
 
 export interface CartLine {
   cartItemId: string;
   shopProductId: string;
+  /** docs/food-pack-sizes-2026-12: the pack chosen ("" for an ordinary listing) and its label. */
+  packKey: string;
+  packLabel: string | null;
   productName: string;
   categoryName: string;
   department: Department;
@@ -156,13 +160,14 @@ export async function addToCart(
   userId: string,
   shopProductId: string,
   quantity = 1,
+  packKey = "",
 ): Promise<CartSummary> {
-  await addCartLine(userId, shopProductId, quantity);
+  await addCartLine(userId, shopProductId, quantity, packKey);
   return getCart(userId);
 }
 
 /** addToCart without the priced cart afterwards (the guest-cart merge adds many lines, then reads once). */
-export async function addCartLine(userId: string, shopProductId: string, quantity: number): Promise<void> {
+export async function addCartLine(userId: string, shopProductId: string, quantity: number, packKey = ""): Promise<void> {
   assertQuantityInRange(quantity, false);
 
   await db.transaction(async (tx) => {
@@ -170,10 +175,13 @@ export async function addCartLine(userId: string, shopProductId: string, quantit
     const problem = cartQuantityProblem(quantity, await cartProductOf(shopProductId, tx));
     if (problem) throw validationFailed(problem);
 
+    // A pack listing's line always names its pack, so "no choice" and "the first pack" are one line.
+    const pack = await packKeyForLine(shopProductId, packKey, tx);
     const existing = await tx.query.cartItems.findFirst({
       where: and(
         eq(cartItems.cartId, cart.id),
         eq(cartItems.shopProductId, shopProductId),
+        eq(cartItems.packKey, pack),
       ),
     });
     const already = existing?.quantity ?? 0;
@@ -184,7 +192,7 @@ export async function addCartLine(userId: string, shopProductId: string, quantit
     const desiredQuantity = roundStock(Math.min(MAX_CART_LINE_QUANTITY, already + quantity));
 
     // Validate against the *total* quantity that would result, not just the delta.
-    await assertPurchasableNow(shopProductId, desiredQuantity, tx);
+    await assertPurchasableNow(shopProductId, desiredQuantity, tx, pack);
 
     if (existing) {
       await tx
@@ -194,7 +202,7 @@ export async function addCartLine(userId: string, shopProductId: string, quantit
     } else {
       await tx
         .insert(cartItems)
-        .values({ cartId: cart.id, shopProductId, quantity: desiredQuantity });
+        .values({ cartId: cart.id, shopProductId, quantity: desiredQuantity, packKey: pack });
     }
   });
 }
@@ -221,7 +229,7 @@ export async function setCartItemQuantity(
       return;
     }
 
-    await assertPurchasableNow(item.shopProductId, quantity, tx);
+    await assertPurchasableNow(item.shopProductId, quantity, tx, item.packKey);
     await tx
       .update(cartItems)
       .set({ quantity, updatedAt: new Date() })
@@ -255,6 +263,7 @@ export interface LockedCartLine {
   id: string;
   shopProductId: string;
   quantity: number;
+  packKey: string;
 }
 
 /**
@@ -270,7 +279,7 @@ export async function lockCartLinesForShop(
 ): Promise<LockedCartLine[]> {
   const cart = await lockCart(userId, tx);
   return tx
-    .select({ id: cartItems.id, shopProductId: cartItems.shopProductId, quantity: cartItems.quantity })
+    .select({ id: cartItems.id, shopProductId: cartItems.shopProductId, quantity: cartItems.quantity, packKey: cartItems.packKey })
     .from(cartItems)
     .innerJoin(shopProducts, eq(cartItems.shopProductId, shopProducts.id))
     .where(and(eq(cartItems.cartId, cart.id), eq(shopProducts.shopId, shopId)));
@@ -306,6 +315,16 @@ export interface CartLineQuantity {
   quantity: number;
 }
 
+/** The pack a new line of this listing is stored under: "" for an ordinary listing, else a real pack key. */
+async function packKeyForLine(shopProductId: string, packKey: string, client: DbClient): Promise<string> {
+  const [row] = await client.select({ packOptions: shopProducts.packOptions }).from(shopProducts).where(eq(shopProducts.id, shopProductId)).limit(1);
+  const packs = normalisePacks(row?.packOptions);
+  if (!packs) return "";
+  const sp = listingForPack({ packOptions: packs, isActive: true, isAvailable: true, onlineSaleEnabled: true, onlinePricePaise: null, trackInventory: false, onlineStock: 0 }, packKey);
+  if (!sp.pack) throw validationFailed("Choose one of the pack sizes this shop sells.");
+  return sp.pack.key;
+}
+
 /**
  * The user's cart quantities keyed by shop product, so a product card can
  * show its in-cart controls on first render rather than "Add to cart" for
@@ -320,12 +339,14 @@ export async function getCartLineQuantities(
       cartItemId: cartItems.id,
       shopProductId: cartItems.shopProductId,
       quantity: cartItems.quantity,
+      packKey: cartItems.packKey,
     })
     .from(cartItems)
     .innerJoin(carts, eq(cartItems.cartId, carts.id))
     .where(eq(carts.userId, userId));
+  // Keyed by cartLineKey (src/lib/pack-options.ts): the listing, plus "|pack" for a pack line.
   return new Map(
-    rows.map((r) => [r.shopProductId, { cartItemId: r.cartItemId, quantity: r.quantity }]),
+    rows.map((r) => [r.packKey ? `${r.shopProductId}|${r.packKey}` : r.shopProductId, { cartItemId: r.cartItemId, quantity: r.quantity }]),
   );
 }
 
@@ -374,7 +395,7 @@ export async function getCart(userId: string): Promise<CartSummary> {
     .where(eq(cartItems.cartId, cart.id));
 
   const priced = await priceLines(
-    rows.map((row) => ({ lineId: row.item.id, quantity: row.item.quantity, sp: row.sp, product: row.product, category: row.category, shop: row.shop })),
+    rows.map((row) => ({ lineId: row.item.id, quantity: row.item.quantity, packKey: row.item.packKey, sp: row.sp, product: row.product, category: row.category, shop: row.shop })),
   );
   return { cartId: cart.id, ...priced };
 }
@@ -384,6 +405,8 @@ export interface LineToPrice {
   /** cart_items.id, or the purchase list item's id (returned as the line's cartItemId). */
   lineId: string;
   quantity: number;
+  /** docs/food-pack-sizes-2026-12: the line's pack ("" = none / the default pack). */
+  packKey?: string;
   sp: ShopProduct;
   product: Product;
   category: ProductCategory;
@@ -401,21 +424,23 @@ export async function priceLines(rows: LineToPrice[]): Promise<Omit<CartSummary,
   const offers = await getLiveOffers(rows.map((r) => r.shop.id));
 
   for (const row of rows) {
+    // A pack line is priced and checked as its pack (the listing's own columns for any other line).
+    const sp = listingForPack(row.sp, row.packKey);
     const purchasable = isOnlinePurchasable(
       {
         shopStatus: row.shop.status,
-        isActive: row.sp.isActive,
-        isAvailable: row.sp.isAvailable,
-        onlineSaleEnabled: row.sp.onlineSaleEnabled,
-        onlinePricePaise: row.sp.onlinePricePaise,
-        trackInventory: row.sp.trackInventory,
-        onlineStock: row.sp.onlineStock,
+        isActive: sp.isActive,
+        isAvailable: sp.isAvailable,
+        onlineSaleEnabled: sp.onlineSaleEnabled,
+        onlinePricePaise: sp.onlinePricePaise,
+        trackInventory: sp.trackInventory,
+        onlineStock: sp.onlineStock,
       },
       row.quantity,
     );
 
     const priced = priceWithOffers(
-      row.sp.onlinePricePaise,
+      sp.onlinePricePaise,
       { shopId: row.shop.id, shopProductId: row.sp.id, categoryId: row.product.categoryId },
       offers,
     );
@@ -425,7 +450,9 @@ export async function priceLines(rows: LineToPrice[]): Promise<Omit<CartSummary,
     const line: CartLine = {
       cartItemId: row.lineId,
       shopProductId: row.sp.id,
-      productName: row.product.name,
+      packKey: row.packKey ?? "",
+      packLabel: sp.pack?.label ?? null,
+      productName: nameWithPack(row.product.name, sp.pack),
       categoryName: row.category.name,
       department: row.category.department,
       unit: row.product.unit,
@@ -439,8 +466,14 @@ export async function priceLines(rows: LineToPrice[]): Promise<Omit<CartSummary,
       purchasable,
       unavailableReason: purchasable
         ? null
-        : describeUnavailability(row.shop.status, row.sp),
-      ...(priced.offer ? { listUnitPricePaise: row.sp.onlinePricePaise!, offerTitle: priced.offer.title } : {}),
+        : sp.pack && sp.pack.pricePaise == null && row.shop.status === "APPROVED"
+          ? `Price coming soon for the ${sp.pack.label} pack.`
+          : sp.pack && !sp.pack.inStock && row.shop.status === "APPROVED"
+            ? `The ${sp.pack.label} pack is out of stock.`
+            : normalisePacks(row.sp.packOptions) && !sp.pack
+              ? "This pack size is no longer sold."
+              : describeUnavailability(row.shop.status, sp),
+      ...(priced.offer ? { listUnitPricePaise: sp.onlinePricePaise!, offerTitle: priced.offer.title } : {}),
     };
 
     let group = byShop.get(row.shop.id);
@@ -517,6 +550,7 @@ async function assertPurchasableNow(
   shopProductId: string,
   quantity: number,
   client: DbClient = db,
+  packKey = "",
 ): Promise<void> {
   const [row] = await client
     .select({ sp: shopProducts, shopStatus: shops.status })
@@ -526,15 +560,20 @@ async function assertPurchasableNow(
     .limit(1);
   if (!row) throw notFound("Product");
 
+  const sp = listingForPack(row.sp, packKey);
+  if (sp.pack && sp.pack.pricePaise == null) {
+    throw validationFailed(`The ${sp.pack.label} pack is not priced yet — the shop will add its price soon.`);
+  }
+  if (sp.pack && !sp.pack.inStock) throw validationFailed(`The ${sp.pack.label} pack is out of stock.`);
   assertOnlinePurchasable(
     {
       shopStatus: row.shopStatus,
-      isActive: row.sp.isActive,
-      isAvailable: row.sp.isAvailable,
-      onlineSaleEnabled: row.sp.onlineSaleEnabled,
-      onlinePricePaise: row.sp.onlinePricePaise,
-      trackInventory: row.sp.trackInventory,
-      onlineStock: row.sp.onlineStock,
+      isActive: sp.isActive,
+      isAvailable: sp.isAvailable,
+      onlineSaleEnabled: sp.onlineSaleEnabled,
+      onlinePricePaise: sp.onlinePricePaise,
+      trackInventory: sp.trackInventory,
+      onlineStock: sp.onlineStock,
     },
     quantity,
   );

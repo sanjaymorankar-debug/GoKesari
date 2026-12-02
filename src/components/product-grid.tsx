@@ -2,6 +2,7 @@ import { ProductCard } from "@/components/product-card";
 import type { CartLineQuantity } from "@/server/services/cart";
 import type { listStorefrontProducts } from "@/server/services/catalogue";
 import type { Lang } from "@/lib/board/i18n";
+import { cartLineKey } from "@/lib/pack-options";
 
 /** Product cards grid shared by home, search, category, shop and product pages. */
 export function ProductGrid({
@@ -49,6 +50,7 @@ export function ProductGrid({
           signedIn={signedIn}
           lang={lang}
           cartLine={cartLines?.get(p.shopProductId) ?? null}
+          packCartLines={p.packOptions ? packLinesOf(cartLines, p.shopProductId, p.packOptions) : undefined}
           product={{
             shopProductId: p.shopProductId,
             productName: p.productName,
@@ -77,10 +79,25 @@ export function ProductGrid({
             shortDescription: p.shortDescription ?? null,
             detailsHref: `/products/${p.productId}?shop=${encodeURIComponent(p.shopSlug)}`,
             mrpPaise: p.mrpPaise ?? null,
+            packOptions: p.packOptions ?? null,
             ...(favourites ? { favouriteProductId: p.productId } : {}),
           }}
         />
       ))}
     </div>
   );
+}
+
+/** docs/food-pack-sizes-2026-12: a pack listing's cart lines by pack (the map is keyed by cartLineKey). */
+function packLinesOf(
+  cartLines: ReadonlyMap<string, CartLineQuantity> | null | undefined,
+  shopProductId: string,
+  packs: { key: string }[],
+): Record<string, CartLineQuantity> {
+  const out: Record<string, CartLineQuantity> = {};
+  for (const pack of packs) {
+    const line = cartLines?.get(cartLineKey(shopProductId, pack.key));
+    if (line) out[pack.key] = line;
+  }
+  return out;
 }

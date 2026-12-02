@@ -1,0 +1,40 @@
+# Food pack sizes (02-Dec-2026)
+
+Owner request, 02-Dec-2026: food items in sweet shops, grocery, supermarkets and
+restaurants/hotels can be sold in **250 g / 500 g / 1 kg** packs, listed before
+the shop has set prices, with a simple **In stock / Out of stock** switch per pack.
+For restaurants and hotels the packs are for items sold by weight (sweets, farsan,
+dry items); dishes stay per piece (owner agreed).
+
+## What customers see
+- A product card with pack buttons (250 g · 500 g · 1 kg). The price shown is the
+  chosen pack's; **"Price coming soon"** while the shop has not set it, and the
+  Add button is off. An out-of-stock pack is struck through and cannot be added.
+- The cart, checkout, order, invoice and packing slip show the pack in the name:
+  "Besan Ladoo (500 g)". Shop offers apply to the pack price as to any price.
+
+## What the shop sees (My products)
+- A food shop's product shows "Sell in 250 g / 500 g / 1 kg packs". The pack box
+  has, per pack: tick to sell it, price (blank = price later), In stock / Out of
+  stock. "Sell as one item instead" turns packs off.
+- Bulk upload: a **Pack Size** cell listing two or more weights
+  (`250 g, 500 g, 1 kg`) makes the row a pack product. MRP, Selling Price and
+  Stock Qty are not needed. A re-upload keeps the prices already set; Stock Qty 0
+  marks new packs Out of stock. Non-food shops get the row as one item.
+
+## How it is stored
+- `shop_products.pack_options` jsonb: `[{key, label, grams, pricePaise|null, inStock}]`;
+  null = an ordinary listing (nothing changes for it). One writer:
+  `src/server/services/listing-packs.ts`, which keeps the listing's own price /
+  sale / availability columns as a summary (lowest set price; on sale while a pack
+  is priced; available while a pack is in stock) and sets `track_inventory = false`.
+- `cart_items.pack_key` (unique key is now cart + listing + pack); `order_items.pack_key`
+  and `pack_label`. Migration `drizzle/0245_food_pack_sizes.sql`, rollback
+  `scripts/rollback-0245-food-pack-sizes.sql`.
+- Every price and purchasability check goes through `listingForPack()`
+  (`src/server/services/catalogue.ts`), so the cart, checkout and card agree.
+- Apps and other callers that add without a pack get the first pack that can be
+  bought (`resolvePack`).
+
+## Tests
+`tests/unit/pack-options.test.ts`, `tests/integration/food-pack-sizes.test.ts`.

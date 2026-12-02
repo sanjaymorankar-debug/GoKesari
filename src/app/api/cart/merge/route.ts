@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 
 const schema = z.object({
   lines: z
-    .array(z.object({ shopProductId: z.string().uuid(), quantity: z.number().positive().max(MAX_CART_LINE_QUANTITY) }))
+    .array(z.object({ shopProductId: z.string().uuid(), quantity: z.number().positive().max(MAX_CART_LINE_QUANTITY), packKey: z.string().regex(/^[a-z0-9.]{0,20}$/).optional() }))
     .max(GUEST_CART_MAX_LINES),
 });
 

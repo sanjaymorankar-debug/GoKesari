@@ -28,7 +28,7 @@ import { roundStock, quantityToMilli } from "@/lib/stock-quantity";
 import type { GuestCartPreview } from "@/server/services/guest-cart";
 
 function linesKey(cart: GuestCart): string {
-  return cart.lines.map((l) => `${l.shopProductId}:${l.quantity}`).join(",");
+  return cart.lines.map((l) => `${l.shopProductId}|${l.packKey ?? ""}:${l.quantity}`).join(",");
 }
 
 /** Remembers /cart as the page to come back to after sign-in (D-23). */
@@ -90,7 +90,7 @@ export function GuestCartView({
         setError(null);
         setPreview({ key, data });
         // A listing that no longer exists is dropped from the browser cart.
-        for (const id of data.missingShopProductIds) setGuestCartQuantity(id, 0);
+        for (const l of cart.lines) if (data.missingShopProductIds.includes(l.shopProductId)) setGuestCartQuantity(l.shopProductId, 0, l.packKey);
       } catch {
         if (!cancelled) setError("Could not load your cart. Check your connection.");
       }
@@ -143,9 +143,9 @@ export function GuestCartView({
               {group.lines.map((line) => {
                 const loose = line.kind === "LOOSE";
                 const shown = (q: number) => (loose ? formatQuantity(quantityToMilli(q, line.unitSizeMilli), line.unit) : String(q));
-                const quantity = cart.lines.find((l) => l.shopProductId === line.shopProductId)?.quantity ?? line.quantity;
+                const quantity = cart.lines.find((l) => l.shopProductId === line.shopProductId && (l.packKey ?? "") === line.packKey)?.quantity ?? line.quantity;
                 return (
-                  <li key={line.shopProductId} className="flex items-center gap-3 py-3" data-testid="guest-cart-line">
+                  <li key={line.cartItemId} className="flex items-center gap-3 py-3" data-testid="guest-cart-line">
                     <SafeImage src={line.imageUrl} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-ink-900">{line.productName}</p>
@@ -162,7 +162,7 @@ export function GuestCartView({
                           variant="secondary"
                           className="tap-target [--tap-h:44px] [--tap-w:44px]"
                           aria-label={`Decrease quantity of ${line.productName}`}
-                          onClick={() => setGuestCartQuantity(line.shopProductId, Math.max(0, roundStock(quantity - line.quantityStep)))}
+                          onClick={() => setGuestCartQuantity(line.shopProductId, Math.max(0, roundStock(quantity - line.quantityStep)), line.packKey)}
                         >
                           −
                         </Button>
@@ -175,11 +175,11 @@ export function GuestCartView({
                           className="tap-target [--tap-h:44px] [--tap-w:44px]"
                           aria-label={`Increase quantity of ${line.productName}`}
                           disabled={roundStock(quantity + line.quantityStep) > 99}
-                          onClick={() => setGuestCartQuantity(line.shopProductId, roundStock(quantity + line.quantityStep))}
+                          onClick={() => setGuestCartQuantity(line.shopProductId, roundStock(quantity + line.quantityStep), line.packKey)}
                         >
                           +
                         </Button>
-                        <Button size="sm" variant="ghost" className="ml-2" onClick={() => setGuestCartQuantity(line.shopProductId, 0)}>
+                        <Button size="sm" variant="ghost" className="ml-2" onClick={() => setGuestCartQuantity(line.shopProductId, 0, line.packKey)}>
                           Remove
                         </Button>
                       </div>
