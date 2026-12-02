@@ -7,13 +7,14 @@
  */
 import { and, eq, isNull } from "drizzle-orm";
 
-import { notFound, validationFailed } from "@/lib/errors";
+import { AppError, notFound, validationFailed } from "@/lib/errors";
 import { MAX_PACKS, normalisePacks, packKeyFor, packLabelFor, packSummary, type PackOption } from "@/lib/pack-options";
 import { MAX_PRICE_PAISE } from "@/lib/price-rules";
 import { db, type DbClient } from "@/server/db";
 import { shopProducts, shops } from "@/server/db/schema";
 import { AUDIT_ACTIONS, recordAudit } from "./audit";
 import { assertCanManageShopCategories } from "./product-categories";
+import { assertImportAccess } from "./product-import";
 import { shopSellsFood } from "./seller-verification";
 
 export interface PackInput {
@@ -74,7 +75,14 @@ export async function setListingPacks(
   input: PackInput[] | null,
   actor: { id: string; role: string },
 ): Promise<PackOption[] | null> {
-  await assertCanManageShopCategories(shopId, actor as never);
+  // Whoever may bulk-upload this shop's products (its owner, or staff with "upload for any shop") may
+  // set their pack prices too; else the shop's own catalogue managers.
+  try {
+    await assertImportAccess(shopId, actor as never);
+  } catch (error) {
+    if (!(error instanceof AppError) || error.status !== 403) throw error;
+    await assertCanManageShopCategories(shopId, actor as never);
+  }
   const [row] = await db
     .select({ sp: shopProducts, shop: shops })
     .from(shopProducts)
