@@ -369,7 +369,7 @@ function PendingShopRow({
 
         {canApprove ? (
           <div className="flex flex-col items-end gap-2">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <label className="text-xs text-ink-500" htmlFor={`cls-${shop.id}`}>
                 Classify as
               </label>
@@ -650,7 +650,7 @@ function ApprovedShopRow({
   return (
     <Card className="p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Link
             href={`/shops/${shop.slug}`}
             className="font-medium text-ink-900 hover:underline"

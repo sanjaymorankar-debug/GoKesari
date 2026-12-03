@@ -126,6 +126,7 @@ export function FranchiseAdmin({ isAdmin, initialTab }: { isAdmin: boolean; init
             </div>
           ) : null}
           <div className="grid gap-3 sm:grid-cols-2">
+            <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead className="text-left text-xs text-ink-500">
                 <tr>
@@ -152,6 +153,8 @@ export function FranchiseAdmin({ isAdmin, initialTab }: { isAdmin: boolean; init
                 })}
               </tbody>
             </table>
+            </div>
+            <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead className="text-left text-xs text-ink-500">
                 <tr>
@@ -170,6 +173,7 @@ export function FranchiseAdmin({ isAdmin, initialTab }: { isAdmin: boolean; init
                 ))}
               </tbody>
             </table>
+            </div>
           </div>
           {data.areaSummary.map((a) => (
             <p key={a.code} className="text-sm text-ink-700">

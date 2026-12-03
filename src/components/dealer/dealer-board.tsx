@@ -154,7 +154,7 @@ export function DealerBoard({
         </div>
         <div className="flex items-end gap-1 overflow-x-auto pb-1" aria-label={`Shops registered and activated by ${period.replace("ly", "")}`} role="img">
           {points.map((p) => (
-            <div key={p.label} className="flex min-w-7 flex-1 flex-col items-center gap-1" title={`${p.label}: ${p.registered} registered, ${p.activated} live`}>
+            <div key={p.label} className="flex min-w-max flex-1 flex-col items-center gap-1" title={`${p.label}: ${p.registered} registered, ${p.activated} live`}>
               <div className="flex h-28 items-end gap-0.5">
                 <span className="w-2.5 rounded-t bg-kesari-500" style={{ height: `${(p.registered / max) * 100}%` }} />
                 <span className="w-2.5 rounded-t bg-leaf-600" style={{ height: `${(p.activated / max) * 100}%` }} />

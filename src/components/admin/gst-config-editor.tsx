@@ -65,7 +65,7 @@ export function GstConfigEditor({ rules, help, rates, today }: { rules: Rule[]; 
             <ul className="space-y-1 text-xs">
               {rows.map((r) => (
                 <li key={r.id} className={r === current ? "font-semibold" : "text-ink-500"}>
-                  {r.effectiveFrom} → {r.effectiveTo ?? "…"}: <code>{JSON.stringify(r.value)}</code>
+                  {r.effectiveFrom} → {r.effectiveTo ?? "…"}: <code className="break-all">{JSON.stringify(r.value)}</code>
                   {r.note ? <span className="block font-normal text-ink-500">{r.note}</span> : null}
                 </li>
               ))}

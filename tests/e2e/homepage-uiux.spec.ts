@@ -579,3 +579,19 @@ test.describe("signed in (local)", () => {
     });
   });
 });
+
+test("phones: \"Deliver to\" never lies under the header's icons, and cards stay on the screen", async ({ page }) => {
+  for (const width of [320, 360, 390, 430]) {
+    await page.setViewportSize({ width, height: 844 });
+    // The iPhone home-screen app also has a Back button in the header.
+    await page.addInitScript(() => Object.defineProperty(navigator, "standalone", { value: true, configurable: true }));
+    await page.goto("/shops");
+    await expect(page.getByTestId("standalone-back")).toBeVisible();
+    const pill = (await page.getByTestId("location-pill").boundingBox())!;
+    const search = (await page.getByTestId("header-search").boundingBox())!;
+    expect(pill.y, `${width}px: "Deliver to" is below the icons`).toBeGreaterThanOrEqual(search.y + search.height - 1);
+    expect(pill.width).toBeGreaterThan(width * 0.8);
+    const widest = await page.getByTestId("shop-card").evaluateAll((els) => Math.max(0, ...els.map((e) => e.getBoundingClientRect().right)));
+    expect(widest, `${width}px: shop cards fit`).toBeLessThanOrEqual(width);
+  }
+});
