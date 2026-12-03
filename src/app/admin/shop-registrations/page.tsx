@@ -23,7 +23,7 @@ export default async function ShopRegistrationsPage({ searchParams }: { searchPa
   return (
     <div className="mx-auto max-w-5xl space-y-4">
       <PageHeader title="Shop registrations" description="Self-registrations by status. An unpaid one keeps its place on the referral code until its hold ends; resend the payment link by SMS if the applicant lost it." />
-      <div className="flex gap-2 text-sm">
+      <div className="flex flex-wrap gap-2 text-sm">
         {(["PENDING_PAYMENT", "APPROVED", "CANCELLED", "ALL"] as const).map((s) => (
           <a key={s} href={`?status=${s}`} className={`rounded-full px-3 py-1 ${s === status ? "bg-kesari-600 text-white" : "bg-cream-100"}`}>{s.replace("_", " ").toLowerCase()}</a>
         ))}

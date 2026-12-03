@@ -428,7 +428,7 @@ export function NearbyShops({ shopType = null }: { shopType?: string | null } = 
           ) : view === "map" ? (
             <NearbyMap origin={origin} radiusKm={radius} shops={shops} />
           ) : (
-            <ul className={clsx("grid gap-2 sm:grid-cols-2 xl:grid-cols-3", phase === "loading" && "opacity-60")} data-testid="nearby-list" aria-busy={phase === "loading"}>
+            <ul className={clsx("grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3", phase === "loading" && "opacity-60")} data-testid="nearby-list" aria-busy={phase === "loading"}>
               {shops.map((shop) => (
                 <li key={shop.id}>
                   <NearbyShopCard shop={shop} />
@@ -476,7 +476,7 @@ export function NearbyShopCard({ shop, compact = false }: { shop: NearbyShop; co
         </span>
         {!shop.takingOrders ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-800">Not taking orders</span> : null}
         {!compact && (shop.area || shop.city) ? (
-          <span className="truncate font-medium text-ink-600">{[shop.area, shop.city].filter(Boolean).join(", ")}</span>
+          <span className="min-w-0 truncate font-medium text-ink-600">{[shop.area, shop.city].filter(Boolean).join(", ")}</span>
         ) : null}
       </div>
       <div className="mt-auto flex gap-2">

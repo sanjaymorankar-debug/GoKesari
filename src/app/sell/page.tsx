@@ -111,7 +111,7 @@ export default async function SellPage() {
               {user ? "Seller Central" : "Sign in"}
             </Link>
           )}
-          <Link href={start.href} className="flex h-11 items-center whitespace-nowrap rounded-lg bg-kesari-600 px-4 text-sm font-bold text-white hover:bg-kesari-700" data-testid="sell-start">
+          <Link href={start.href} className="flex min-h-11 items-center rounded-lg bg-kesari-600 px-3 text-center text-sm font-bold leading-tight text-white hover:bg-kesari-700 sm:whitespace-nowrap sm:px-4" data-testid="sell-start">
             {start.label}
           </Link>
         </div>

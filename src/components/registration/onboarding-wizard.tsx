@@ -654,7 +654,7 @@ function TileSteps({ step, state, onOpen, lang }: { step: Step; state: WizardSta
           </strong>
         </p>
       ) : null}
-      <ol className={`grid ${v2 ? "grid-cols-6" : "grid-cols-5"} gap-1 sm:gap-2`} aria-label="Registration steps" data-testid="registration-tiles">
+      <ol className={`grid ${v2 ? "grid-cols-3 sm:grid-cols-6" : "grid-cols-5"} gap-1 sm:gap-2`} aria-label="Registration steps" data-testid="registration-tiles">
         {tiles.map((t) => {
           const done = t.n < at;
           const current = t.n === at;
