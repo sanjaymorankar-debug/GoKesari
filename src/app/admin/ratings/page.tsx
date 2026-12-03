@@ -25,14 +25,14 @@ export default async function AdminRatingsPage() {
         <Card className="divide-y divide-cream-100">
           {rows.map(({ rating: r, orderNumber, shopName, riderName }) => (
             <div key={r.id} className="flex flex-wrap items-center justify-between gap-3 p-3 text-sm">
-              <div>
+              <div className="min-w-0">
                 <p className="font-medium text-ink-900">
                   {r.score}★ · {r.targetType === "SHOP" ? `shop ${shopName}` : `rider ${riderName}`} · {orderNumber}
                 </p>
                 {r.comment ? <p className="text-xs text-ink-600">&ldquo;{r.comment}&rdquo;</p> : null}
                 {r.moderationReason ? <p className="text-xs text-ink-500">Hidden: {r.moderationReason}</p> : null}
               </div>
-              <span className="flex items-center gap-2">
+              <span className="flex flex-wrap items-center gap-2">
                 <StatusBadge status={r.status} />
                 <ModerateRatingButton ratingId={r.id} hidden={r.status === "HIDDEN"} />
               </span>

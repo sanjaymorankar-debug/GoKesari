@@ -175,7 +175,13 @@ export function SiteHeader({
 
   return (
     <header lang={LANG_TAG[lang]} className="sticky top-0 z-40 border-b border-[var(--gk-line)] bg-white" data-testid="site-header">
-      <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-1.5 px-2 sm:gap-2 sm:px-4 lg:h-16 lg:gap-3 lg:px-6">
+      {/* Phones: "Deliver to" has its own row below — in the one row it had no width left and lay under the search icon. */}
+      <div
+        className={clsx(
+          "mx-auto flex w-full max-w-6xl items-center gap-x-1.5 px-2 max-[359px]:gap-x-0 max-[359px]:px-1.5 sm:h-14 sm:gap-2 sm:px-4 lg:h-16 lg:gap-3 lg:px-6",
+          shopsForThem && !boardLink ? "max-sm:flex-wrap max-sm:pt-1" : "h-14",
+        )}
+      >
         <StandaloneBackButton />
         {/* Not prefetched: the home page is rendered per request, so a prefetch here was a second full home render on every visit (performance check, 29 Oct 2026). */}
         <Link href="/" prefetch={false} className="flex min-h-11 shrink-0 items-center gap-2 py-1" aria-label={`GoKesari — ${tr(UI.home, lang)}`}>
@@ -209,16 +215,16 @@ export function SiteHeader({
             aria-expanded={locationOpen}
             aria-controls="location-panel"
             data-testid="location-pill"
-            className="flex min-h-11 min-w-0 shrink items-center gap-1.5 rounded-xl px-1 py-1 text-left hover:bg-kesari-50 lg:border lg:border-[#f2c9a5] lg:bg-kesari-50 lg:px-3"
+            className="flex min-h-11 min-w-0 shrink items-center gap-1.5 rounded-xl px-1 py-1 text-left hover:bg-kesari-50 max-sm:order-last max-sm:w-full lg:border lg:border-[#f2c9a5] lg:bg-kesari-50 lg:px-3"
           >
             <Icon name="map-pin" size={20} className="shrink-0 text-kesari-700" />
-            <span className="flex min-w-0 flex-col leading-tight">
-              <span className="whitespace-nowrap text-xs font-medium text-ink-600">{tr(UI.deliverTo, lang)}</span>
+            <span className="flex min-w-0 leading-tight max-sm:items-baseline max-sm:gap-1.5 sm:flex-col">
+              <span className="shrink-0 whitespace-nowrap text-xs font-medium text-ink-600">{tr(UI.deliverTo, lang)}</span>
               <span className="truncate text-sm font-bold text-ink-900" data-testid="location-label">
                 {locationLabel ?? tr(UI.chooseLocation, lang)}
               </span>
             </span>
-            <Icon name="chevron-down" size={16} className={clsx("hidden shrink-0 text-kesari-700 transition-transform min-[400px]:block", locationOpen && "rotate-180")} />
+            <Icon name="chevron-down" size={16} className={clsx("shrink-0 text-kesari-700 transition-transform", locationOpen && "rotate-180")} />
           </button>
         ) : null}
 
@@ -247,7 +253,7 @@ export function SiteHeader({
           </nav>
         ) : null}
 
-        <span className="ml-auto flex shrink-0 items-center gap-1 sm:gap-1.5">
+        <span className="ml-auto flex shrink-0 items-center gap-1 max-[359px]:gap-0.5 sm:gap-1.5">
           {shopsForThem ? (
             <Link
               href="/search"
@@ -372,7 +378,7 @@ export function SiteHeader({
               ) : null}
             </div>
           ) : (
-            <Link href="/signin" className="flex h-11 items-center whitespace-nowrap rounded-xl bg-kesari-700 px-3 text-sm font-bold text-white hover:bg-kesari-800">
+            <Link href="/signin" className="flex h-11 items-center whitespace-nowrap rounded-xl bg-kesari-700 px-2 text-sm font-bold text-white hover:bg-kesari-800 min-[360px]:px-3">
               {tr(UI.signIn, lang)}
             </Link>
           )}

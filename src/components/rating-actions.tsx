@@ -226,7 +226,7 @@ export function ModerateRatingButton({ ratingId, hidden }: { ratingId: string; h
     router.refresh();
   }
   return (
-    <span className="flex items-center gap-2">
+    <span className="flex flex-wrap items-center gap-2">
       {!hidden ? (
         <input
           className="w-40 rounded-lg border border-cream-200 px-2 py-1 text-xs"

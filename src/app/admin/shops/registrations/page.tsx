@@ -128,9 +128,9 @@ export default async function ShopRegistrationsPage({
       </nav>
       <form className="mb-4 flex flex-wrap items-end gap-2" action="/admin/shops/registrations">
         <input type="hidden" name="filter" value={filter} />
-        <label className="text-sm text-ink-700">
+        <label className="min-w-0 max-w-full text-sm text-ink-700">
           Shop type
-          <select name="shopType" defaultValue={params.shopType} className="ml-2 min-h-11 rounded border border-cream-300 px-2">
+          <select name="shopType" defaultValue={params.shopType} className="ml-2 min-h-11 max-w-[calc(100%-0.5rem)] rounded border border-cream-300 px-2">
             <option value="">All</option>
             {SHOP_TYPES.map((t) => (
               <option key={t.key} value={t.key}>
@@ -139,17 +139,17 @@ export default async function ShopRegistrationsPage({
             ))}
           </select>
         </label>
-        <label className="text-sm text-ink-700">
+        <label className="min-w-0 max-w-full text-sm text-ink-700">
           Area / city / PIN
-          <input name="area" defaultValue={params.area} className="ml-2 min-h-11 rounded border border-cream-300 px-2" />
+          <input name="area" defaultValue={params.area} className="ml-2 min-h-11 max-w-[calc(100%-0.5rem)] rounded border border-cream-300 px-2" />
         </label>
-        <label className="text-sm text-ink-700">
+        <label className="min-w-0 max-w-full text-sm text-ink-700">
           Dealer code
           <input name="dealerCode" defaultValue={params.dealerCode} className="ml-2 min-h-11 w-32 rounded border border-cream-300 px-2" />
         </label>
-        <label className="text-sm text-ink-700">
+        <label className="min-w-0 max-w-full text-sm text-ink-700">
           Search
-          <input name="q" defaultValue={params.q} placeholder="Shop, owner, mobile" className="ml-2 min-h-11 rounded border border-cream-300 px-2" />
+          <input name="q" defaultValue={params.q} placeholder="Shop, owner, mobile" className="ml-2 min-h-11 max-w-[calc(100%-0.5rem)] rounded border border-cream-300 px-2" />
         </label>
         <button type="submit" className="min-h-11 rounded bg-kesari-600 px-4 text-sm font-semibold text-white">
           Filter

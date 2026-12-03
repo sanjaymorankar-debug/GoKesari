@@ -107,7 +107,7 @@ export default async function StockPage({ searchParams }: { searchParams: Promis
       </ul>
 
       <div className="mb-3 flex flex-wrap items-center gap-1.5">
-        <form method="get" action="/shop/accounts/stock" className="flex min-w-0 flex-1 items-center gap-1.5 sm:max-w-sm" role="search">
+        <form method="get" action="/shop/accounts/stock" className="flex min-w-0 flex-1 items-center gap-1.5 max-sm:basis-full sm:max-w-sm" role="search">
           {shopQuery ? <input type="hidden" name="shop" value={shop.id} /> : null}
           {filter ? <input type="hidden" name="status" value={filter} /> : null}
           <label htmlFor="stock-q" className="sr-only">

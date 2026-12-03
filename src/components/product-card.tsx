@@ -382,8 +382,8 @@ function BaseProductCard({
         />
       )}
       <div className="mb-2 flex flex-col items-start gap-1 sm:flex-row sm:justify-between sm:gap-2">
-        <div className="min-w-0">
-          <h3 className="truncate text-sm font-semibold text-ink-900">
+        <div className="min-w-0 max-w-full">
+          <h3 className="line-clamp-2 break-words text-sm font-semibold text-ink-900">
             {product.detailsHref ? (
               <Link prefetch={false} href={product.detailsHref} className="hover:text-kesari-700">
                 {product.productName}
@@ -529,7 +529,7 @@ function BaseProductCard({
               <Button
                 size="sm"
                 variant="secondary"
-                className="tap-target hidden [--tap-h:44px] sm:inline-flex"
+                className="tap-target max-sm:hidden [--tap-h:44px]"
                 disabled={disabled}
                 aria-label={tr(T.removeFromCart, lang).replace("{name}", product.productName)}
                 onClick={() => setCartQuantity(0)}

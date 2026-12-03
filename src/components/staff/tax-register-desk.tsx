@@ -161,8 +161,8 @@ function Settings({ me, parameters, ruleFields }: { me: Me; parameters: ParamRow
                     onChange={(e) => setPicked((s) => (e.target.checked ? [...s, p.key] : s.filter((k) => k !== p.key)))}
                   />
                 )}
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium text-ink-800">{p.label}</p>
+                <div className="min-w-0 flex-1 basis-48">
+                  <p className="break-words font-medium text-ink-800">{p.label}</p>
                   <p className="break-all font-mono text-xs text-ink-600">{show(p.value)}</p>
                   {p.effectiveFrom && <p className="text-xs text-ink-500">In force from {p.effectiveFrom}</p>}
                 </div>

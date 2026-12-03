@@ -74,7 +74,7 @@ export default async function FinanceExceptionsPage() {
           <Card className="divide-y divide-cream-100">
             {x.refundAttention.map((o) => (
               <div key={o.id} className="flex flex-wrap items-center justify-between gap-3 p-3 text-sm">
-                <span>{o.orderNumber}</span>
+                <span className="min-w-0 max-w-full break-words">{o.orderNumber}</span>
                 <span className="flex items-center gap-2">
                   <StatusBadge status={o.status} />
                   <Money paise={o.totalPaise} />
@@ -95,7 +95,7 @@ export default async function FinanceExceptionsPage() {
               <ul className="divide-y divide-cream-100 text-sm">
                 {x.failedPayments.map((p) => (
                   <li key={p.id} className="flex justify-between gap-2 py-1.5">
-                    <span>
+                    <span className="min-w-0 break-words">
                       {p.reference}
                       {p.reason ? <span className="text-xs text-ink-500"> — {p.reason}</span> : null}
                     </span>
@@ -113,7 +113,7 @@ export default async function FinanceExceptionsPage() {
               <ul className="divide-y divide-cream-100 text-sm">
                 {x.pendingPayments.map((p) => (
                   <li key={p.id} className="flex justify-between gap-2 py-1.5">
-                    <span>{p.reference}</span>
+                    <span className="min-w-0 break-words">{p.reference}</span>
                     <Money paise={p.amountPaise} />
                   </li>
                 ))}
@@ -130,7 +130,7 @@ export default async function FinanceExceptionsPage() {
           <Card className="divide-y divide-cream-100">
             {x.recentCancellations.map((o) => (
               <div key={o.id} className="flex flex-wrap items-center justify-between gap-3 p-3 text-sm">
-                <span>
+                <span className="min-w-0 max-w-full break-words">
                   {o.orderNumber}
                   {o.reason ? <span className="text-xs text-ink-500"> — {o.reason}</span> : null}
                 </span>
@@ -151,7 +151,7 @@ export default async function FinanceExceptionsPage() {
           <Card className="divide-y divide-cream-100">
             {x.deliveryAdjustments.map((a) => (
               <div key={a.id} className="flex flex-wrap items-center justify-between gap-3 p-3 text-sm">
-                <span>
+                <span className="min-w-0 max-w-full break-words">
                   {a.type.replace(/_/g, " ").toLowerCase()}
                   {a.orderNumber ? ` · ${a.orderNumber}` : ""} — {a.reason}
                 </span>
