@@ -177,11 +177,11 @@ export function RiderProfileEditor({
         <div className="flex items-center gap-3">
           {photoUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={photoUrl} alt={t(T.profilePhoto)} className="h-16 w-16 rounded-full object-cover" />
+            <img src={photoUrl} alt={t(T.profilePhoto)} className="h-16 w-16 shrink-0 rounded-full object-cover" />
           ) : (
-            <div className="flex h-16 w-16 items-center justify-center rounded-full bg-cream-100 text-xs text-ink-500">{t(T.noPhoto)}</div>
+            <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-cream-100 text-xs text-ink-500">{t(T.noPhoto)}</div>
           )}
-          <input type="file" accept="image/jpeg,image/png,image/webp" className="text-sm"
+          <input type="file" accept="image/jpeg,image/png,image/webp" className="min-w-0 flex-1 text-sm"
             onChange={(e) => e.target.files?.[0] && uploadPhoto(e.target.files[0])} />
         </div>
         <div className="grid gap-3 sm:grid-cols-2">

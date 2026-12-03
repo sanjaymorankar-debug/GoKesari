@@ -273,13 +273,13 @@ function ShopListRow({ shop }: { shop: ShopCardData }) {
     >
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="truncate text-sm font-semibold text-ink-900">{shop.name}</h3>
+          <h3 className="min-w-0 max-w-full truncate text-sm font-semibold text-ink-900">{shop.name}</h3>
           <ShopBadges shop={shop} />
         </div>
         <p className="truncate text-sm text-ink-500">{shop.fulfilment}</p>
         <PausedNotice shop={shop} />
       </div>
-      <p className="shrink-0 text-sm text-ink-500">{place(shop)}</p>
+      <p className="max-w-full shrink-0 truncate text-sm text-ink-500 sm:max-w-[45%]">{place(shop)}</p>
     </Link>
   );
 }

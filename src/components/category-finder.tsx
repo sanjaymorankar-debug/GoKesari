@@ -52,7 +52,7 @@ export function CategoryFinder({ types }: { types: { key: string; label: string;
                 <span aria-hidden className="text-xl leading-none">
                   {categoryEmoji(t.label, t.goods.join(" "))}
                 </span>
-                <span className="line-clamp-2 text-[0.8125rem] font-semibold leading-tight text-ink-900">{t.label}</span>
+                <span className="line-clamp-2 max-w-full break-words text-[0.8125rem] font-semibold leading-tight text-ink-900">{t.label}</span>
               </Link>
             </li>
           ))}

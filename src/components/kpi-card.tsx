@@ -40,14 +40,14 @@ export function KPICard({
   color = "blue",
 }: KPICardProps) {
   return (
-    <Card className={`p-6 bg-gradient-to-br ${colorClasses[color]} ${className}`}>
+    <Card className={`p-4 sm:p-6 bg-gradient-to-br ${colorClasses[color]} ${className}`}>
       <div className="flex items-start justify-between">
-        <div className="flex-1">
+        <div className="min-w-0 flex-1">
           <p className="text-sm text-ink-700 font-medium">{title}</p>
-          <div className={`text-3xl font-bold ${valueClasses[color]} mt-2`}>{value}</div>
+          <div className={`text-xl min-[400px]:text-2xl sm:text-3xl font-bold break-words ${valueClasses[color]} mt-2`}>{value}</div>
           {subtitle ? <p className="text-sm text-ink-600 mt-2">{subtitle}</p> : null}
         </div>
-        {icon ? <div className="text-3xl ml-4">{icon}</div> : null}
+        {icon ? <div className="text-2xl sm:text-3xl ml-2 sm:ml-4">{icon}</div> : null}
       </div>
     </Card>
   );

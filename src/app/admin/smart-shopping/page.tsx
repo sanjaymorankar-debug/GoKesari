@@ -62,7 +62,8 @@ export default async function SmartShoppingDashboard({ searchParams }: { searchP
         </Card>
       </div>
       <h2 className="mb-2 text-lg font-bold">Scans per day</h2>
-      <table className="mb-6 w-full bg-white text-sm">
+      <div className="mb-6 overflow-x-auto">
+      <table className="w-full bg-white text-sm">
         <thead>
           <tr className="text-left">
             <th className="p-2">Day</th><th className="p-2 text-right">Scans</th><th className="p-2 text-right">Read</th><th className="p-2 text-right">Unreadable</th><th className="p-2 text-right">Lines</th>
@@ -76,7 +77,9 @@ export default async function SmartShoppingDashboard({ searchParams }: { searchP
           ))}
         </tbody>
       </table>
+      </div>
       <h2 className="mb-2 text-lg font-bold">AI calls (response time, cost)</h2>
+      <div className="overflow-x-auto">
       <table className="w-full bg-white text-sm">
         <thead>
           <tr className="text-left">
@@ -92,6 +95,7 @@ export default async function SmartShoppingDashboard({ searchParams }: { searchP
           ))}
         </tbody>
       </table>
+      </div>
     </>
   );
 }

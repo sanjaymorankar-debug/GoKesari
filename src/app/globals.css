@@ -113,6 +113,25 @@ body {
   }
 }
 
+/* Nothing wider than the phone's screen. A grid with columns only from a breakpoint up
+   ("grid gap-3 sm:grid-cols-2") had one auto-sized column on phones, so one long name or
+   address made every card wider than the screen. Base layer, zero specificity: a
+   component's own columns and widths still win. */
+@layer base {
+  :where([class*=":grid-cols-"]),
+  :where(div[class^="grid gap-"], ul[class^="grid gap-"], ol[class^="grid gap-"], form[class^="grid gap-"], section[class^="grid gap-"]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  :where(input, select, textarea) {
+    max-width: 100%;
+  }
+
+  body {
+    overflow-wrap: break-word;
+  }
+}
+
 /* Tick boxes and radio buttons: 20 px instead of the browser's 13 px, in the
    brand colour. In the base layer, so a component's own size still wins. */
 @layer base {

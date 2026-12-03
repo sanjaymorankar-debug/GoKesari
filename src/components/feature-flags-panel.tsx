@@ -212,7 +212,7 @@ export function FeatureFlagsPanel({
   }
 
   return (
-    <div className="grid gap-3" data-testid="feature-flags">
+    <div className="grid grid-cols-1 gap-3" data-testid="feature-flags">
       {flags.map((flag) => {
         const draft = drafts[flag.key];
         const current = saved[flag.key];
