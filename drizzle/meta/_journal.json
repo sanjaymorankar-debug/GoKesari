@@ -1723,6 +1723,13 @@
       "when": 1793884800000,
       "tag": "0245_food_pack_sizes",
       "breakpoints": true
+    },
+    {
+      "idx": 246,
+      "version": "7",
+      "when": 1793971200000,
+      "tag": "0246_shop_order_board",
+      "breakpoints": true
     }
   ]
 }

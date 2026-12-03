@@ -12,6 +12,7 @@
  */
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
+import { BarcodeScanner } from "@/components/barcode-scanner";
 import { Alert, Badge, Button, Card, Field, inputClass } from "@/components/ui";
 import type { Lang } from "@/lib/board/i18n";
 import {
@@ -35,7 +36,7 @@ const VOICE_LANG: Record<Lang, VoiceLang> = { en: "en-IN", hi: "hi-IN", mr: "mr-
 const T = {
   en: {
     capture: "1. Photos of the product", sides: { FRONT: "Front", BACK: "Back", LABEL: "Label", BARCODE: "Barcode" },
-    take: "Take / choose photo", remove: "Remove", read: "Read photos", reading: "Reading the photos…",
+    take: "Take / choose photo", camera: "📷 Camera", gallery: "🖼️ Gallery", scan: "Scan barcode", scanned: "Barcode", scanHint: "Scan the barcode first: if the product is in the GoKesari catalogue, its details fill in by themselves.", remove: "Remove", read: "Read photos", reading: "Reading the photos…",
     waiting: "Waiting for review", reviewAll: "Review", discard: "Discard", next: "Shoot next product (review later)",
     review: "2. Check the details", low: "Please check: AI was not sure", priceStock: "3. Price, stock and unit",
     speakBtn: "🎤 Speak price and stock", listening: "Listening…", typeHint: "Or type, e.g. ₹60 per litre, 50 bottles",
@@ -51,7 +52,7 @@ const T = {
   },
   hi: {
     capture: "1. उत्पाद की फ़ोटो", sides: { FRONT: "सामने", BACK: "पीछे", LABEL: "लेबल", BARCODE: "बारकोड" },
-    take: "फ़ोटो लें / चुनें", remove: "हटाएँ", read: "फ़ोटो पढ़ें", reading: "फ़ोटो पढ़ रहे हैं…",
+    take: "फ़ोटो लें / चुनें", camera: "📷 कैमरा", gallery: "🖼️ गैलरी", scan: "बारकोड स्कैन करें", scanned: "बारकोड", scanHint: "पहले बारकोड स्कैन करें: उत्पाद GoKesari कैटलॉग में हो तो उसका विवरण अपने आप भर जाएगा।", remove: "हटाएँ", read: "फ़ोटो पढ़ें", reading: "फ़ोटो पढ़ रहे हैं…",
     waiting: "जाँच के लिए बाकी", reviewAll: "जाँचें", discard: "हटाएँ", next: "अगला उत्पाद (बाद में जाँचें)",
     review: "2. विवरण जाँचें", low: "कृपया जाँचें: AI को पक्का नहीं था", priceStock: "3. कीमत, स्टॉक और यूनिट",
     speakBtn: "🎤 कीमत और स्टॉक बोलें", listening: "सुन रहे हैं…", typeHint: "या लिखें, जैसे ₹60 प्रति लीटर, 50 बोतल",
@@ -67,7 +68,7 @@ const T = {
   },
   mr: {
     capture: "1. उत्पादनाचे फोटो", sides: { FRONT: "पुढची बाजू", BACK: "मागची बाजू", LABEL: "लेबल", BARCODE: "बारकोड" },
-    take: "फोटो काढा / निवडा", remove: "काढा", read: "फोटो वाचा", reading: "फोटो वाचत आहोत…",
+    take: "फोटो काढा / निवडा", camera: "📷 कॅमेरा", gallery: "🖼️ गॅलरी", scan: "बारकोड स्कॅन करा", scanned: "बारकोड", scanHint: "आधी बारकोड स्कॅन करा: उत्पादन GoKesari कॅटलॉगमध्ये असल्यास त्याची माहिती आपोआप भरेल.", remove: "काढा", read: "फोटो वाचा", reading: "फोटो वाचत आहोत…",
     waiting: "तपासायचे बाकी", reviewAll: "तपासा", discard: "रद्द करा", next: "पुढचे उत्पादन (नंतर तपासा)",
     review: "2. माहिती तपासा", low: "कृपया तपासा: AI ला खात्री नव्हती", priceStock: "3. किंमत, साठा आणि युनिट",
     speakBtn: "🎤 किंमत आणि साठा सांगा", listening: "ऐकत आहोत…", typeHint: "किंवा लिहा, उदा. ₹60 प्रति लिटर, 50 बाटल्या",
@@ -144,6 +145,8 @@ export function ShopPhotoListing({ shopId, lang, localLang, categories, limits }
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [published, setPublished] = useState<{ name: string; result: PublishResult }[]>([]);
+  const [scanning, setScanning] = useState(false);
+  const [barcode, setBarcode] = useState<string | null>(null);
 
   const loadDrafts = useCallback(async () => {
     setDrafts(await api<PhotoListingDraftView[]>(`${base}/drafts`).catch(() => []));
@@ -179,8 +182,10 @@ export function ShopPhotoListing({ shopId, lang, localLang, categories, limits }
         form.append("photo", s.file);
         form.append("side", s.side);
       }
+      if (barcode) form.append("barcode", barcode);
       const draft = await api<PhotoListingDraftView>(`${base}/drafts`, { method: "POST", body: form });
       setShots([]);
+      setBarcode(null);
       setCurrent(draft);
       await loadDrafts();
     } catch (e) {
@@ -257,6 +262,28 @@ export function ShopPhotoListing({ shopId, lang, localLang, categories, limits }
         <Card>
           <h2 className="mb-1 font-semibold">{t.capture}</h2>
           <p className="mb-3 text-xs text-ink-500">1–{limits.maxPhotos} · JPG/PNG/WebP · ≤ {limits.maxUploadMb} MB</p>
+          <div className="mb-3 space-y-2">
+            {scanning ? (
+              <BarcodeScanner
+                onCode={(code) => {
+                  setBarcode(code);
+                  setScanning(false);
+                }}
+                onClose={() => setScanning(false)}
+              />
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button size="sm" variant="secondary" onClick={() => setScanning(true)}>▦ {t.scan}</Button>
+                {barcode ? (
+                  <Badge>
+                    {t.scanned}: {barcode}{" "}
+                    <button type="button" aria-label={t.remove} onClick={() => setBarcode(null)}>✕</button>
+                  </Badge>
+                ) : null}
+              </div>
+            )}
+            <p className="text-xs text-ink-500">{t.scanHint}</p>
+          </div>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {SIDES.slice(0, limits.maxPhotos).map((side) => {
               const shot = shots.find((s) => s.side === side);
@@ -270,10 +297,18 @@ export function ShopPhotoListing({ shopId, lang, localLang, categories, limits }
                       <Button size="sm" variant="ghost" onClick={() => setShots((s) => s.filter((x) => x.side !== side))}>{t.remove}</Button>
                     </>
                   ) : (
-                    <label className="flex h-24 cursor-pointer items-center justify-center rounded bg-cream-100 text-xs text-ink-600">
-                      📷 {t.take}
-                      <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="sr-only" onChange={(e) => addShot(e.target.files?.[0], side)} />
-                    </label>
+                    // Two pickers: `capture` opens the camera straight away on phones and hides the gallery on
+                    // Android, so the gallery has its own input without it.
+                    <div className="flex h-24 flex-col gap-1">
+                      <label className="flex flex-1 cursor-pointer items-center justify-center rounded bg-cream-100 text-xs text-ink-600">
+                        {t.camera}
+                        <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="sr-only" onChange={(e) => { addShot(e.target.files?.[0], side); e.target.value = ""; }} />
+                      </label>
+                      <label className="flex flex-1 cursor-pointer items-center justify-center rounded bg-cream-100 text-xs text-ink-600">
+                        {t.gallery}
+                        <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => { addShot(e.target.files?.[0], side); e.target.value = ""; }} />
+                      </label>
+                    </div>
                   )}
                 </div>
               );

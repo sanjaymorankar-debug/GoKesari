@@ -6,6 +6,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { BulkPanel } from "@/components/shop-setup/bulk-panel";
+import { DeletedProducts } from "@/components/shop-setup/deleted-products";
 import { StockEditor } from "@/components/shop-setup/stock-editor";
 import { EmptyState, LinkButton, PageHeader } from "@/components/ui";
 import { L, tr } from "@/lib/board/i18n";
@@ -15,7 +16,7 @@ import { addProductPath } from "@/lib/shop-setup-links";
 import { activeShop } from "@/server/active-shop";
 import { getCurrentUser } from "@/server/authz/guards";
 import { getImportLimits } from "@/server/services/product-import";
-import { listShopListings } from "@/server/services/shop-product-setup";
+import { listDeletedListings, listShopListings } from "@/server/services/shop-product-setup";
 import { shopSellsFood } from "@/server/services/seller-verification";
 import { listShopsForOwner } from "@/server/services/shops";
 
@@ -31,6 +32,7 @@ const T = {
   noProducts: L("Your shop has no products yet", "आपकी दुकान में अभी कोई उत्पाद नहीं है", "तुमच्या दुकानात अजून उत्पादने नाहीत"),
   noMatch: L("No products match", "कोई उत्पाद मेल नहीं खाता", "कोणतेही उत्पादन जुळत नाही"),
   clear: L("Clear filter", "फ़िल्टर हटाएँ", "फिल्टर काढा"),
+  deleted: L("Deleted", "हटाए गए", "हटवलेली"),
   excel: L("Update many products with Excel", "Excel से कई उत्पाद एक साथ अपडेट करें", "Excel ने अनेक उत्पादने एकत्र अपडेट करा"),
 } as const;
 
@@ -49,7 +51,13 @@ export default async function MyProductsPage({ searchParams }: { searchParams: P
     );
   }
   const shop = await activeShop(shops, params.shop);
-  const [listings, limits, ux] = await Promise.all([listShopListings(shop.id), getImportLimits(), uxAuditFlags()]);
+  const [listings, limits, ux, deletedRows] = await Promise.all([
+    listShopListings(shop.id),
+    getImportLimits(),
+    uxAuditFlags(),
+    listDeletedListings(shop.id, user).catch(() => []),
+  ]);
+  const showDeleted = params.status === "deleted";
   const hidden = ux.stockSwitch ? await hiddenItemCounts(shop.id).catch(() => null) : null;
   const status = (LISTING_STATUSES as readonly string[]).includes(params.status ?? "") ? (params.status as ListingStatus) : null;
   const rows = status ? listings.filter((l) => l.status === status) : listings;
@@ -80,15 +88,26 @@ export default async function MyProductsPage({ searchParams }: { searchParams: P
           <Link
             key={t.label}
             href={href(t.value)}
-            aria-current={t.value === status ? "page" : undefined}
-            className={clsx("inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-full px-4 text-sm font-semibold", t.value === status ? "bg-kesari-700 text-white" : "border border-slate-300 bg-white text-ink-800")}
+            aria-current={!showDeleted && t.value === status ? "page" : undefined}
+            className={clsx("inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-full px-4 text-sm font-semibold", !showDeleted && t.value === status ? "bg-kesari-700 text-white" : "border border-slate-300 bg-white text-ink-800")}
           >
             {t.label} ({t.count})
           </Link>
         ))}
+        {/* Owner 02-Dec-2026: deleted products, hidden from customers, restorable. */}
+        <Link
+          href={`/shop/my-products?${new URLSearchParams({ ...(shops.length > 1 ? { shop: shop.id } : {}), status: "deleted" }).toString()}`}
+          aria-current={showDeleted ? "page" : undefined}
+          data-testid="tab-deleted"
+          className={clsx("inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-full px-4 text-sm font-semibold", showDeleted ? "bg-kesari-700 text-white" : "border border-slate-300 bg-white text-ink-800")}
+        >
+          🗑 {tr(T.deleted, lang)} ({deletedRows.length})
+        </Link>
       </nav>
 
-      {listings.length === 0 ? (
+      {showDeleted ? (
+        <DeletedProducts shopId={shop.id} rows={deletedRows} lang={lang} />
+      ) : listings.length === 0 ? (
         <EmptyState title={tr(T.noProducts, lang)} action={<LinkButton href={setupHref}>{tr(T.add, lang)}</LinkButton>} />
       ) : rows.length === 0 ? (
         <EmptyState title={tr(T.noMatch, lang)} action={<LinkButton href={href(null)} variant="secondary">{tr(T.clear, lang)}</LinkButton>} />

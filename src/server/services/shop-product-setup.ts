@@ -606,3 +606,115 @@ export async function getSetupOverview(shopId: string) {
     listings,
   };
 }
+
+/* ------------------------------------------- delete and restore (owner, 02-Dec-2026) */
+
+/** At most this many listings in one delete or restore call. */
+export const MAX_DELETE_RESTORE = 1000;
+
+export interface DeletedListingRow {
+  shopProductId: string;
+  name: string;
+  brandName: string | null;
+  categoryName: string;
+  imageUrl: string | null;
+  pricePaise: number | null;
+  deletedAt: string;
+}
+
+function checkIds(ids: string[]): string[] {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) throw validationFailed("Pick at least one product.");
+  if (unique.length > MAX_DELETE_RESTORE) throw validationFailed(`At most ${MAX_DELETE_RESTORE} products at a time.`);
+  return unique;
+}
+
+/**
+ * The owner deletes listings from the shop (one or many). The row stays in the database, hidden: past orders
+ * still point at it, and the owner can restore it from "Deleted products". Every place that lists or sells a
+ * shop's products already leaves out rows with `deleted_at` set.
+ */
+export async function deleteListings(shopId: string, shopProductIds: string[], actor: SetupActor): Promise<{ deleted: number }> {
+  const ids = checkIds(shopProductIds);
+  return db.transaction(async (tx) => {
+    await assertCanManageShopCategories(shopId, actor, tx);
+    const now = new Date();
+    const rows = await tx
+      .update(shopProducts)
+      .set({ deletedAt: now, isAvailable: false, updatedAt: now })
+      .where(and(inArray(shopProducts.id, ids), eq(shopProducts.shopId, shopId), isNull(shopProducts.deletedAt)))
+      .returning({ id: shopProducts.id });
+    if (rows.length > 0) {
+      await recordAudit(
+        {
+          actorId: actor.id,
+          actorRole: actor.role,
+          action: AUDIT_ACTIONS.PRODUCT_REMOVED,
+          entityType: "shop",
+          entityId: shopId,
+          newValue: { source: "my_products", deleted: rows.length, shopProductIds: rows.map((r) => r.id) },
+        },
+        tx,
+      );
+    }
+    return { deleted: rows.length };
+  });
+}
+
+/**
+ * Brings deleted listings back to the shop as they were (price, stock, pause). Rows removed by the older
+ * single "Remove" also had their sale switches turned off; those come back on for online sale.
+ */
+export async function restoreListings(shopId: string, shopProductIds: string[], actor: SetupActor): Promise<{ restored: number }> {
+  const ids = checkIds(shopProductIds);
+  return db.transaction(async (tx) => {
+    await assertCanManageShopCategories(shopId, actor, tx);
+    const rows = await tx
+      .update(shopProducts)
+      .set({
+        deletedAt: null,
+        isActive: true,
+        onlineSaleEnabled: true,
+        isAvailable: sql`NOT ${shopProducts.ownerPaused} AND (${shopProducts.onlineStock} > 0 OR NOT ${shopProducts.trackInventory})`,
+        updatedAt: new Date(),
+      })
+      .where(and(inArray(shopProducts.id, ids), eq(shopProducts.shopId, shopId), sql`${shopProducts.deletedAt} IS NOT NULL`))
+      .returning({ id: shopProducts.id });
+    if (rows.length > 0) {
+      await recordAudit(
+        {
+          actorId: actor.id,
+          actorRole: actor.role,
+          action: AUDIT_ACTIONS.PRODUCT_RESTORED,
+          entityType: "shop",
+          entityId: shopId,
+          newValue: { source: "my_products", restored: rows.length, shopProductIds: rows.map((r) => r.id) },
+        },
+        tx,
+      );
+    }
+    return { restored: rows.length };
+  });
+}
+
+/** The shop's deleted listings, newest first, for "Deleted products". */
+export async function listDeletedListings(shopId: string, actor: SetupActor): Promise<DeletedListingRow[]> {
+  await assertCanManageShopCategories(shopId, actor);
+  const rows = await db
+    .select({
+      shopProductId: shopProducts.id,
+      name: products.name,
+      brandName: brands.name,
+      categoryName: productCategories.name,
+      imageUrl: sql<string | null>`coalesce(${shopProducts.imageUrl}, ${products.imageUrl})`,
+      pricePaise: shopProducts.onlinePricePaise,
+      deletedAt: shopProducts.deletedAt,
+    })
+    .from(shopProducts)
+    .innerJoin(products, eq(products.id, shopProducts.productId))
+    .innerJoin(productCategories, eq(productCategories.id, products.categoryId))
+    .leftJoin(brands, eq(brands.id, products.brandId))
+    .where(and(eq(shopProducts.shopId, shopId), sql`${shopProducts.deletedAt} IS NOT NULL`))
+    .orderBy(sql`${shopProducts.deletedAt} DESC`, asc(products.name));
+  return rows.map((r) => ({ ...r, deletedAt: (r.deletedAt as Date).toISOString() }));
+}
