@@ -73,6 +73,8 @@ export function buildContext(
       paymentMethod: s.codPaise > 0 ? "COD" : "Prepaid",
       /** Lower-case form some partners require ("cod" / "prepaid", e.g. Shadowfax). */
       paymentMode: s.codPaise > 0 ? "cod" : "prepaid",
+      /** "true" = prepaid, "false" = cash on delivery, as text (Shadowfax Hyperlocal's `paid`). */
+      paidText: s.codPaise > 0 ? "false" : "true",
       weightGrams: s.weightGrams,
       weightKg: Math.round(weightKg * 1000) / 1000,
       itemCount: s.itemCount,
