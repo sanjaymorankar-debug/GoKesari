@@ -52,6 +52,7 @@ import { queueDocumentEmail } from "@/server/documents/email";
 import { getRule } from "@/server/services/settings";
 import { COMMISSION_ENTRY_TYPE_LABELS, STATEMENT_LINES, type CommissionEntryType } from "@/lib/dealer-tiers";
 import { getCommissionSettings, payeeChecksApply, payeeStatus, payoutTds, tdsColumns } from "./commission";
+import { syncAllDealerPayoutDetails } from "./payout-details";
 import { financialYear } from "@/server/tax/commission-tds";
 import { accrueTerritoryIncome } from "./territory";
 import { accrueDevelopmentBonuses, accrueTargetBonuses } from "./tiered";
@@ -117,6 +118,8 @@ export async function closeCommissionMonth(month: string, actor: Actor | null, n
   const { start, end } = monthBounds(month);
   if (end.getTime() > now.getTime()) throw conflict(`${monthLabel(month)} is not over yet.`);
   const settings = await getCommissionSettings();
+  // Bank accounts verified on the shop or in My Profile count for the dealer's payout (payout-details.ts).
+  await syncAllDealerPayoutDetails();
   // 0157 franchise (docs/franchise): lock the month's franchise statements first — their recurring, bonus and
   // adjustment lines are written into this month and paid by this close.
   await (await import("@/server/franchise/commission")).lockFranchiseMonth(month, actor as never).catch((e: unknown) => console.error("[franchise] month lock before the close failed", month, e));
@@ -392,6 +395,8 @@ async function sendMonthStatements(month: string, start: Date, end: Date, payout
  */
 export async function runMonthlyDealerPayout(now: Date = new Date()): Promise<{ skipped: string } | MonthCloseResult> {
   if (!(await isFeatureEnabled("dealer_programme_enabled"))) return { skipped: "dealer programme off" };
+  // Every day, not only on the payout day: the dealer sees his verified account and is not asked for it again.
+  await syncAllDealerPayoutDetails();
   const today = todayIn(getEnv().APP_TIMEZONE, now);
   const { payoutDayOfMonth } = await getCommissionSettings();
   if (Number(today.slice(8, 10)) < payoutDayOfMonth) return { skipped: `before day ${payoutDayOfMonth}` };

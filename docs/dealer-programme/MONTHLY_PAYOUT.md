@@ -4,6 +4,10 @@
 > - **One payout per PAN** (not per dealer): every earner of a TIERED team or franchise team (main dealer, team
 >   lead, agent) is paid directly, once a month, if he has a PAN, a verified bank account and the accepted agent
 >   agreement; otherwise the month is held and carried (rule `dealerPayouts`; [../referrals-dealer-2026-11/ADMIN_GUIDE.md](../referrals-dealer-2026-11/ADMIN_GUIDE.md)).
+> - **PAN and bank of an approved dealer** (04-Dec-2026): the application form is closed after approval, so the dealer
+>   verifies his bank account on the page he already has (his shop's payout account, or My Profile → Bank account) and
+>   payouts use it as soon as it is verified; a missing PAN comes from his live shop or is added on `/dealer`
+>   (`src/server/dealers/payout-details.ts`). Accounts verified earlier are picked up daily and before the close.
 > - **Automatic bank transfer** exists (rule `dealerAutoPayout`, off by default): a second admin approves the draft
 >   and it is sent through the payout provider. Off, an admin still pays by hand and records the UTR, as below.
 > - **TDS** is built (rule `dealerPayoutTds`, Admin → TDS on commission) and stays off until the CA confirms the rows.
