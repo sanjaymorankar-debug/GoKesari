@@ -553,6 +553,7 @@ export const AUDIT_ACTIONS = {
   DEALER_DOC_REQUIREMENT_CHANGED: "dealer.document_requirement_changed", // docs/dealer-programme
   DEALER_PAN_REVEALED: "dealer.pan_revealed", // docs/dealer-programme
   DEALER_BANK_REVEALED: "dealer.bank_revealed", // docs/dealer-programme
+  DEALER_PAYOUT_DETAILS_SAVED: "dealer.payout_details_saved", // an approved dealer's PAN / verified bank (payout-details.ts)
   DEALER_BANK_CHECKED: "dealer.bank_checked", // docs/dealer-programme
   DEALER_DOCUMENT_CHECKED_ONLINE: "dealer.document_checked_online", // docs/dealer-programme/ONLINE_VERIFICATION.md
   // docs/dealer-platform (23-Nov-2026): schemes, registration by scheme, scheme changes, scheme commission.

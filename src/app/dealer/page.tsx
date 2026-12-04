@@ -19,7 +19,9 @@ import type { Dealer, DealerSalesperson } from "@/server/db/schema";
 import { AGENT_AGREEMENT_VERSION } from "@/lib/dealer-tiers";
 import { earningsByType, getMemberForUser, isTieredDealer, teamTree, tierRatesFor, tierRule, tradingProgress } from "@/server/dealers/tiered";
 import { applicableRates, commissionSummary, dealerRateView, getCommissionSettings, heldPayoutView, listLedger, ratingView } from "@/server/dealers/commission";
+import { PayoutDetailsCard } from "@/components/dealer/payout-details-card";
 import { PayoutHeldBanner } from "@/components/dealer/payout-held-banner";
+import { bankVerifiedForDealer, payoutDetailsView } from "@/server/dealers/payout-details";
 import { dealerMonthStatement, statementMonths } from "@/server/dealers/monthly-payout";
 import { Alert, Badge, LinkButton, PageHeader } from "@/components/ui";
 import { getCurrentUser } from "@/server/authz/guards";
@@ -58,7 +60,10 @@ export default async function DealerPage({ searchParams }: { searchParams: Promi
   // docs/dual-auth-2026-11: dealer features need both factors verified (flag dual_auth).
   const verifyAt = await dualVerifyRedirect(user.id, "/dealer").catch(() => null);
   if (verifyAt) redirect(verifyAt);
-  const dealer = await getDealerForUser(user.id);
+  const found = await getDealerForUser(user.id);
+  // An account verified earlier on his shop or profile counts at once (the daily job does the same).
+  const incomplete = found?.status === "APPROVED" && (found.bankStatus !== "VERIFIED" || !found.panHash);
+  const dealer = incomplete ? ((await bankVerifiedForDealer(user.id, user)) ?? found) : found;
   // TIERED (0136): a team lead or agent signed in with their own account has their own portal.
   if (!dealer) {
     const mine = await getMemberForUser(user.id);
@@ -110,6 +115,7 @@ export default async function DealerPage({ searchParams }: { searchParams: Promi
   const network = tiered ? await networkProps(dealer, null) : null;
   // 0151 territory dealers: his exclusive territories (shown once he has one).
   const [territories, territoryRules, held] = await Promise.all([territoryViews(dealer.id), territoryRule(), heldPayoutView(dealer.id, null)]);
+  const payoutDetails = await payoutDetailsView(dealer);
   const statements = await Promise.all(months.map((m) => dealerMonthStatement(dealer.id, m)));
   // Onboarding v2 (docs/onboarding-v2-2026-11): "My team" (built at /dealer/team) and the upgrade through Become a franchisee.
   const ov2 = await (await import("@/server/onboarding-v2/roles")).onboardingV2Enabled();
@@ -137,7 +143,8 @@ export default async function DealerPage({ searchParams }: { searchParams: Promi
           <Link className="underline" href="/dealer/escalations">Open the list</Link> — a shop held for review, a pay-later request or a shop that has not started selling. Items not closed in 7 days go to GoKesari&apos;s operators.
         </Alert>
       ) : null}
-      {held ? <PayoutHeldBanner {...held} panHref="/dealer/apply#documents" bankHref="/dealer/apply#bank" /> : null}
+      {held ? <PayoutHeldBanner {...held} panHref="#payment-details" bankHref="#payment-details" /> : null}
+      <PayoutDetailsCard {...payoutDetails} />
       {scheme ? (
         <p className="text-sm text-ink-700" data-testid="dealer-my-scheme">
           Your scheme: <span className="font-semibold">{scheme.schemeName}</span> (version {scheme.version}) · joining charge {describeCharge(scheme.terms.charge)}
