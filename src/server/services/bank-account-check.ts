@@ -255,7 +255,7 @@ export async function runBankAccountCheck(accountId: string, actor: Actor, trigg
   const decision = bankCheckDecision(outcome, account.accountHolderName, (await getRule("bankAccounts")).nameMatchThreshold);
   const result = config ? outcome.result : "NOT_CONFIGURED";
 
-  return db.transaction(async (tx) => {
+  const saved = await db.transaction(async (tx) => {
     const [check] = await tx
       .insert(bankAccountChecks)
       .values({
@@ -340,6 +340,12 @@ export async function runBankAccountCheck(accountId: string, actor: Actor, trigg
     }
     return check;
   });
+  // An approved dealer is paid his commission to this account too.
+  if (decision.verified) {
+    const { bankVerifiedForDealer } = await import("@/server/dealers/payout-details");
+    await bankVerifiedForDealer(account.userId, actor);
+  }
+  return saved;
 }
 
 /** Saving never fails because of the bank check: errors are logged and the ₹1 check remains. */
