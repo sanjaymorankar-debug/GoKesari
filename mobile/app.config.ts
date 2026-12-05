@@ -58,6 +58,7 @@ const APP_LINK_PATH_PREFIXES = [
   "/disputes",
   "/gig",
   "/grievance",
+  "/grocery",
   "/invoices",
   "/legal",
   "/lists",

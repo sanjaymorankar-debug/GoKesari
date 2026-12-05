@@ -16,8 +16,8 @@ export const dynamic = "force-dynamic";
 const schema = z.object({ mobile: z.string().min(10).max(20) });
 
 export const POST = route(async (request: NextRequest) => {
-  if (!(await phoneLinkNeedsCode())) throw new AppError("NOT_FOUND", "No code is needed to add a mobile number on this site right now.");
   const user = await requireUser();
+  if (!(await phoneLinkNeedsCode())) throw new AppError("NOT_FOUND", "No code is needed to add a mobile number on this site right now.");
   enforceRateLimit(`phone-link-code:${user.id}`, { limit: 10, windowMs: 15 * 60_000 });
   enforceRateLimit(clientKey(request, "phone-link-code"), { limit: 30, windowMs: 15 * 60_000 });
   const body = await parseBody(request, schema);
