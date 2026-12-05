@@ -1,4 +1,7 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+
+import { isGroceryShopType } from "@/lib/grocery/sections";
+import { isFeatureEnabled } from "@/server/services/feature-flags";
 
 import { Pager, paginate } from "@/components/board/list-tabs";
 import { ProductGrid } from "@/components/product-grid";
@@ -39,6 +42,8 @@ export default async function CategoryPage({
   searchParams: Promise<{ page?: string }>;
 }) {
   const [{ type }, query, lang] = await Promise.all([params, searchParams, getBoardLang()]);
+  // docs/grocery-supermarket-2026-12: grocery and supermarket browsing lives on /grocery (33 sections).
+  if (isGroceryShopType(type) && (await isFeatureEnabled("grocery_sections_enabled"))) redirect("/grocery");
   const shopType = await findShopType(type);
   if (!shopType) notFound();
 
