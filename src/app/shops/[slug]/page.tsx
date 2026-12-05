@@ -14,10 +14,12 @@ import { tr } from "@/lib/board/i18n";
 import { listShopReviews } from "@/server/services/ratings";
 import { listPublicPlansForShop } from "@/server/services/subscription-plans";
 import { shopTypeLabel } from "@/lib/shop-types";
+import { expandGroceryQuery, grocerySectionForCategory, isGroceryShopType, sectionName } from "@/lib/grocery/sections";
+import { isFeatureEnabled } from "@/server/services/feature-flags";
 import { getCurrentUser } from "@/server/authz/guards";
 import { getBoardLang } from "@/server/board-lang";
 import { getCartLineQuantities } from "@/server/services/cart";
-import { listStorefrontCategories, listStorefrontProducts } from "@/server/services/catalogue";
+import { countStorefrontProducts, listStorefrontCategories, listStorefrontProducts } from "@/server/services/catalogue";
 import { getLiveOffers, listLiveOffersForShop, priceWithOffers } from "@/server/services/shop-offers";
 import { getPublicShopBySlug, getSuspendedShopNameBySlug, isShopOpenNow } from "@/server/services/shops";
 import { getCustomerLocation } from "@/server/location";
@@ -46,7 +48,7 @@ export default async function ShopPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ cat?: string; page?: string }>;
+  searchParams: Promise<{ cat?: string; page?: string; q?: string }>;
 }) {
   const [{ slug }, query, lang] = await Promise.all([params, searchParams, getBoardLang()]);
   const shop = await getPublicShopBySlug(slug);
@@ -69,14 +71,23 @@ export default async function ShopPage({
   // One category at a time, one page at a time, straight from the database: the
   // page used to load the first 100 products only, so a big shop's later
   // categories never appeared (TC-CAT-050).
+  // docs/grocery-supermarket-2026-12 (flag grocery_sections_enabled): a grocery / supermarket shop shows
+  // its sections with emoji and names in the chosen language, and a search inside the shop.
+  const grocery = isGroceryShopType(shop.shopType) && (await isFeatureEnabled("grocery_sections_enabled"));
+  const shopQuery = grocery ? query.q?.trim().slice(0, 80) || null : null;
   const activeEntry = categories.find((c) => c.categoryName === query.cat) ?? categories[0] ?? null;
-  const pageCount = Math.max(1, Math.ceil((activeEntry?.count ?? 0) / PAGE_SIZE));
+  const searchTotal = shopQuery
+    ? await countStorefrontProducts({ shopId: shop.id, query: expandGroceryQuery(shopQuery), includeOutOfStock: ux.showOutOfStock })
+    : 0;
+  const pageCount = Math.max(1, Math.ceil((shopQuery ? searchTotal : (activeEntry?.count ?? 0)) / PAGE_SIZE));
   // A page number out of range shows the nearest page.
   const page = Math.min(pageCount, Math.max(1, Math.floor(Number(query.page) || 1)));
   const [listed, reviews, liveOffers, offerRows, cartLines, plans] = await Promise.all([
-    activeEntry
-      ? listStorefrontProducts({ shopId: shop.id, categoryId: activeEntry.categoryId, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE, includeOutOfStock: ux.showOutOfStock })
-      : [],
+    shopQuery
+      ? listStorefrontProducts({ shopId: shop.id, query: expandGroceryQuery(shopQuery), limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE, includeOutOfStock: ux.showOutOfStock })
+      : activeEntry
+        ? listStorefrontProducts({ shopId: shop.id, categoryId: activeEntry.categoryId, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE, includeOutOfStock: ux.showOutOfStock })
+        : [],
     listShopReviews(shop.id, 5),
     listLiveOffersForShop(shop.id),
     getLiveOffers([shop.id]),
@@ -97,7 +108,11 @@ export default async function ShopPage({
   const open = isShopOpenNow(shop);
   // Products are grouped by category, per §16 — generic across all 44 shop
   // types rather than assuming dairy/bakery.
-  const activeCategory = activeEntry?.categoryName ?? "";
+  const activeCategory = shopQuery ? "" : (activeEntry?.categoryName ?? "");
+  const tabLabel = (name: string) => {
+    const section = grocery ? grocerySectionForCategory({ name }) : null;
+    return section ? `${section.emoji} ${sectionName(section, lang)}` : name;
+  };
   // docs/homepage-uiux-2026-10 (F4): "Compare N prices" when other nearby shops sell the same product.
   const location = await getCustomerLocation(user?.id).catch(() => null);
   const nearby = location ? await serviceableShopIds(location).catch(() => null) : null;
@@ -297,27 +312,58 @@ export default async function ShopPage({
 
       {categories.length > 0 ? (
         <section className="mb-8" data-testid="shop-products">
+          {grocery ? (
+            <form action={`/shops/${shop.slug}`} method="get" role="search" className="mb-3 flex gap-2" data-testid="shop-grocery-search">
+              <label className="sr-only" htmlFor="shop-q">
+                {tr({ en: "Search this shop", hi: "इस दुकान में खोजें", mr: "या दुकानात शोधा" }, lang)}
+              </label>
+              <input
+                id="shop-q"
+                name="q"
+                type="search"
+                defaultValue={shopQuery ?? ""}
+                enterKeyHint="search"
+                placeholder={tr({ en: "Search this shop: atta, दाल, तांदूळ…", hi: "इस दुकान में खोजें: आटा, दाल…", mr: "या दुकानात शोधा: पीठ, डाळ…" }, lang)}
+                className="min-h-11 w-full rounded-xl border border-cream-200 bg-white px-3 text-base"
+              />
+              <button type="submit" className="min-h-11 shrink-0 rounded-xl bg-kesari-600 px-4 text-sm font-semibold text-white">
+                {tr({ en: "Search", hi: "खोजें", mr: "शोधा" }, lang)}
+              </button>
+            </form>
+          ) : null}
+          {shopQuery ? (
+            <p className="mb-3 text-sm text-ink-700" data-testid="shop-search-count">
+              {searchTotal} {tr({ en: "results for", hi: "परिणाम —", mr: "निकाल —" }, lang)} “{shopQuery}” ·{" "}
+              <Link href={`/shops/${shop.slug}`} className="font-semibold text-kesari-800 underline">
+                {tr({ en: "show all sections", hi: "सभी विभाग दिखाएँ", mr: "सर्व विभाग दाखवा" }, lang)}
+              </Link>
+            </p>
+          ) : null}
           {/* One category at a time, six products a page: the shop page used to list every product. */}
-          {categories.length > 1 ? (
+          {shopQuery ? null : categories.length > 1 ? (
             <ListTabs
               label="Product categories"
               active={activeCategory}
               tabs={categories.map((c) => ({
                 key: c.categoryName,
-                label: c.categoryName,
+                label: tabLabel(c.categoryName),
                 href: `/shops/${shop.slug}?cat=${encodeURIComponent(c.categoryName)}`,
                 count: c.count,
               }))}
             />
           ) : (
-            <PageHeader title={activeCategory} />
+            <PageHeader title={tabLabel(activeCategory)} />
           )}
           <ProductGrid lang={lang} products={products} signedIn={Boolean(user)} cartLines={cartLines} compareCounts={compareCounts} favourites={await favouritesOn()} />
           <Pager
             lang={lang}
             page={page}
             pageCount={pageCount}
-            hrefFor={(n) => `/shops/${shop.slug}?cat=${encodeURIComponent(activeCategory)}&page=${n}`}
+            hrefFor={(n) =>
+              shopQuery
+                ? `/shops/${shop.slug}?q=${encodeURIComponent(shopQuery)}&page=${n}`
+                : `/shops/${shop.slug}?cat=${encodeURIComponent(activeCategory)}&page=${n}`
+            }
           />
         </section>
       ) : null}

@@ -11373,6 +11373,9 @@ export const FEATURE_FLAG_KEYS = [
   "delivery_options_compare_enabled",
   // docs/shop-order-board-2026-12 (0246): Seller Central order board — stage tabs, order cards, one next-step button.
   "shop_order_board_enabled",
+  // docs/grocery-supermarket-2026-12 (0247): the /grocery storefront (33 sections in six zones, search in English,
+  // Hindi, Marathi and Roman-letter words) and the section bar on grocery / supermarket shop pages.
+  "grocery_sections_enabled",
 ] as const;
 export type FeatureFlagKey = (typeof FEATURE_FLAG_KEYS)[number];
 
