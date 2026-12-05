@@ -625,6 +625,12 @@ async function settleAttempt(
     return claimed;
   });
 
+  // An approved dealer is paid his commission to this account too.
+  if (settled && verified) {
+    const { bankVerifiedForDealer } = await import("@/server/dealers/payout-details");
+    await bankVerifiedForDealer(account.userId, actor);
+  }
+
   // The ₹1 goes back whatever the outcome; a failed refund is retried from finance.
   if (settled && paid) {
     const result = await refund();
