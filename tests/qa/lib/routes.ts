@@ -109,6 +109,7 @@ export const PUBLIC_PAGES = new Set([
   "/dairy", // redirects to /category/DAIRY
   "/categories",
   "/category/[type]",
+  "/grocery", // grocery & supermarket sections (docs/grocery-supermarket-2026-12), a public storefront
   "/contact",
   "/delivery-partner/apply", // the rider application starts here; submitting needs sign-in
   "/delivery/[token]", // a customer's delivery link, by unguessable token
