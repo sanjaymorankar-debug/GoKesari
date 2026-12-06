@@ -164,6 +164,8 @@ export async function sendMonthlyReports(now: Date = new Date()): Promise<{ sent
       dedupeKey: `dealer-monthly-report:${month}:${dealer.id}:${dealer.userId}`,
     });
     sent += 1;
+    // Owner, 06-Dec-2026: the CEO (rule dealerReports.ceoEmails, default ceo@gokesari.com) gets the same monthly statement.
+    await (await import("./ceo-report")).copyStatementToCeo(dealer, `MONTH:${month}`, statement, now);
   }
   return { sent };
 }
