@@ -64,7 +64,7 @@ export function SellerUndertakingGate({ ownerName }: { ownerName?: string | null
           </p>
         </div>
 
-        <label className="flex items-start gap-3 rounded-lg border border-kesari-200 bg-kesari-50 p-3 text-sm text-ink-900">
+        <label className="flex items-start gap-3 rounded-lg border border-kesari-300 bg-kesari-50 p-3 text-sm text-ink-900">
           <input
             type="checkbox"
             className="mt-0.5 h-5 w-5 shrink-0"
@@ -90,9 +90,9 @@ export function SellerUndertakingGate({ ownerName }: { ownerName?: string | null
           />
           <span>
             {SELLER_TERMS_ACCEPT_TEXT}:{" "}
-            <a href="/legal/seller-terms" target="_blank" rel="noopener" className="underline">Seller Terms</a>,{" "}
-            <a href="/legal/terms" target="_blank" rel="noopener" className="underline">Terms &amp; Conditions</a>,{" "}
-            <a href="/legal/privacy-policy" target="_blank" rel="noopener" className="underline">Privacy Policy</a>.
+            <a href="/legal/seller-terms" target="_blank" rel="noopener" className="inline min-h-0 underline">Seller Terms</a>,{" "}
+            <a href="/legal/terms" target="_blank" rel="noopener" className="inline min-h-0 underline">Terms &amp; Conditions</a>,{" "}
+            <a href="/legal/privacy-policy" target="_blank" rel="noopener" className="inline min-h-0 underline">Privacy Policy</a>.
           </span>
         </label>
 

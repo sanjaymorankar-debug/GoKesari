@@ -10,5 +10,5 @@ export const AGREEMENT_REASON_TEXT = {
   REGISTRATION: "Before paying the registration fee, read and sign your shop's agreements.",
   EXISTING_SHOP: "gokesari.com now asks every shop to sign its personalised Seller agreements, prepared from your shop's own details and licences.",
   NEW_VERSION: "A new version of your agreement has taken effect. Please read it and sign again.",
-  ANNEXURE_UPDATE: "Your licences or shop details changed. Please re-confirm the updated Annexure A (licence schedule) with your OTP.",
+  ANNEXURE_UPDATE: "Your licences or shop details changed. Please re-confirm the updated Annexure A (licence schedule).",
 } as const;

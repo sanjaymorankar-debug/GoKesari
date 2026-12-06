@@ -51,7 +51,7 @@ export const signBody = z.object({
   designation: z.enum(DESIGNATIONS),
   constitution: z.enum(CONSTITUTIONS),
   pharmacist: z.object({ name: z.string().trim().min(3).max(120), registrationNumber: z.string().trim().min(2).max(60) }).nullable().optional(),
-  accepted: z.array(z.object({ docType: z.enum(SIGNED_DOC_TYPES), version: z.string().max(10), scrolledToEnd: z.literal(true, { message: "Read each document to the end before ticking it." }) })).min(1),
+  accepted: z.array(z.object({ docType: z.enum(SIGNED_DOC_TYPES), version: z.string().max(10), scrolledToEnd: z.boolean().optional() })).min(1),
   languageViewed: z.enum(AGREEMENT_LANGUAGES).default("en"),
   /** The platform-wide documents every seller accepts with the agreements: Seller Terms, Terms of Use, Privacy Policy. */
   acceptPolicies: z.literal(true, { message: "Tick the box to accept the Seller Terms, Terms of Use and Privacy Policy." }),
