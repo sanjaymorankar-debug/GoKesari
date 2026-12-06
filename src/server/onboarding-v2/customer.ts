@@ -218,6 +218,9 @@ export async function emailIsVerified(user: User): Promise<boolean> {
 export async function mobileState(user: User): Promise<{ done: boolean; smsAvailable: boolean; blockedReason: string | null }> {
   const smsAvailable = await smsCodesAvailable();
   if (user.phoneE164 && user.phoneVerifiedAt) return { done: true, smsAvailable, blockedReason: null };
+  // Test site only (rule testSiteAuthRelax): the mobile is optional — no mobile and no mobile code before an order.
+  const { testAuthRelaxed } = await import("@/server/otp/test-auth-relax");
+  if (await testAuthRelaxed()) return { done: true, smsAvailable, blockedReason: null };
   if (smsAvailable) return { done: false, smsAvailable, blockedReason: null };
   // docs/dual-auth-2026-11: with dual_auth on, the mobile code is strictly required (no unverified fallback).
   if (await dualAuthFlagOn()) return { done: false, smsAvailable, blockedReason: NO_SMS_BLOCKED };

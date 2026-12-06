@@ -75,7 +75,9 @@ export async function linkPhoneChecked(
   await auditOtp(AUDIT_ACTIONS.OTP_VERIFIED, { email: before.email, phoneE164: e164, actorId: userId, ip, purpose: "PHONE_LINK" });
   // The number belongs to another account: stop with the dual-auth message and log it for admin review.
   const [other] = await db.select({ id: users.id }).from(users).where(and(eq(users.phoneE164, e164), isNull(users.deletedAt), ne(users.id, userId)));
-  if (other) {
+  // Test site only (rule testSiteAuthRelax): several accounts may share one mobile number.
+  const { testAuthRelaxed } = await import("@/server/otp/test-auth-relax");
+  if (other && !(await testAuthRelaxed())) {
     const { recordAccountConflict } = await import("@/server/dual-auth/verify");
     throw await recordAccountConflict(before, { kind: "MOBILE", otherUserId: other.id, value: e164, ip, where: "profile_phone" });
   }
