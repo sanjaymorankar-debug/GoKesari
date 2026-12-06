@@ -20,7 +20,7 @@ export default async function VerifyAgreementPage({ params }: { params: Promise<
       <Card className="space-y-1 text-sm">
         <p><strong>{summary.document}</strong> – version {summary.version}</p>
         <p>Shop: {summary.shopName}</p>
-        <p>Signed by {summary.signerName} on {summary.signedAtIst}, accepted electronically with an OTP to the registered mobile.</p>
+        <p>Signed by {summary.signerName} on {summary.signedAtIst}, accepted electronically by the shop owner.</p>
       </Card>
       <Card className="space-y-2 text-sm">
         <h2 className="font-semibold text-ink-900">Recorded SHA-256 fingerprints</h2>
