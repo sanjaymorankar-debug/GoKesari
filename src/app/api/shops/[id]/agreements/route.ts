@@ -5,8 +5,8 @@
  *   GET                                  → status, documents to sign, licence blockers, grace, signed history
  *   POST { action: "otp" }               → SMS code to the registered mobile (owner only)
  *   POST { action: "sign", … }           → e-sign with the code (owner only); see signBody
- *   POST { action: "accept", … }         → onboarding v2 registration only: accept with the ticks and the name, no
- *                                          code (owner 27-Nov-2026); any later review or re-sign uses "sign" + OTP
+ *   POST { action: "accept", … }         → accept with the tick box and the typed name, no SMS code (owner
+ *                                          06-Dec-2026, "remove sign in via SMS"; registrations since 27-Nov-2026)
  *   POST { action: "link" }              → staff / the dealer who registered the shop: send the owner a signing link
  */
 import type { NextRequest } from "next/server";
@@ -18,7 +18,7 @@ import { RATE_LIMITS, enforceRateLimit } from "@/server/api/rate-limit";
 import { requireUser } from "@/server/authz/guards";
 import { can, PERMISSIONS } from "@/server/authz/permissions";
 import { clientIp, ownerAgreementsView, registrationAcceptBody, signBody } from "@/server/legal-agreements/http";
-import { acceptAgreementsAtRegistration, createSigningLink, loadOwner, sendSigningCode, signAgreements } from "@/server/legal-agreements/signing";
+import { acceptAgreements, createSigningLink, loadOwner, sendSigningCode, signAgreements } from "@/server/legal-agreements/signing";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
@@ -85,7 +85,7 @@ export const POST = route(async (request: NextRequest, context: RouteContext<{ i
       const body = parsed.data;
       enforceRateLimit(`agreements-sign:${a.user.id}`, RATE_LIMITS.PAYMENT);
       return ok(
-        await acceptAgreementsAtRegistration(
+        await acceptAgreements(
           { shopId: id, owner: a.owner },
           {
             signerName: body.signerName,

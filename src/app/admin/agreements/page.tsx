@@ -21,7 +21,7 @@ export default async function AdminAgreementsPage() {
     <div className="space-y-4">
       <PageHeader
         title="Seller agreements"
-        description="Personalised Seller SLA and Medical Onboarding Agreement, signed by shop owners with an OTP. All times in IST."
+        description="Personalised Seller SLA and Medical Onboarding Agreement, accepted by shop owners with a tick box and their typed name (OTP before 06-Dec-2026). All times in IST."
       />
       <AdminAgreements />
     </div>

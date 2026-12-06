@@ -47,7 +47,7 @@ import { printHtmlToPdf } from "@/server/legal-agreements/pdf/html-to-pdf";
 import { ensureBundledTemplates, publishChecks, publishTemplate, updateDraft } from "@/server/legal-agreements/registry";
 import { buildShopSnapshot } from "@/server/legal-agreements/snapshot";
 import { assertAgreementsAllowOrders, getAgreementStatus } from "@/server/legal-agreements/requirements";
-import { acceptAgreementsAtRegistration, createSigningLink, registrationAcceptAllowed, resolveSigningLink, sendSigningCode, signAgreements } from "@/server/legal-agreements/signing";
+import { acceptAgreements, acceptAgreementsAtRegistration, createSigningLink, registrationAcceptAllowed, resolveSigningLink, sendSigningCode, signAgreements } from "@/server/legal-agreements/signing";
 import { clearFeatureFlagCache, setFeatureFlag } from "@/server/services/feature-flags";
 import { clearRuleCache } from "@/server/services/settings";
 
@@ -193,14 +193,43 @@ describe("signing", () => {
     await expect(assertAgreementsAllowOrders(shop.id)).resolves.toBeUndefined();
   });
 
-  it("TC-AGR-011 a missing required licence blocks signing", async () => {
+  it("TC-AGR-011 (06-Dec-2026) a missing required licence no longer blocks signing: it is listed to upload", async () => {
     await publishAll();
     await flag(true);
-    const { owner, shop } = await pharmacyWithOwner({ drugLicence: false });
+    const { shop } = await pharmacyWithOwner({ drugLicence: false });
     const status = await getAgreementStatus(shop.id);
     expect(status.required).toBe(true);
-    expect(status.blockers.join(" ")).toMatch(/Drug licence/i);
-    await expect(sendSigningCode({ shopId: shop.id, owner }, null)).rejects.toThrow(/Before signing/);
+    expect(status.blockers).toEqual([]);
+    expect(status.pendingUploads.join(" ")).toMatch(/Drug licence/i);
+  });
+
+  it("owner 06-Dec-2026 (no SMS): a live shop accepts with the tick box and typed name; recorded as TICK_ACCEPT", async (ctx) => {
+    if (!pdfAvailable) ctx.skip();
+    await publishAll();
+    await flag(true);
+    const { owner, shop } = await pharmacyWithOwner();
+    await db.update(shops).set({ status: "APPROVED", approvedAt: new Date() }).where(eq(shops.id, shop.id));
+    const status = await getAgreementStatus(shop.id);
+    expect(status.required).toBe(true);
+    await acceptAgreements(
+      { shopId: shop.id, owner },
+      {
+        signerName: "Asha Test Owner",
+        designation: "PROPRIETOR",
+        constitution: "PROPRIETORSHIP",
+        pharmacist: { name: "Ravi Pharmacist", registrationNumber: "MSPC-777" },
+        accepted: status.documents.map((d) => ({ docType: d.docType, version: d.version })),
+        languageViewed: "en",
+        ip: "203.0.113.5",
+        userAgent: "test",
+        geo: null,
+      },
+    );
+    expect((await getAgreementStatus(shop.id)).required).toBe(false);
+    const rows = await db.select().from(legalAcceptances).where(eq(legalAcceptances.shopId, shop.id));
+    expect(rows.length).toBe(2);
+    expect(rows.every((r) => r.signatureMethod === "TICK_ACCEPT")).toBe(true);
+    expect(await db.select().from(outboundTestMessages).where(eq(outboundTestMessages.purpose, "otp"))).toEqual([]);
   });
 
   it("TC-AGR-012 existing pharmacy: grace period, OTP signing, hashes, immutable record, e-mail with CC", async (ctx) => {

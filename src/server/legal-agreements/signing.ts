@@ -313,6 +313,20 @@ export async function acceptAgreementsAtRegistration(ctx: SigningContext, input:
   return signWith(ctx, { ...input, code: "" }, "REGISTRATION_ACCEPT");
 }
 
+/** What the certificate shows in place of the OTP reference for a tick-box acceptance (TICK_ACCEPT). */
+export const TICK_ACCEPT_REF = "None — accepted by the shop owner in Seller Central with the tick box and typed name (no OTP)";
+
+/**
+ * Owner, 06-Dec-2026 ("remove sign in via SMS"): every acceptance — a live shop's first signature, a new version, a
+ * changed Annexure A, the owner's signing link — is made with the tick box and the owner's typed name, no SMS code.
+ * A registration keeps its own method (REGISTRATION_ACCEPT); everything else is recorded as TICK_ACCEPT. The snapshot,
+ * PDFs, hashes, certificate, immutable acceptances and e-mailed copies are as before.
+ */
+export async function acceptAgreements(ctx: SigningContext, input: Omit<SignInput, "code">): Promise<SignResult> {
+  if (await registrationAcceptAllowed(ctx.shopId)) return signWith(ctx, { ...input, code: "" }, "REGISTRATION_ACCEPT");
+  return signWith(ctx, { ...input, code: "" }, "TICK_ACCEPT", { certificateRef: TICK_ACCEPT_REF });
+}
+
 /**
  * 0231 (owner, 28-Nov-2026, v3 order): the seller agreement the owner accepted at step 2 of the registration — the
  * published template text, with the ticks and their typed name, before the shop existed — applied to the shop's

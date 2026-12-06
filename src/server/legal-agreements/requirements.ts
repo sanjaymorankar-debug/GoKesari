@@ -6,11 +6,12 @@
  *   name, address or owner changed since the last signature.
  * Existing shops get a grace period (rule sellerAgreements.graceDays) from the first time they are asked,
  * then take no new orders until they sign. New registrations sign before paying, so no grace applies.
- * Signing is refused while a licence the shop type requires is missing or expired — except at an onboarding v2 / v3
- * registration that is not live yet: a missing licence may be uploaded after go-live (owner, 27-Nov-2026: every
- * licence incl. FSSAI) and an expired one renewed after go-live on the owner's promise (owner, 28-Nov-2026).
- * A live shop keeps the current policy (missing / expired block re-signing), and so does an original-wizard (v1)
- * registration (FSSAI first).
+ * A licence the shop type requires that is still missing never blocks signing (06-Dec-2026): shops go live with
+ * licences to follow (FSSAI after, DI-14, the admin override, the documents promise), and the documents follow-up
+ * chases the upload. Before, a live shop missing one could not even open its agreement, and its grace period ran out
+ * into "no new orders" with no way to sign. The missing ones are listed (pendingUploads) and join Annexure A once
+ * uploaded. An EXPIRED licence still blocks a live shop (renew and upload it); at an onboarding v2 / v3 registration
+ * that is not live yet it is renewed after go-live on the owner's promise (owner, 28-Nov-2026).
  */
 import { and, desc, eq, isNull, lte } from "drizzle-orm";
 
@@ -59,8 +60,10 @@ export type AgreementStatus = {
   required: boolean;
   reason: SigningReason | null;
   documents: DocumentStatus[];
-  /** Licences that must be uploaded / renewed before the owner can sign. */
+  /** Licences that must be renewed before the owner can sign (an expired licence of a live shop). */
   blockers: string[];
+  /** Required licences not uploaded yet: they do not block signing and join Annexure A once uploaded. */
+  pendingUploads: string[];
   /**
    * Owner, 28-Nov-2026 (~11.50 IST): an onboarding v2 / v3 registration not live yet signs with an EXPIRED licence on
    * a renewal promise instead of being blocked — these are the expired ones (the signer ticks the promise).
@@ -108,7 +111,10 @@ export async function licenceBlockers(shop: Pick<Shop, "id" | "shopType">, now: 
  * keeps the rule as it was: missing and expired block. Since 30-Nov-2026 an original-wizard (v1) registration that is
  * not live yet is treated like v2 / v3 (owner: "Yes, FSSAI after").
  */
-export async function licenceSigningCheck(shop: Pick<Shop, "id" | "shopType">, now: Date = new Date()): Promise<{ blockers: string[]; renewals: LicenceRenewal[] }> {
+export async function licenceSigningCheck(
+  shop: Pick<Shop, "id" | "shopType">,
+  now: Date = new Date(),
+): Promise<{ blockers: string[]; renewals: LicenceRenewal[]; pendingUploads: string[] }> {
   const today = new Date(now.getTime() + 330 * 60_000).toISOString().slice(0, 10);
   const [required, mustHave, rows, uploadLater, followUp] = await Promise.all([
     requiredLegalDocTypes(shop),
@@ -117,16 +123,16 @@ export async function licenceSigningCheck(shop: Pick<Shop, "id" | "shopType">, n
     isV2RegistrationNotLive(shop.id),
     getRule("shopDocumentFollowUp"),
   ]);
-  // Onboarding v2 (owner, 27-Nov-2026): a missing licence, FSSAI included, is uploaded after go-live on the
-  // document follow-up grace period, so it does not hold up the agreement of a registration (owner, 28-Nov-2026: a
-  // shop that is already live keeps the current policy — the missing licence blocks its re-signing as before).
-  const blockers = uploadLater ? [] : mustHave.map((label) => `${label}: upload it first.`);
+  // A missing licence, FSSAI included, is uploaded later on the document follow-up's grace period (owner, 27-Nov-2026
+  // for registrations; 06-Dec-2026 for live shops too): it is listed, never a blocker.
+  const blockers: string[] = [];
+  const pendingUploads = [...mustHave];
   const renewals: LicenceRenewal[] = [];
   for (const type of required) {
     const docs = rows.filter((r) => r.docType === type && (r.status === "SUBMITTED" || r.status === "APPROVED"));
     const label = legalDocLabel({ docType: type, licenceName: null });
     if (docs.length === 0) {
-      if (!uploadLater && !blockers.some((b) => b.startsWith(label))) blockers.push(`${label}: upload it first.`);
+      if (!pendingUploads.some((p) => p.startsWith(label))) pendingUploads.push(label);
       continue;
     }
     const valid = docs.some((d) => !d.expiryDate || d.expiryDate >= today);
@@ -138,7 +144,7 @@ export async function licenceSigningCheck(shop: Pick<Shop, "id" | "shopType">, n
       else blockers.push(`${label}: expired on ${calendarDate(latest)} — upload the renewed licence first.`);
     }
   }
-  return { blockers, renewals };
+  return { blockers, renewals, pendingUploads };
 }
 
 /**
@@ -204,6 +210,7 @@ export async function getAgreementStatus(shopId: string, options: { track?: bool
     reason: null,
     documents: [],
     blockers: [],
+    pendingUploads: [],
     renewals: [],
     graceUntil: null,
     overdue: false,
@@ -259,13 +266,14 @@ export async function getAgreementStatus(shopId: string, options: { track?: bool
     const [state] = await db.select().from(legalShopAgreementStates).where(eq(legalShopAgreementStates.shopId, shopId)).limit(1);
     graceUntil = state && !state.satisfiedAt ? state.graceUntil : null;
   }
-  const licenceCheck = required ? await licenceSigningCheck(shop, now) : { blockers: [], renewals: [] };
+  const licenceCheck = required ? await licenceSigningCheck(shop, now) : { blockers: [], renewals: [], pendingUploads: [] };
   return {
     ...base,
     required,
     reason,
     documents,
     blockers: licenceCheck.blockers,
+    pendingUploads: licenceCheck.pendingUploads,
     renewals: licenceCheck.renewals,
     graceUntil: graceUntil?.toISOString() ?? null,
     overdue: Boolean(required && reason !== "REGISTRATION" && graceUntil && graceUntil.getTime() <= now.getTime()),
