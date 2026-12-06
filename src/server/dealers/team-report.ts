@@ -333,14 +333,23 @@ export async function sendTeamReports(kind: Exclude<ReportPeriodKind, "MONTH">, 
     // Owner, 01-Dec-2026: every Monday every dealer gets last week's statement, even a quiet week (₹0); the daily
     // report still goes only when something happened.
     if (kind !== "WEEK" && !active(report) && !ownShops.length && !team.active) continue;
-    all.started += report.totals.started;
-    all.registered += report.totals.registered;
-    summary.push({ label: dealer.legalName, value: `${report.totals.started} started, ${report.totals.registered} registered, ${inr(report.totals.commissionPaise)}` });
+    // Owner, 06-Dec-2026: the admins' summary counted only TIERED-network registrations, so the 30-Nov weekly report
+    // said "0 shops registered" while the statements listed shops that went live that week. Count the dealer's shops
+    // the way his statement does (shop_attributions: live = paid and approved in the period, started = not live yet).
+    const ownLive = ownShops.filter((s) => s.state === "LIVE").length;
+    const ownStarted = ownShops.filter((s) => s.state === "STARTED").length;
+    const { commissionInPeriod } = await import("./report-extras");
+    const earned = (await commissionInPeriod(dealer.id, period.from, period.to)).totalPaise;
+    all.started += ownStarted;
+    all.registered += ownLive;
+    summary.push({ label: dealer.legalName, value: `${ownStarted} started, ${ownLive} registered, ${inr(earned)}` });
     // Owner, 01-Dec-2026: the dealer's own e-mail is the commission statement (report-extras.ts → report-email.ts).
     if (dealer.userId) {
       const { dealerStatementEmail } = await import("./report-extras");
       const statement = await dealerStatementEmail(dealer, kind, period.from, period.to, period.label, now);
       await send(dealer.userId, report, dealer.legalName, [...shopLines(ownShops), ...team.lines], statement);
+      // Owner, 06-Dec-2026: the CEO (rule dealerReports.ceoEmails, default ceo@gokesari.com) gets the same weekly statement.
+      if (kind === "WEEK") await (await import("./ceo-report")).copyStatementToCeo(dealer, `WEEK:${period.fromDate}`, statement, now);
     }
     const leads = await db.select().from(dealerSalespeople).where(and(eq(dealerSalespeople.dealerId, dealer.id), eq(dealerSalespeople.teamRole, "TEAM_LEAD"), eq(dealerSalespeople.status, "ACTIVE")));
     for (const lead of leads) {

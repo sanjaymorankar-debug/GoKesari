@@ -1587,6 +1587,20 @@ export const RULES = {
       payCommissionOnRenewals: false,
     },
   },
+  dealerReports: {
+    description:
+      "Dealer report copies for the CEO (owner, 06-Dec-2026; docs/dealer-ceo-reports-2026-12). ceoEmails: who gets them (default ceo@gokesari.com). copyEachStatement: every dealer's weekly (Monday) and monthly (1st) commission statement is also e-mailed to the list, exactly as the dealer receives it. ceoSummary: one weekly (Monday) and one monthly (1st) summary of all dealers to the list — shops live and started, commission, unpaid balance, missing payout details and whether each dealer's statement was e-mailed. Sent at the 05:00 IST daily run; each once per period and address.",
+    schema: z.object({
+      ceoEmails: z.array(z.string().email()).max(10),
+      copyEachStatement: z.boolean(),
+      ceoSummary: z.boolean(),
+    }),
+    defaults: {
+      ceoEmails: ["ceo@gokesari.com"],
+      copyEachStatement: true,
+      ceoSummary: true,
+    },
+  },
   sellerAgreements: {
     description:
       "Seller agreements (docs/seller-agreements-2026-11; flag seller_agreements_enabled; templates under Admin → Agreements). graceDays: days an existing shop may keep accepting new orders after it is first asked to sign (or re-confirm) its agreements. noticeDays: minimum days between publishing a new version and its effective date (the change notice). linkExpiryDays: how long the signing link sent to an owner (when staff or a dealer registered the shop) works. platformSignatoryName / platformSignatoryDesignation / boardResolutionDate / eSealAssetId: the Platform's signature block on every agreement (e-seal uploaded on the Agreements page). ccEmails: copied on every signed-copy e-mail. supportPhone: printed in that e-mail. maxEmailBytes: attachments above this are replaced by secure download links (English agreements and banners stay attached). Fee and penalty figures printed in the agreements: the registration fee and commission come from Admin → Finance; settlement days from settlement.holdDays; the wallet minimum from shopWallet.minBalancePaise; order acceptance minutes from shopAcceptance; the rest from here (paise; 0 = not offered: billingManagementFeePaise prints 'As agreed separately', perOrderCommissionPaise is left out).",
