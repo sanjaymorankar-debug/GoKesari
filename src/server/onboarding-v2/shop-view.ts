@@ -45,6 +45,8 @@ export interface V2DraftDetails {
   v2TermsVersion?: string;
   /** No SMS could be sent and rule onboardingV2.mobileOtpFallbackWhenNoSms let the mobile be saved unverified. */
   v2MobileUnverified?: boolean;
+  /** Test site only (rule testSiteAuthRelax): the owner chose Skip on the optional mobile field. */
+  v2MobileSkipped?: boolean;
   /** The shop name confirmed on the fee screen (pre-filled from the GST / PAN record). */
   v2ShopName?: string;
   v2Fee?: V2FeeQuote;
@@ -126,6 +128,9 @@ export interface V2View {
     /** Already a signed-in customer with a verified e-mail and mobile: the screen is skipped. */
     skipped: boolean;
     done: boolean;
+    /** Test site only (rule testSiteAuthRelax): the mobile field shows a Skip button. */
+    mobileOptional: boolean;
+    mobileSkipped: boolean;
   };
   names: { shopName: string | null; ownerName: string | null };
   fee: {
@@ -277,10 +282,12 @@ export async function v2ViewOf(draft: ShopRegistrationDraft, input: V2ViewInput)
   const mobileSavedUnverified = extra.v2MobileUnverified === true && owner?.phoneE164 != null;
   // docs/dual-auth-2026-11: with dual_auth on, only an SMS-verified mobile counts (no unverified fallback).
   const { dualAuthFlagOn } = await import("@/server/dual-auth/policy");
-  // Test site only (rule testSiteAuthRelax): the mobile is optional on the identity step.
+  // Test site only (rule testSiteAuthRelax): the mobile is optional on the identity step — any number saved, or Skip.
   const { testAuthRelaxed } = await import("@/server/otp/test-auth-relax");
+  const mobileOptional = await testAuthRelaxed();
+  const mobileSkipped = mobileOptional && extra.v2MobileSkipped === true;
   const mobileOk =
-    mobileVerified || (await testAuthRelaxed()) || (mobileSavedUnverified && !smsAvailable && rule.mobileOtpFallbackWhenNoSms && !(await dualAuthFlagOn()));
+    mobileVerified || (mobileOptional && (mobileSkipped || owner?.phoneE164 != null)) || (mobileSavedUnverified && !smsAvailable && rule.mobileOtpFallbackWhenNoSms && !(await dualAuthFlagOn()));
   const termsAccepted = typeof extra.v2TermsAcceptedAt === "string";
   const skipped = emailVerified && mobileVerified;
   const identityDone = draft.identityVerifiedAt !== null || skipped || (termsAccepted && emailVerified && mobileOk);
@@ -346,6 +353,8 @@ export async function v2ViewOf(draft: ShopRegistrationDraft, input: V2ViewInput)
       fallbackWhenNoSms: rule.mobileOtpFallbackWhenNoSms,
       skipped,
       done: identityDone,
+      mobileOptional,
+      mobileSkipped,
     },
     names: { shopName: extra.v2ShopName ?? input.prefillShopName, ownerName: input.ownerName },
     fee: {

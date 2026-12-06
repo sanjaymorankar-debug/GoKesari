@@ -427,7 +427,7 @@ function MobileStep({ status, onVerified }: { status: CustomerLoginStatus | null
           }}
         >
           <label className="block text-sm font-medium text-ink-700" htmlFor="sheet-mobile">
-            Mobile number
+            Mobile number{status?.mobileOptional ? " (optional)" : ""}
           </label>
           <div className="flex items-center gap-2">
             <span className="text-sm text-ink-600">+91</span>
@@ -436,6 +436,21 @@ function MobileStep({ status, onVerified }: { status: CustomerLoginStatus | null
           <Button type="submit" size="lg" className="w-full font-bold" disabled={busy || !parsed.ok} data-testid="login-sheet-mobile-send">
             {busy ? "Sending…" : status && !status.smsAvailable ? "Save mobile number" : "Send code"}
           </Button>
+          {status?.mobileOptional ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="lg"
+              className="w-full"
+              disabled={busy}
+              onClick={async () => {
+                if (await post({ action: "skip" })) await onVerified();
+              }}
+              data-testid="login-sheet-mobile-skip"
+            >
+              Skip
+            </Button>
+          ) : null}
         </form>
       )}
     </div>

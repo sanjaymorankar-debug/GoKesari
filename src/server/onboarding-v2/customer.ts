@@ -196,6 +196,8 @@ export interface CustomerLoginStatus {
   smsAvailable: boolean;
   /** Set when step MOBILE cannot be finished on this site (no SMS and the fallback rule off). */
   blockedReason: string | null;
+  /** Test site only (rule testSiteAuthRelax): the mobile step shows a Skip button. */
+  mobileOptional: boolean;
 }
 
 /** Also used by My team (team.ts): the same "verified e-mail" the checkout sheet asks for. */
@@ -215,12 +217,14 @@ export async function emailIsVerified(user: User): Promise<boolean> {
  * Mobile step done: a verified mobile; or — no SMS can be sent and rule onboardingV2.mobileOtpFallbackWhenNoSms is
  * on (DEFAULT, documented in the README) — any mobile saved on the account.
  */
-export async function mobileState(user: User): Promise<{ done: boolean; smsAvailable: boolean; blockedReason: string | null }> {
+export async function mobileState(user: User): Promise<{ done: boolean; smsAvailable: boolean; blockedReason: string | null; optional?: boolean }> {
   const smsAvailable = await smsCodesAvailable();
   if (user.phoneE164 && user.phoneVerifiedAt) return { done: true, smsAvailable, blockedReason: null };
-  // Test site only (rule testSiteAuthRelax): the mobile is optional — no mobile and no mobile code before an order.
-  const { testAuthRelaxed } = await import("@/server/otp/test-auth-relax");
-  if (await testAuthRelaxed()) return { done: true, smsAvailable, blockedReason: null };
+  // Test site only (rule testSiteAuthRelax): the mobile is optional — any number saved (no code) or Skip.
+  const { mobileSkipped, testAuthRelaxed } = await import("@/server/otp/test-auth-relax");
+  if (await testAuthRelaxed()) {
+    return { done: Boolean(user.phoneE164) || (await mobileSkipped(user.id)), smsAvailable, blockedReason: null, optional: true };
+  }
   if (smsAvailable) return { done: false, smsAvailable, blockedReason: null };
   // docs/dual-auth-2026-11: with dual_auth on, the mobile code is strictly required (no unverified fallback).
   if (await dualAuthFlagOn()) return { done: false, smsAvailable, blockedReason: NO_SMS_BLOCKED };
@@ -244,7 +248,26 @@ export async function customerLoginStatus(userId: string): Promise<CustomerLogin
     mobile: user.phoneE164 ? { masked: maskPhone(user.phoneE164), verified: Boolean(user.phoneVerifiedAt) } : null,
     smsAvailable: mobile.smsAvailable,
     blockedReason: mobile.done ? null : mobile.blockedReason,
+    mobileOptional: mobile.optional === true,
   };
+}
+
+/** Test site only (rule testSiteAuthRelax): Skip on the login sheet's mobile step. */
+export async function skipMobileStep(userId: string, ip: string | null): Promise<CustomerLoginStatus> {
+  const user = await loadUser(userId);
+  const { MOBILE_NOT_OPTIONAL, testAuthRelaxed } = await import("@/server/otp/test-auth-relax");
+  if (!(await testAuthRelaxed())) throw validationFailed(MOBILE_NOT_OPTIONAL, { fields: { mobile: MOBILE_NOT_OPTIONAL } });
+  await recordAudit({
+    actorId: user.id,
+    actorRole: user.role,
+    action: AUDIT_ACTIONS.MOBILE_SKIPPED,
+    entityType: "user",
+    entityId: user.id,
+    newValue: { where: "checkout_sheet" },
+    ipAddress: ip,
+  });
+  await ensureCustomerWallet(user.id);
+  return customerLoginStatus(user.id);
 }
 
 /* ------------------------------------------------------ step 3: mobile */
@@ -284,7 +307,8 @@ export async function startMobileVerification(userId: string, mobile: string, ip
     const sent = await sendSmsCode(user, e164, "LOGIN_SMS", ip);
     return { status: "CODE_SENT", maskedPhone: sent.maskedPhone, resendAfterSeconds: sent.resendAfterSeconds, expiryMinutes: sent.expiryMinutes };
   }
-  if (!(await getRule("onboardingV2")).mobileOtpFallbackWhenNoSms) throw conflict(NO_SMS_BLOCKED, { noSms: true });
+  const relaxed = await (await import("@/server/otp/test-auth-relax")).testAuthRelaxed();
+  if (!relaxed && !(await getRule("onboardingV2")).mobileOtpFallbackWhenNoSms) throw conflict(NO_SMS_BLOCKED, { noSms: true });
   // DEFAULT (README #8): saved unverified, like e-mail sign-in does today; phone_verified_at stays empty.
   if (user.phoneE164 !== e164) {
     try {

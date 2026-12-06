@@ -15,7 +15,8 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { isProductionSite } from "@/lib/env";
 import { conflict } from "@/lib/errors";
 import { db } from "@/server/db";
-import { users } from "@/server/db/schema";
+import { auditLogs, users } from "@/server/db/schema";
+import { AUDIT_ACTIONS } from "@/server/services/audit";
 import { getRule } from "@/server/services/settings";
 
 export const SHARED_MOBILE_SIGN_IN =
@@ -40,3 +41,15 @@ export async function assertMobileNotShared(e164: string): Promise<void> {
   if (!(await testAuthRelaxed())) return;
   if ((await liveAccountsWithPhone(e164)) > 1) throw conflict(SHARED_MOBILE_SIGN_IN, { reason: "SHARED_MOBILE" });
 }
+
+/** The account chose Skip on the optional mobile field (an audit row; no column needed for a test-only switch). */
+export async function mobileSkipped(userId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: auditLogs.id })
+    .from(auditLogs)
+    .where(and(eq(auditLogs.entityType, "user"), eq(auditLogs.entityId, userId), eq(auditLogs.action, AUDIT_ACTIONS.MOBILE_SKIPPED)))
+    .limit(1);
+  return Boolean(row);
+}
+
+export const MOBILE_NOT_OPTIONAL = "Please enter your mobile number.";

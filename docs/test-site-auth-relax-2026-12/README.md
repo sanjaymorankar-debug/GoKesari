@@ -12,11 +12,18 @@ database says, so production cannot be affected even by a wrong setting.
 
 | Where | With the rule on (test site) |
 |---|---|
-| Order login sheet (`onboarding-v2/customer.ts` `mobileState`) | The mobile step counts as done: no mobile, no mobile code before an order. |
-| Shop registration identity step (`onboarding-v2/shop-view.ts`) | Terms + e-mail are enough; the mobile is optional. |
+| Order login sheet (`onboarding-v2/customer.ts` `mobileState`) | Mobile optional: save a number (no code) or Skip. |
+| Shop registration identity step (`onboarding-v2/shop-view.ts`) | Terms + e-mail, then a number (no code) or Skip. |
 | Shop created from the wizard (`v2ShopDetails`, `registerShop`) | An owner without a mobile gets a shop with an empty phone (`""`). |
 | "Number already linked to another account" (`assertPhoneFree`, dual-auth `otherOwnerOfPhone`, profile phone link, account recovery's new mobile) | Skipped: the same mobile may be saved on several accounts. |
 | Sign-in / account recovery **by mobile** (`findLiveUserByPhone`, recovery lookup) | Refused when the number is on more than one account: "use your e-mail instead". A number on one account works as before. |
+
+**Skip button** (owner, 06-Dec-2026): the mobile field stays on screen, marked "(optional)", with a **Skip** button
+— in the order login sheet (`{ action: "skip" }` on `/api/onboarding-v2/customer/mobile`) and on the shop
+registration identity step (`{ action: "mobile-skip" }` on `/api/shops/registration-draft/v2/identity`). The step is
+done once a number is saved (no code needed on test) or Skip is pressed. A Skip is remembered as an audit row
+`auth.mobile_skipped` (customer) and `v2MobileSkipped` in the draft (registration). Both actions answer 400 when the
+rule is off, so production can never skip.
 
 2nd authentication: on test.gokesari.com the flag `dual_auth` is OFF and rule `otp.smsEnabled` is false, so
 no SMS second factor and no checkout code (rule `checkoutOtp`) are asked; this rule removes the remaining

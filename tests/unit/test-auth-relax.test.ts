@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   production: false,
   rule: { enabled: false } as { enabled: boolean } | Error,
   accounts: 0,
+  skipped: false,
 }));
 
 vi.mock("@/lib/env", () => ({ isProductionSite: () => mocks.production }));
@@ -17,16 +18,27 @@ vi.mock("@/server/services/settings", () => ({
   }),
 }));
 vi.mock("@/server/db", () => ({
-  db: { select: () => ({ from: () => ({ where: async () => [{ n: mocks.accounts }] }) }) },
+  db: {
+    select: (cols: Record<string, unknown>) => ({
+      from: () => ({
+        where: () => {
+          const rows = "n" in cols ? [{ n: mocks.accounts }] : mocks.skipped ? [{ id: "a1" }] : [];
+          return Object.assign(Promise.resolve(rows), { limit: async () => rows });
+        },
+      }),
+    }),
+  },
 }));
+vi.mock("@/server/services/audit", () => ({ AUDIT_ACTIONS: { MOBILE_SKIPPED: "auth.mobile_skipped" } }));
 
 import { RULES } from "@/server/config/rules";
-import { SHARED_MOBILE_SIGN_IN, assertMobileNotShared, testAuthRelaxed } from "@/server/otp/test-auth-relax";
+import { SHARED_MOBILE_SIGN_IN, assertMobileNotShared, mobileSkipped, testAuthRelaxed } from "@/server/otp/test-auth-relax";
 
 beforeEach(() => {
   mocks.production = false;
   mocks.rule = { enabled: false };
   mocks.accounts = 0;
+  mocks.skipped = false;
 });
 
 describe("testSiteAuthRelax", () => {
@@ -62,5 +74,11 @@ describe("testSiteAuthRelax", () => {
   it("does nothing while the rule is off", async () => {
     mocks.accounts = 5;
     await expect(assertMobileNotShared("+919876543210")).resolves.toBeUndefined();
+  });
+
+  it("remembers a Skip on the optional mobile field", async () => {
+    expect(await mobileSkipped("u1")).toBe(false);
+    mocks.skipped = true;
+    expect(await mobileSkipped("u1")).toBe(true);
   });
 });
