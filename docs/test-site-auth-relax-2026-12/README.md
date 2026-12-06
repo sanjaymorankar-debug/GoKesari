@@ -43,3 +43,8 @@ To undo: switch the rule off, give every shared number to one account, then
 
 Known limits on test while shared numbers exist: adding shop staff or a team member **by mobile**, WhatsApp
 ordering and inbound SMS matching pick one of the accounts holding that number.
+
+
+## Orders without a mobile (07-Dec-2026)
+
+Found in the staging test of #803: Skip finished the order sheet, but placing the order was still refused ("Add your mobile number in My Profile before placing an order"). With the rule on, `placeOrder` (src/server/services/orders.ts) and the cart page no longer require a mobile on the test site. On gokesari.com the check is unchanged. A delivery partner or courier has no number to call for such an order; that is accepted on the test site.
