@@ -71,6 +71,9 @@ export async function recordAccountConflict(user: User, detail: { kind: "MOBILE"
 }
 
 async function otherOwnerOfPhone(e164: string, userId: string): Promise<string | null> {
+  // Test site only (rule testSiteAuthRelax): several accounts may share one mobile number.
+  const { testAuthRelaxed } = await import("@/server/otp/test-auth-relax");
+  if (await testAuthRelaxed()) return null;
   const [row] = await db
     .select({ id: users.id })
     .from(users)

@@ -192,6 +192,9 @@ async function findLiveUserByEmail(email: string): Promise<User | undefined> {
 }
 
 async function findLiveUserByPhone(e164: string): Promise<User | undefined> {
+  // Test site only (rule testSiteAuthRelax): a mobile shared by several accounts never picks one of them.
+  const { assertMobileNotShared } = await import("./test-auth-relax");
+  await assertMobileNotShared(e164);
   const [row] = await db.select().from(users).where(and(eq(users.phoneE164, e164), isNull(users.deletedAt)));
   return row;
 }
@@ -649,6 +652,9 @@ export async function verifyLoginOtp(input: {
 }
 
 export async function assertPhoneFree(e164: string, exceptUserId: string | null): Promise<void> {
+  // Test site only (rule testSiteAuthRelax): several accounts may share one mobile number.
+  const { testAuthRelaxed } = await import("./test-auth-relax");
+  if (await testAuthRelaxed()) return;
   const conditions = [eq(users.phoneE164, e164), isNull(users.deletedAt)];
   if (exceptUserId) conditions.push(ne(users.id, exceptUserId));
   const [taken] = await db.select({ id: users.id }).from(users).where(and(...conditions));
