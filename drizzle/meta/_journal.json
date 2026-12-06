@@ -1730,6 +1730,13 @@
       "when": 1793971200000,
       "tag": "0246_shop_order_board",
       "breakpoints": true
+    },
+    {
+      "idx": 248,
+      "version": "7",
+      "when": 1794144000000,
+      "tag": "0248_agreements_tick_accept",
+      "breakpoints": true
     }
   ]
 }

@@ -184,7 +184,7 @@ describe("generated blocks", () => {
   it("the signed signature block says how and when it was signed", () => {
     const at = new Date("2026-11-26T09:05:00Z");
     const html = buildPartials(sampleSnapshot(), "en", { signed: true, signerName: "Sample Owner Name", designation: "PROPRIETOR", signedAt: at, sealDataUrl: null }).signatures({});
-    expect(html).toContain("Digitally signed and accepted via OTP");
+    expect(html).toContain("Accepted electronically by the seller");
     expect(html).toContain("26-Nov-2026, 14.35 IST");
     expect(html).toContain("Sonali Sanjay Morankar");
   });

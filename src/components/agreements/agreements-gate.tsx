@@ -8,7 +8,8 @@
  */
 import { useRouter } from "next/navigation";
 
-import { Alert, Button, Card, LinkButton } from "@/components/ui";
+import { AgreementsSigner } from "@/components/agreements/agreements-signer";
+import { Alert, Button, Card } from "@/components/ui";
 import { AGREEMENTS_LATER_COOKIE } from "@/lib/seller-agreements";
 
 const istFmt = (iso: string) =>
@@ -25,11 +26,11 @@ export function AgreementsGate({ shopId, shopName, graceUntil, overdue, reasonTe
   }
   return (
     <main className="min-h-screen bg-cream-50 px-4 py-6" data-testid="agreements-gate">
-      <Card className="mx-auto max-w-xl space-y-4">
+      <Card className="mx-auto max-w-2xl space-y-4 p-4 sm:p-5">
         <h1 className="text-xl font-semibold text-ink-900">Sign your shop agreements – {shopName}</h1>
         <p className="text-sm text-ink-700">{reasonText}</p>
-        <p className="text-sm text-ink-700" lang="mr">आपल्या दुकानासाठी तयार केलेले करार वाचा आणि OTP द्वारे स्वाक्षरी करा.</p>
-        <p className="text-sm text-ink-700" lang="hi">अपनी दुकान के लिए तैयार अनुबंध पढ़ें और OTP से हस्ताक्षर करें।</p>
+        <p className="text-sm text-ink-700" lang="mr">आपल्या दुकानासाठी तयार केलेले करार वाचा, खालील चौकटीत खूण करा आणि स्वीकारा.</p>
+        <p className="text-sm text-ink-700" lang="hi">अपनी दुकान के लिए तैयार अनुबंध पढ़ें, नीचे के बॉक्स पर टिक करें और स्वीकार करें।</p>
         {graceUntil ? (
           <Alert tone={overdue ? "danger" : "warning"}>
             {overdue ? (
@@ -39,14 +40,16 @@ export function AgreementsGate({ shopId, shopName, graceUntil, overdue, reasonTe
             )}
           </Alert>
         ) : null}
-        <div className="flex flex-wrap gap-2">
-          <LinkButton href={`/shop/agreements?shop=${shopId}`}>Review and sign</LinkButton>
-          {!overdue ? (
-            <Button variant="secondary" onClick={later} data-testid="agreements-later">
-              Remind me later
-            </Button>
-          ) : null}
-        </div>
+        {/*
+          Owner, 06-Dec-2026: accept right here with one tick box (and the name and the code) instead of opening another
+          page. Before, "Review and sign" was a client-side link that kept this layout, so it seemed to do nothing.
+        */}
+        <AgreementsSigner apiBase={`/api/shops/${shopId}/agreements`} onSigned={() => router.refresh()} embedded />
+        {!overdue ? (
+          <Button variant="secondary" onClick={later} data-testid="agreements-later">
+            Remind me later
+          </Button>
+        ) : null}
       </Card>
     </main>
   );
