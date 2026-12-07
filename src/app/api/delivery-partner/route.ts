@@ -2,7 +2,8 @@
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
-import { RIDER_GENDER_KEYS } from "@/lib/gig/registration";
+import { validationFailed } from "@/lib/errors";
+import { REGISTRATION_MESSAGES, RIDER_GENDER_KEYS } from "@/lib/gig/registration";
 import { VEHICLE_TYPE_KEYS } from "@/lib/vehicle-types";
 import { ok, parseBody, route } from "@/server/api/handler";
 import { RATE_LIMITS, enforceRateLimit } from "@/server/api/rate-limit";
@@ -14,6 +15,7 @@ import {
   countDeliveryPartnersByStatus,
   listDeliveryPartners,
   registerDeliveryPartner,
+  verifiedAccountMobile,
 } from "@/server/services/delivery-partners";
 import { recordReferral, resolveReferrerForRegistration } from "@/server/services/rider-referrals";
 
@@ -21,7 +23,8 @@ export const dynamic = "force-dynamic";
 
 const registerSchema = z.object({
   fullName: z.string().min(2).max(120),
-  mobile: z.string().regex(/^[6-9]\d{9}$/, "Enter a valid 10-digit mobile number"),
+  // Owner, 07-Dec-2026: filled from the account's verified mobile when it has one (below), so optional here.
+  mobile: z.string().regex(/^[6-9]\d{9}$/, "Enter a valid 10-digit mobile number").nullish(),
   email: z.string().email().nullish(),
   dateOfBirth: z
     .string()
@@ -58,11 +61,14 @@ export const POST = route(async (request: NextRequest) => {
   // docs/flows-v3 (flag flow_f1, with dual_auth in force): a rider application needs both factors verified.
   await assertRiderDualVerified(user.id, "/delivery-partner/apply");
 
-  const { referralCode, ...body } = await parseBody(request, registerSchema);
+  const { referralCode, mobile: typedMobile, ...body } = await parseBody(request, registerSchema);
+  // Owner, 07-Dec-2026: the mobile the partner signed in with (verified) is used as is, never typed again.
+  const mobile = (await verifiedAccountMobile(user.id)) ?? typedMobile;
+  if (!mobile) throw validationFailed(REGISTRATION_MESSAGES.mobile, { fields: { mobile: REGISTRATION_MESSAGES.mobile } });
   // Checked before anything is written: a wrong code is a field error, not a half-made application.
   const referrerPartnerId = await resolveReferrerForRegistration(referralCode, user.id);
   // Gig worker flow: every detail of the brief, and the device location (feature 4), is required here.
-  const partner = await registerDeliveryPartner(user.id, body, { required: true });
+  const partner = await registerDeliveryPartner(user.id, { ...body, mobile }, { required: true });
   if (referrerPartnerId) await recordReferral(partner.id, referrerPartnerId);
   return ok(partner, 201);
 });
