@@ -273,6 +273,10 @@ export const DAILY: readonly Job[] = [
   { name: "dealer-team-report-weekly", weekday: 1, run: async () => (await import("@/server/dealers/team-report")).sendTeamReports("WEEK") },
   // Owner, 27-Nov-2026: on the 1st, every dealer's report for last month (shops by name, commission, a super franchisee's team).
   { name: "dealer-monthly-report", run: async () => (await import("@/server/dealers/report-extras")).sendMonthlyReports() },
+  // Owner, 06-Dec-2026 (docs/dealer-ceo-reports-2026-12): after the dealers' own reports, one summary of all dealers to
+  // the CEO (rule dealerReports.ceoEmails, default ceo@gokesari.com) — last week's on Mondays, last month's on the 1st.
+  { name: "dealer-ceo-report-weekly", weekday: 1, run: async () => (await import("@/server/dealers/ceo-report")).sendCeoDealerSummary("WEEK") },
+  { name: "dealer-ceo-report-monthly", run: async () => (await import("@/server/dealers/ceo-report")).sendCeoDealerSummary("MONTH") },
   // docs/ux-audit-2026-11: propose shop-record and product-master corrections for Admin → Fix data (nothing is applied).
   { name: "fix-data-scan", run: async () => (await import("@/server/ux-audit/data-fix")).scanForFixes() },
   // docs/purchase-lists-2026-10: "time to reorder" for weekly / monthly lists that are due again.

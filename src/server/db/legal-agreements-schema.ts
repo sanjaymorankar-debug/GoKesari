@@ -93,8 +93,8 @@ export const legalDocumentSnapshots = pgTable(
 );
 export type LegalDocumentSnapshot = typeof legalDocumentSnapshots.$inferSelect;
 
-/** How an agreement was signed (0220, owner 27-Nov-2026). */
-export const SIGNATURE_METHODS = ["SMS_OTP", "REGISTRATION_ACCEPT"] as const;
+/** How an agreement was signed (0220, owner 27-Nov-2026; TICK_ACCEPT 0248, owner 06-Dec-2026: no SMS code). */
+export const SIGNATURE_METHODS = ["SMS_OTP", "REGISTRATION_ACCEPT", "TICK_ACCEPT"] as const;
 export type SignatureMethod = (typeof SIGNATURE_METHODS)[number];
 
 export const legalSigningRequests = pgTable(
