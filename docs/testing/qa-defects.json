@@ -3082,6 +3082,266 @@
       "status": "Fixed in part",
       "fixedIn": "fix/qa-baseline-2026-11-27 (52a68e1e)",
       "retest": "27-Nov-2026 re-run 2: TC-DPLT-031/033/035 pass (refusal on Territory Franchise); TC-DPLT-001 blocked until the staging reset"
+    },
+    {
+      "id": "D-173",
+      "title": "Shop software import: a new product added from the software gets no stock — its listing is created untracked (trackInventory false), so the software's stock is never applied",
+      "cases": [
+        "TC-SSI-007",
+        "TC-SSI-019"
+      ],
+      "severity": "High",
+      "found": "staging hand run 30-Nov-2026 13.33–13.45 IST (docs/testing/qa-runs/2026-11-30-staging-shop-software-import-manual.json)",
+      "actual": "Import 87fd98a2 (GENERIC_FILE): 4 new items created (P01855–P01858) and reported 'applied', but every listing has trackInventory:false and onlineStock 0 while the file says 12/10/8/3. Storefront API shows trackInventory:false, inStock:true (unlimited). Accounts → Stock shows 'cost ₹0.00/unit' for them; the toffee with stock 3 never shows 'Only 3 left'",
+      "expected": "PLAN Q4: the new item is added live on the shop with the software's stock (tracked), so stock, the low-stock badge and the stock value work",
+      "fix": "src/server/services/catalogue.ts ~l.510: createProductForShop inserts the listing with newListingStockDefaults(false) → trackInventory:false while rule uxAudit2026.stockSwitch is ON (it is on staging). src/server/integrations/pull.ts l.396 then skips the stock: `if (stock != null && listing.trackInventory)`. Suggestion: turn tracking on when the software gives a stock (as createShopProduct does when a quantity is given), plus an integration test with the stock switch ON",
+      "status": "Fixed (re-test pending)",
+      "fixedIn": "PR #730",
+      "retest": "staging 07-Dec-2026 (docs/testing/qa-runs/2026-12-07-staging-new-features-2026-12-07.json, build 89bed8b4): TC-SSI-007 pass — a new item from the uploaded file is created with trackInventory true and the file's stock (7); TC-SSI-019 ('Only 3 left' on a new item with stock 3) not re-run yet — re-test pending"
+    },
+    {
+      "id": "D-174",
+      "title": "Shop software import: after the owner deletes a product, re-importing the same stock does not show the 'You deleted this product…' note",
+      "cases": [
+        "TC-SSI-023"
+      ],
+      "severity": "Low",
+      "found": "staging hand run 30-Nov-2026 13.33–13.45 IST (docs/testing/qa-runs/2026-11-30-staging-shop-software-import-manual.json)",
+      "actual": "Import df8f3d6a with the deleted item unchanged (stock 12): the item stays hidden but lastNote is null; the note appears only on the next import whose values differ (stock 10)",
+      "expected": "Match items shows the deleted note as soon as the item is seen while its product is deleted",
+      "fix": "src/server/integrations/pull.ts l.581: the 'same values as last time' short-cut (sameItem) continues before applyToListing, so the deleted check (l.324–340) never runs for an unchanged item. Related risk (code reading, not run): firstSeenDeleted (l.331) means a restock in the first import after the deletion is not added back; it takes two imports",
+      "status": "Fixed - retest passed",
+      "fixedIn": "PR #730",
+      "retest": "staging 07-Dec-2026 (docs/testing/qa-runs/2026-12-07-staging-new-features-2026-12-07.json, build 89bed8b4): TC-SSI-023 pass — the unchanged re-import of a deleted item keeps it hidden and shows 'You deleted this product…' at once"
+    },
+    {
+      "id": "D-175",
+      "title": "Shop software import: GoKesari staff see the shop's purchase prices in an upload's sample rows without asking (showCost)",
+      "cases": [
+        "TC-SSI-016"
+      ],
+      "severity": "Medium",
+      "found": "staging hand run 30-Nov-2026 13.33–13.45 IST (docs/testing/qa-runs/2026-11-30-staging-shop-software-import-manual.json)",
+      "actual": "Admin GET /api/shops/976135a1…/integration/imports/87fd98a2… 200 returns headers incl. 'Purchase Price' and sampleRows [['Amul Butter','8901262010320','100','95','82.37','40'], …] with no showCost",
+      "expected": "Owner Q6 (30-Nov-2026): staff see a shop's purchase cost only when they ask (showCost=1), as /integration/items and Accounts → Stock do",
+      "fix": "src/server/integrations/file-sync.ts getItemImport (called by src/app/api/shops/[id]/integration/imports/[importId]/route.ts): for actor.via SUPPORT without showCost, blank the column mapped to 'cost' in sampleRows (and in the FileSync sample table)",
+      "status": "Fixed - retest passed",
+      "fixedIn": "PR #730",
+      "retest": "staging 07-Dec-2026 (docs/testing/qa-runs/2026-12-07-staging-new-features-2026-12-07.json, build 89bed8b4): TC-SSI-016 pass — staff reading an upload without showCost get the Purchase Price column blank in the sample rows; the owner still sees it"
+    },
+    {
+      "id": "E-45",
+      "title": "Staging admin account owns a shop and has not accepted the Seller undertaking, so every /shop/* page (Match items, Accounts → Stock with ?shop=) shows the gate to the admin",
+      "cases": [
+        "TC-SSI-015"
+      ],
+      "severity": "Info",
+      "found": "staging hand run 30-Nov-2026 13.33–13.45 IST (docs/testing/qa-runs/2026-11-30-staging-shop-software-import-manual.json)",
+      "actual": "/shop/settings/integrations/mapping?shop=…(&showCost=1) and /shop/accounts/stock?shop=… as gk-admin render only 'Seller undertaking: fresh, safe and compliant goods … I agree'",
+      "expected": "Admin can open a shop's pages for support (cost hidden unless Show cost)",
+      "fix": "Test-account state, not an app defect (src/app/shop/layout.tsx gates any user who owns a shop). Owner decision: accept the undertaking for the staging admin account, or test with a staff account that owns no shop. Admin cost hiding was verified at API level (SSI-03d)",
+      "status": "Open",
+      "fixedIn": null,
+      "retest": null
+    },
+    {
+      "id": "D-176",
+      "title": "Dealer schemes: an operator can no longer compare two scheme versions, and an operator's write is refused with the generic message instead of “You may not change dealer schemes.”",
+      "cases": [
+        "TC-DPLT-036",
+        "TC-DPLT-059"
+      ],
+      "severity": "Medium",
+      "found": "staging automated run 27-Nov-2026 09.41-11.41 IST (docs/testing/qa-runs/2026-11-27-staging-flows-v3-8cc91cc9.json), test.gokesari.com 8cc91cc9",
+      "actual": "POST /api/admin/dealer-schemes/<Free id> {action:\"compare\", a:<v1>, b:<v2>} as the staging operator (gk-ops) answers 403 “You do not have access to do that.” (admin: 200 with the diff). The scheme page's “Compare versions” button calls the same API, so the operator's read-only compare is broken. POST /api/admin/dealer-schemes as the operator answers 403 “You do not have access to do that.” Both passed in the 27-Nov 01.01 IST baseline (79e57873). Cause: the D-170 fix (17435e23) refuses every POST before the body is read unless the user may edit or publish, which also catches the read-only “compare” action and replaces requireSchemePermission's message.",
+      "expected": "TC-DPLT-036 step 3 / TC-DPLT-059 step 3: the operator gets the same compare table (read-only screen, compare works). TC-DPLT-059 step 4: an operator's scheme write is refused 403 “You may not change dealer schemes.”",
+      "fix": "src/app/api/admin/dealer-schemes/[id]/route.ts and route.ts: keep the before-body check for callers with no scheme permission at all (customer / shop owner → 403, D-170), but let users with view permission through to the per-action check (compare = view; save/publish/status/delete = edit/publish) and throw forbidden(\"You may not change dealer schemes.\") for a viewer's write.",
+      "status": "Open",
+      "note": "Renumbered from D-173 on 07-Dec-2026 (the ID was also used by the shop software import defect).",
+      "retest": "Not re-tested 07-Dec-2026: the staging operator session (gk-ops) has expired and Gmail was not available to renew it (E-49)"
+    },
+    {
+      "id": "E-46",
+      "title": "QA suite: TC-SUP-008 leaves the staging shop A not delivering when rule fulfilmentOptions cannot be switched off (four-eye), so every later delivery check fails",
+      "cases": [
+        "TC-SUP-008",
+        "TC-CAT-073",
+        "TC-CAT-090",
+        "TC-CART-008",
+        "TC-COD-003",
+        "TC-FLD-016",
+        "TC-FLD-027",
+        "TC-DISC-013",
+        "TC-LOC-004",
+        "TC-LOC-005",
+        "TC-LOC-007",
+        "TC-LOC-013",
+        "TC-LOC-014",
+        "TC-LOC-015",
+        "TC-SUB-030"
+      ],
+      "severity": "Medium",
+      "found": "staging automated run 27-Nov-2026 09.41-11.41 IST (docs/testing/qa-runs/2026-11-27-staging-flows-v3-8cc91cc9.json), test.gokesari.com 8cc91cc9",
+      "actual": "tests/qa/signed-in/orders-support.spec.ts (TC-SUP-008, self-delivered order part): `const restore = await withShopSettings({ deliveryAvailable: false }); const restoreRule = await withRuleOff(\"fulfilmentOptions\");` sit before the try/finally. On staging withRuleOff throws blocked (four-eye approval needed), so restore() never runs: shop A (E2E Four Features Bakery) stayed deliveryAvailable=false from 10.35 IST. 20 later checks failed with “Pickup only” / “does not deliver”. In the baseline the check was blocked earlier (no rider at night), so the leak did not show.",
+      "expected": "A check that changes shop A's settings puts them back whatever happens.",
+      "fix": "Test: call withRuleOff before withShopSettings, or move both inside the try with the restores guarded (`restore?.()`). Data: shop A's delivery switched back on (PATCH deliveryAvailable:true as gk-shop, 27-Nov-2026 11.27 IST); the affected checks re-run 11.28-11.41 IST and passed.",
+      "status": "Open (test fix pending; data restored)",
+      "note": "Renumbered from E-45 on 07-Dec-2026 (ID collision)."
+    },
+    {
+      "id": "D-177",
+      "title": "UX audit: some icons are still off the size scale and some tap targets are under 44 px",
+      "cases": [
+        "TC-UXA-011"
+      ],
+      "severity": "Low",
+      "found": "UX audit 29-Nov-2026 (docs/testing/qa-runs/2026-11-29-staging-ux-audit-recorded.json, ...-production-...)",
+      "actual": "Staging phone 375: customer 6 off-scale icons / 14 small targets, seller 5/3; desktop 1366 customer 6/25, seller 0/95. Production desktop 1366: 11 targets < 44 px (home tile 'Add' 40 px tall; 3 filter controls on /shops)",
+      "expected": "Every icon on the size scale and every tap target at least 44 px (UX audit item D-6)",
+      "fix": "Bring the remaining controls to the icon scale / 44 px minimum",
+      "status": "Open",
+      "fixedIn": "",
+      "retest": ""
+    },
+    {
+      "id": "D-178",
+      "title": "Add products: the result card undercounts — items that went live at once are not counted",
+      "cases": [
+        "TC-UXA-012"
+      ],
+      "severity": "Low",
+      "found": "UX audit 29-Nov-2026 staging (docs/testing/qa-runs/2026-11-29-staging-ux-audit-recorded.json)",
+      "actual": "After saving 60 items, the card said '1 live, 50 need stock or price'; the 9 items that went live at once at MRP are missing from the count",
+      "expected": "The summary counts every item that went live (UX audit item D-4)",
+      "fix": "Count auto-live items in the add-products summary",
+      "status": "Open",
+      "fixedIn": "",
+      "retest": ""
+    },
+    {
+      "id": "D-179",
+      "title": "Delivery partner hub: the delivery options list was shown and a partner could be booked while a rider search was running (DH-D1)",
+      "cases": [
+        "TC-DHUB-016"
+      ],
+      "severity": "Medium",
+      "found": "Delivery partner hub run, staging 29-Nov-2026 20.51 IST, order DB-20261129-UNAMNT (docs/testing/qa-runs/2026-11-29-staging-delivery-partner-hub-recorded.json)",
+      "actual": "Order made Ready before the list was on; offer broadcast to riders within 2 km; the options panel was shown and booking allowed (the broadcast is not an OFFERED delivery_orders row) — risk of two riders",
+      "expected": "While a rider search runs, the options list is hidden and no partner can be booked",
+      "fix": "PR #716: blockedReason checks the rider search (OFFERED/ASSIGNED/SEARCHING); panel hidden while it runs; integration test",
+      "status": "Fixed - retest passed",
+      "fixedIn": "PR #716",
+      "retest": "Staging-verified with PR #716 (tracker DELIVERY_PARTNER_HUB_TEST_RESULTS_2026-11-29.xlsx, Defects sheet); not re-run 07-Dec-2026"
+    },
+    {
+      "id": "D-180",
+      "title": "Delivery partner hub: a new partner's setup page said 'Approved —.' before any approval (DH-D2)",
+      "cases": [
+        "TC-DHUB-004"
+      ],
+      "severity": "Low",
+      "found": "Delivery partner hub run, staging 29-Nov-2026 20.47 IST",
+      "actual": "New partner's setup page: 'Approved —.' before any approval",
+      "expected": "'Not approved yet.' until an admin approves",
+      "fix": "PR #718: 'Not approved yet.'",
+      "status": "Fixed (re-test pending)",
+      "fixedIn": "PR #718",
+      "retest": "Not re-run 07-Dec-2026 (no new partner created on staging)"
+    },
+    {
+      "id": "D-181",
+      "title": "Test-site auth relax (#803): an order without a mobile number was still refused ('Add your mobile number…')",
+      "cases": [
+        "TC-RELAX-004"
+      ],
+      "severity": "Medium",
+      "found": "staging 06-Dec-2026, build ab12d580 (docs/testing/qa-runs/2026-12-07-staging-test-site-auth-relax-recorded.json)",
+      "actual": "Place order without a mobile → refused 'Add your mobile number…'",
+      "expected": "With rule testSiteAuthRelax on, the order is accepted without a mobile and no second code",
+      "fix": "PR #806",
+      "status": "Fixed - retest passed",
+      "fixedIn": "PR #806",
+      "retest": "staging build 89bed8b4: order DB-20261206-B8Q6ZJ created and sent to the Cashfree sandbox checkout"
+    },
+    {
+      "id": "D-182",
+      "title": "Pickup-only cash order: the pay button says 'Place order — pay cash on delivery' instead of paying at the shop",
+      "cases": [
+        "TC-PICK-006"
+      ],
+      "severity": "Low",
+      "found": "07-Dec-2026 QA register update: staging 07-Dec-2026 10.33 IST, build 89bed8b4 (docs/testing/qa-runs/2026-12-07-staging-new-features-2026-12-07.json)",
+      "actual": "Shop A set to pickup-only with cash on; cart → checkout, pickup time chosen, 'Pay cash at the shop' selected: the button reads \"Place order — pay cash on delivery\" (the cash option itself is labelled correctly)",
+      "expected": "For a pickup order paid in cash the button speaks of paying at the shop (e.g. 'Place order — pay cash at the shop'), not 'cash on delivery'",
+      "fix": "src/components/cart-view.tsx PAY_LABEL.COD is used for every cash order; pick a pickup label when the cart is pickup-only / pickupAtShop",
+      "status": "Open",
+      "fixedIn": "",
+      "retest": ""
+    },
+    {
+      "id": "E-47",
+      "title": "Staging: no seller agreement documents are published, so the agreement screens cannot be reached",
+      "cases": [
+        "TC-REG3-009",
+        "TC-REG3-010"
+      ],
+      "severity": "Info",
+      "found": "07-Dec-2026 QA register update",
+      "actual": "GET of the shop's agreements on test.gokesari.com answers noPublishedDocuments: true",
+      "expected": "Published SLA / medical agreement on staging to test the tick-box acceptance end to end",
+      "fix": "Publish the agreement documents on staging (admin, owner's OK) — not done by QA (no /admin/settings changes)",
+      "status": "Open",
+      "fixedIn": "",
+      "retest": ""
+    },
+    {
+      "id": "E-48",
+      "title": "Cashfree sandbox offers UPI only as a QR code on staging",
+      "cases": [
+        "TC-UXA-004"
+      ],
+      "severity": "Info",
+      "found": "UX audit 29-Nov-2026",
+      "actual": "The sandbox checkout shows UPI only as a QR, so testsuccess@gocash cannot be typed in the browser",
+      "expected": "n/a (gateway sandbox behaviour)",
+      "fix": "Pay through the 'Sandbox payment' GitHub workflow",
+      "status": "Not a defect",
+      "fixedIn": "",
+      "retest": ""
+    },
+    {
+      "id": "E-49",
+      "title": "Staging test sessions expired (ops, rider, customer2, oplim) and the mailbox was not readable from this session (same cause as DH-D3)",
+      "cases": [
+        "TC-DSTM-011",
+        "TC-RDR9-002",
+        "TC-RDR9-004",
+        "TC-DPLT-036",
+        "TC-DPLT-059"
+      ],
+      "severity": "Info",
+      "found": "07-Dec-2026 QA register update",
+      "actual": "signed checks needing the operator, rider, second customer or limited operator could not run; sign-in codes cannot be read without Gmail",
+      "expected": "All seven staging sessions valid (skill gokesari-qa-signin)",
+      "fix": "Run scripts/qa/signin-staging.ts once with Gmail access, then re-run the blocked checks",
+      "status": "Open",
+      "fixedIn": "",
+      "retest": ""
+    },
+    {
+      "id": "E-50",
+      "title": "Staging: the big-order checkout code is not in force because SMS codes are off (rule otp.smsEnabled false)",
+      "cases": [
+        "TC-LGN-004"
+      ],
+      "severity": "Info",
+      "found": "07-Dec-2026 QA register update: a ₹10,225 wallet order was placed without a code (DB-20261207-B6O6AP, cancelled and refunded at once by the check)",
+      "actual": "rule checkoutOtp {enabled, once_per_hours 12, minOrderPaise 1000000} but otp.smsEnabled false → checkout-step-up.ts lets every order through (by design)",
+      "expected": "By design; the step-up can be proven on staging only with SMS codes on (SMS_PROVIDER=mock + otp.smsEnabled)",
+      "fix": "Not a defect. Proven locally by tests/integration/sms-two-factor.test.ts TC-SMS2FA-024/026",
+      "status": "Not a defect",
+      "fixedIn": "",
+      "retest": ""
     }
   ]
 }
