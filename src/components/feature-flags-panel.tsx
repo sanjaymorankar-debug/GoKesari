@@ -108,7 +108,8 @@ export type FeatureFlagKey =
   | "pico_live_location_enabled"
   | "shop_fee_pay_later_enabled"
   | "delivery_options_compare_enabled"
-  | "shop_order_board_enabled";
+  | "shop_order_board_enabled"
+  | "grocery_sections_enabled";
 
 interface FlagValue {
   enabled: boolean;

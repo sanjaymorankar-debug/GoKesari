@@ -1732,6 +1732,13 @@
       "breakpoints": true
     },
     {
+      "idx": 247,
+      "version": "7",
+      "when": 1794057600000,
+      "tag": "0247_grocery_supermarket_catalogue",
+      "breakpoints": true
+    },
+    {
       "idx": 248,
       "version": "7",
       "when": 1794144000000,

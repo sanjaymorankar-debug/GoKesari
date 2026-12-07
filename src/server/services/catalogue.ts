@@ -1234,6 +1234,11 @@ interface StorefrontFilters {
   productIds?: readonly string[];
   /** docs/made-in-india-filter-2026-11: only products whose country of origin is India (the /search "Made in India" chip). */
   madeInIndia?: boolean;
+  /**
+   * docs/grocery-supermarket-2026-12: only shops of these types — by their own type or a type they
+   * added (shop_added_types). The /grocery storefront passes GROCERY_KIRANA and SUPERMARKET.
+   */
+  shopTypes?: readonly string[];
 }
 
 /**
@@ -1301,6 +1306,13 @@ function storefrontConditions(options: StorefrontFilters) {
   if (options.productIds) conditions.push(inArray(shopProducts.productId, [...options.productIds]));
   if (options.brandId) conditions.push(eq(products.brandId, options.brandId));
   if (options.madeInIndia) conditions.push(madeInIndiaOrigin);
+  if (options.shopTypes && options.shopTypes.length) {
+    const types = sql.join(options.shopTypes.map((t) => sql`${t}`), sql`, `);
+    conditions.push(
+      sql`("shops"."shop_type"::text IN (${types})
+        OR EXISTS (SELECT 1 FROM shop_added_types sat WHERE sat.shop_id = "shops"."id" AND sat.shop_type_key IN (${types})))`,
+    );
+  }
   if (options.subscribableOnly) conditions.push(eq(products.subscribable, true));
   if (options.onlineOnly) {
     conditions.push(eq(shopProducts.onlineSaleEnabled, true));
@@ -1352,6 +1364,37 @@ export async function listStorefrontCategories(shopId: string, options: { includ
     .groupBy(productCategories.id, productCategories.name, productCategories.sortOrder)
     .orderBy(asc(productCategories.sortOrder), asc(productCategories.name));
   return rows;
+}
+
+/**
+ * docs/grocery-supermarket-2026-12: live listings per product category for the given filters —
+ * the counts on the /grocery section tiles ("24 items near you"), in one grouped query.
+ */
+export async function countStorefrontByCategory(options: StorefrontFilters): Promise<Map<string, number>> {
+  if (options.shopIds && options.shopIds.length === 0) return new Map();
+  const rows = await db
+    .select({ categoryId: products.categoryId, count: sql<number>`count(*)::int`.mapWith(Number) })
+    .from(shopProducts)
+    .innerJoin(products, eq(shopProducts.productId, products.id))
+    .innerJoin(productCategories, eq(products.categoryId, productCategories.id))
+    .innerJoin(shops, eq(shopProducts.shopId, shops.id))
+    .where(and(...storefrontConditions(options)))
+    .groupBy(products.categoryId);
+  return new Map(rows.map((r) => [r.categoryId, r.count]));
+}
+
+/** How many live listings match the filters (the result count and pager of /grocery). */
+export async function countStorefrontProducts(options: StorefrontFilters): Promise<number> {
+  if (options.shopIds && options.shopIds.length === 0) return 0;
+  if (options.productIds && options.productIds.length === 0) return 0;
+  const [row] = await db
+    .select({ n: sql<number>`count(*)::int`.mapWith(Number) })
+    .from(shopProducts)
+    .innerJoin(products, eq(shopProducts.productId, products.id))
+    .innerJoin(productCategories, eq(products.categoryId, productCategories.id))
+    .innerJoin(shops, eq(shopProducts.shopId, shops.id))
+    .where(and(...storefrontConditions(options)));
+  return row?.n ?? 0;
 }
 
 /**
