@@ -537,6 +537,14 @@ export async function handlePayoutWebhook(providerParam: string, rawBody: string
   const provider = getPayoutProvider(providerParam);
   if (!provider) return { status: 404, body: { error: "Unknown payout provider." } };
   if (!provider.isConfigured()) return { status: 503, body: { error: "Payout provider not configured." } };
+  // Cashfree's dashboard "Test & Add Webhook" sends its check with no signature
+  // headers at all and saves the URL only on a 200 (seen 07-Dec-2026). Answer
+  // it 200 and apply nothing. A call with a signature that does not verify is
+  // still refused below, so no unsigned call can change a payout.
+  if (provider.name === "CASHFREE" && !headers.get("x-webhook-signature") && !headers.get("x-webhook-timestamp")) {
+    console.warn("[payouts] CASHFREE unsigned webhook (dashboard test) acknowledged; nothing applied");
+    return { status: 200, body: { ok: true, ignored: "Unsigned call: nothing was applied." } };
+  }
   if (!provider.verifyWebhook(rawBody, headers)) {
     console.error(`[payouts] ${provider.name} webhook signature verification failed`);
     return { status: 401, body: { error: "Invalid signature." } };
