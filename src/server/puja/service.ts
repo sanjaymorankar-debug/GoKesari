@@ -65,7 +65,16 @@ export async function listPujaCategories(client: DbClient = db): Promise<PujaCat
         AND p.is_active AND p.deleted_at IS NULL AND p.approval_status = 'APPROVED')`.mapWith(Number),
     })
     .from(productCategories)
-    .where(and(eq(productCategories.department, PUJA_SHOP_TYPE_KEY), eq(productCategories.isActive, true), isNull(productCategories.deletedAt)))
+    .where(
+      and(
+        eq(productCategories.department, PUJA_SHOP_TYPE_KEY),
+        eq(productCategories.isActive, true),
+        isNull(productCategories.deletedAt),
+        // The grocery storefront's "Pooja Items" section (migration 0247, slug grocery-*) sits under
+        // the Puja department for shop-type reasons, but /puja keeps its own 15 categories.
+        sql`"product_categories"."slug" NOT LIKE 'grocery-%'`,
+      ),
+    )
     .orderBy(asc(productCategories.sortOrder), asc(productCategories.name));
   return rows.map((r) => {
     const def = PUJA_CATEGORIES.find((c) => c.slug === r.slug);
