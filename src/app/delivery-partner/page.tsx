@@ -212,7 +212,13 @@ export default async function DeliveryPartnerStatusPage() {
     <DeliveryPartnerDashboard
       isOnline={partner.isOnline}
       availability={partner.availability}
-      gate={{ allowed: gate.allowed, missing: gate.missing }}
+      gate={{
+        allowed: gate.allowed,
+        missing: gate.missing,
+        kycComplete: gate.kycComplete,
+        docsRequired: gate.policeRequired || gate.characterRequired,
+        emergencyContactMissing: gate.emergencyContactMissing,
+      }}
       activeDelivery={activeDelivery}
       activeReturnPickup={activeReturnPickup}
       earnings={earnings}

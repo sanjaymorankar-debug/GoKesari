@@ -14,6 +14,11 @@ export const dynamic = "force-dynamic";
 
 const T = {
   title: L("Police verification documents", "पुलिस सत्यापन दस्तावेज़", "पोलीस पडताळणी कागदपत्रे"),
+  descriptionOptional: L(
+    "Not needed to deliver with GoKesari. If you have a police verification form or character certificate, you may upload it here. They are stored privately and only GoKesari's verification team can open them.",
+    "GoKesari के साथ डिलीवरी के लिए ज़रूरी नहीं। अगर आपके पास पुलिस सत्यापन फ़ॉर्म या चरित्र प्रमाणपत्र है, तो यहाँ अपलोड कर सकते हैं। ये सुरक्षित रखे जाते हैं और सिर्फ़ GoKesari की सत्यापन टीम इन्हें खोल सकती है।",
+    "GoKesari सोबत डिलिव्हरीसाठी आवश्यक नाही. तुमच्याकडे पोलीस पडताळणी फॉर्म किंवा चारित्र्य प्रमाणपत्र असल्यास इथे अपलोड करू शकता. ते खाजगी ठेवले जातात आणि फक्त GoKesari ची पडताळणी टीम ते उघडू शकते.",
+  ),
   description: L(
     "Step 3 of 3. Upload your police verification form and character certificate. They are stored privately and only GoKesari's verification team can open them.",
     "चरण 3 में से 3। अपना पुलिस सत्यापन फ़ॉर्म और चरित्र प्रमाणपत्र अपलोड करें। ये सुरक्षित रखे जाते हैं और सिर्फ़ GoKesari की सत्यापन टीम इन्हें खोल सकती है।",
@@ -40,7 +45,7 @@ export default async function RiderBackgroundDocsPage() {
     <div className="mx-auto max-w-2xl">
       <PageHeader
         title={tr(T.title, lang)}
-        description={tr(T.description, lang)}
+        description={tr(rule.requirePoliceVerification || rule.requireCharacterCertificate ? T.description : T.descriptionOptional, lang)}
       />
       <RiderBackgroundDocsForm
         documents={documents.map((d) => ({ ...d, createdAt: d.createdAt.toISOString() }))}

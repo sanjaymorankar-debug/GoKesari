@@ -41,7 +41,7 @@ const T = {
   fullName: L("Full name", "पूरा नाम", "पूर्ण नाव"),
   mobile: L("Mobile number", "मोबाइल नंबर", "मोबाइल नंबर"),
   mobileHint: L("10-digit Indian mobile number", "10 अंकों का भारतीय मोबाइल नंबर", "10 अंकी भारतीय मोबाइल नंबर"),
-  email: L("Email", "ईमेल", "ईमेल"),
+  email: L("Email (optional)", "ईमेल (वैकल्पिक)", "ईमेल (ऐच्छिक)"),
   dob: L("Date of birth", "जन्म तिथि", "जन्मतारीख"),
   dobHint: L("You must be 18 or older", "आपकी उम्र 18 साल या उससे ज़्यादा होनी चाहिए", "तुमचे वय 18 किंवा त्याहून जास्त असावे"),
   gender: L("Gender", "लिंग", "लिंग"),
@@ -93,7 +93,7 @@ const T = {
   sendCode: L("Send code by SMS", "SMS से कोड भेजें", "SMS ने कोड पाठवा"),
   codeLabel: L("Code from the SMS", "SMS का कोड", "SMS मधील कोड"),
   verify: L("Verify", "सत्यापित करें", "पडताळा"),
-  verifyEmailFirst: L("Verify your e-mail first", "पहले अपना ई-मेल सत्यापित करें", "आधी तुमचा ई-मेल पडताळा"),
+  verifyEmailFirst: L("Verify your e-mail (optional)", "अपना ई-मेल सत्यापित करें (वैकल्पिक)", "तुमचा ई-मेल पडताळा (ऐच्छिक)"),
 } as const;
 
 const GENDER_TEXT: Record<string, Text> = {
@@ -169,17 +169,23 @@ function locationErrorMessage(error: GeolocationPositionError | null, lang: Lang
 }
 
 /**
- * Gig worker flow, features 1 and 4: personal details, address, vehicle and
- * emergency contact, and the device's current location — the form can't be
- * submitted until location is shared. PAN and Aadhaar are verified on the
+ * Gig worker flow, features 1 and 4: personal details, city and PIN, vehicle
+ * and the device's current location — the form can't be submitted until
+ * location is shared. Owner, 07-Dec-2026 (sign-up cut to 12 items): the mobile
+ * comes from sign-in, e-mail is optional, and house/street and the emergency
+ * contact are no longer asked here (the emergency contact is asked after
+ * approval, before the first Active / Ready). PAN and Aadhaar are verified on the
  * next step (/delivery-partner/kyc), never typed here.
  */
 export function DeliveryPartnerRegisterForm({
   lang = "en",
   referral,
   account,
+  signedInMobile = null,
 }: {
   lang?: Lang;
+  /** Owner, 07-Dec-2026: the mobile the partner signed in with (verified) — shown locked, never typed again. */
+  signedInMobile?: string | null;
   /** Rider App v2 (rule riderReferral on): show the optional referral code, prefilled from ?ref=. */
   referral?: { code: string };
   /**
@@ -269,7 +275,7 @@ export function DeliveryPartnerRegisterForm({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         fullName: get("fullName"),
-        mobile: account ? (verifiedMobile ?? "") : get("mobile"),
+        mobile: account ? (verifiedMobile ?? "") : (signedInMobile ?? get("mobile")),
         email: account ? account.verifiedEmail : get("email") || null,
         ...(account ? { profilePhotoUrl: photoUrl } : {}),
         dateOfBirth: get("dateOfBirth") || null,
@@ -376,9 +382,15 @@ export function DeliveryPartnerRegisterForm({
             )}
           </Field>
         ) : (
-          <Field label={t(T.mobile)} hint={t(T.mobileHint)} error={fe("mobile")}>
-            <input name="mobile" required inputMode="numeric" autoComplete="tel-national" pattern="[6-9][0-9]{9}" maxLength={10} className={inputClass} />
-          </Field>
+          signedInMobile ? (
+            <Field label={t(T.mobileFromAccount)} error={fe("mobile")}>
+              <input value={signedInMobile} readOnly aria-readonly className={`${inputClass} bg-cream-50`} data-testid="rider-mobile-locked" />
+            </Field>
+          ) : (
+            <Field label={t(T.mobile)} hint={t(T.mobileHint)} error={fe("mobile")}>
+              <input name="mobile" required inputMode="numeric" autoComplete="tel-national" pattern="[6-9][0-9]{9}" maxLength={10} className={inputClass} />
+            </Field>
+          )
         )}
         {account ? (
           <Field label={t(T.emailFromAccount)} error={fe("email")}>
@@ -392,7 +404,7 @@ export function DeliveryPartnerRegisterForm({
           </Field>
         ) : (
           <Field label={t(T.email)} error={fe("email")}>
-            <input name="email" type="email" required autoComplete="email" className={inputClass} />
+            <input name="email" type="email" autoComplete="email" className={inputClass} />
           </Field>
         )}
         {account ? (
@@ -419,11 +431,6 @@ export function DeliveryPartnerRegisterForm({
 
         <div className="sm:col-span-2 border-t border-cream-200 pt-4">
           <h2 className="text-sm font-semibold uppercase tracking-wide text-ink-500">{t(T.address)}</h2>
-        </div>
-        <div className="sm:col-span-2">
-          <Field label={t(T.addressLine)} error={fe("addressLine")}>
-            <input name="addressLine" required autoComplete="street-address" className={inputClass} />
-          </Field>
         </div>
         <Field label={t(T.city)} error={fe("addressCity")}>
           <input name="addressCity" required autoComplete="address-level2" className={inputClass} />
@@ -456,20 +463,6 @@ export function DeliveryPartnerRegisterForm({
         </Field>
         <Field label={t(T.licence)}>
           <input name="drivingLicenceNumber" className={inputClass} />
-        </Field>
-        <div />
-
-        <div className="sm:col-span-2 border-t border-cream-200 pt-4">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-ink-500">{t(T.emergency)}</h2>
-        </div>
-        <Field label={t(T.name)} error={fe("emergencyContactName")}>
-          <input name="emergencyContactName" required className={inputClass} />
-        </Field>
-        <Field label={t(T.mobile)} error={fe("emergencyContactMobile")}>
-          <input name="emergencyContactMobile" required inputMode="numeric" maxLength={10} className={inputClass} />
-        </Field>
-        <Field label={t(T.relation)} hint={t(T.relationHint)}>
-          <input name="emergencyContactRelation" className={inputClass} />
         </Field>
         <div />
 
@@ -537,7 +530,7 @@ export function DeliveryPartnerRegisterForm({
           <Button
             type="submit"
             size="lg"
-            disabled={busy || location.kind !== "shared" || (account !== undefined && (!photoUrl || !verifiedMobile || !account.verifiedEmail || photoBusy))}
+            disabled={busy || location.kind !== "shared" || (account !== undefined && (!photoUrl || !verifiedMobile || photoBusy))}
             className="w-full"
           >
             {busy ? t(T.submitting) : location.kind === "shared" ? t(T.submit) : t(T.shareToContinue)}
