@@ -160,6 +160,7 @@ const T = {
   gateTitle: L("Finish verification to go Active or Ready", "सक्रिय या तैयार होने के लिए सत्यापन पूरा करें", "सक्रिय किंवा तयार होण्यासाठी पडताळणी पूर्ण करा"),
   stillNeeded: L("Still needed: {list}.", "अभी बाकी: {list}।", "अजून बाकी: {list}."),
   policeDocs: L("Police verification documents", "पुलिस सत्यापन दस्तावेज़", "पोलीस पडताळणी कागदपत्रे"),
+  emergencyContact: L("Add emergency contact", "आपातकालीन संपर्क जोड़ें", "आपत्कालीन संपर्क जोडा"),
   locBlockedTitle: L("Location is blocked", "लोकेशन बंद है", "लोकेशन बंद आहे"),
   locBlockedBody: L(
     "Nearby offers and live tracking for customers won't work. Allow location for this site in your browser settings, then reload this page.",
@@ -611,7 +612,7 @@ export function DeliveryPartnerDashboard({
   /** Gig worker flow (feature 5): Offline / Active / Ready; only Ready gets new offers. */
   availability?: RiderAvailability;
   /** Gig worker flow: what still blocks Active / Ready (KYC, police verification), unless overridden. */
-  gate?: { allowed: boolean; missing: string[] } | null;
+  gate?: { allowed: boolean; missing: string[]; kycComplete?: boolean; docsRequired?: boolean; emergencyContactMissing?: boolean } | null;
   activeDelivery: ActiveDelivery | null;
   /** A customer return the rider is collecting (goods go back to the shop). */
   activeReturnPickup?: ActiveReturnPickupView | null;
@@ -754,12 +755,22 @@ export function DeliveryPartnerDashboard({
           <Alert tone="warning" title={tr(T.gateTitle, lang)}>
             <p>{tr(T.stillNeeded, lang).replace("{list}", gate.missing.join("; "))}</p>
             <p className="mt-1 flex flex-wrap items-center gap-x-4">
-              <a className="inline-flex min-h-11 min-w-11 items-center font-semibold underline" href="/delivery-partner/kyc">
-                KYC
-              </a>
-              <a className="inline-flex min-h-11 items-center font-semibold underline" href="/delivery-partner/documents">
-                {tr(T.policeDocs, lang)}
-              </a>
+              {gate.kycComplete === false ? (
+                <a className="inline-flex min-h-11 min-w-11 items-center font-semibold underline" href="/delivery-partner/kyc">
+                  KYC
+                </a>
+              ) : null}
+              {/* Owner, 07-Dec-2026: police verification is off; the link shows only when the rule requires a document. */}
+              {gate.docsRequired ? (
+                <a className="inline-flex min-h-11 items-center font-semibold underline" href="/delivery-partner/documents">
+                  {tr(T.policeDocs, lang)}
+                </a>
+              ) : null}
+              {gate.emergencyContactMissing ? (
+                <a className="inline-flex min-h-11 items-center font-semibold underline" href="/delivery-partner/emergency-contacts">
+                  {tr(T.emergencyContact, lang)}
+                </a>
+              ) : null}
             </p>
           </Alert>
         ) : null}

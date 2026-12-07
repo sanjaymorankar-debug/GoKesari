@@ -52,6 +52,11 @@ const T = {
     "पुढे, तुमचा पोलीस पडताळणी फॉर्म आणि चारित्र्य प्रमाणपत्र इथून अपलोड करा:",
   ),
   documents: L("Documents", "दस्तावेज़", "कागदपत्रे"),
+  kycDoneNext: L(
+    "Your application is with our team now. You'll be told once it's approved.",
+    "आपका आवेदन अब हमारी टीम के पास है। मंज़ूरी मिलते ही आपको बताया जाएगा।",
+    "तुमचा अर्ज आता आमच्या टीमकडे आहे. मंजूर झाल्यावर तुम्हाला कळवले जाईल.",
+  ),
 } as const;
 
 const STATUS_TEXT: Record<RiderKycStatus, Text> = {
@@ -128,11 +133,14 @@ export function RiderKycForm({
   pan,
   aadhaar,
   aadhaarMethod = "digilocker",
+  docsStep = false,
   lang = "en",
 }: {
   pan: KycCheckProps | null;
   aadhaar: KycCheckProps | null;
   aadhaarMethod?: "digilocker" | "okyc_legacy";
+  /** Rule riderVerification requires a police document (owner, 07-Dec-2026: off — KYC is the last step). */
+  docsStep?: boolean;
   lang?: Lang;
 }) {
   const t = (text: Text) => tr(text, lang);
@@ -347,11 +355,17 @@ export function RiderKycForm({
       {error ? <Alert tone="danger">{error}</Alert> : null}
       {panDone && aadhaarDone ? (
         <Alert tone="success" title={t(T.kycComplete)}>
-          {t(T.nextUpload)}{" "}
-          <a className="font-medium underline" href="/delivery-partner/documents">
-            {t(T.documents)}
-          </a>
-          .
+          {docsStep ? (
+            <>
+              {t(T.nextUpload)}{" "}
+              <a className="font-medium underline" href="/delivery-partner/documents">
+                {t(T.documents)}
+              </a>
+              .
+            </>
+          ) : (
+            t(T.kycDoneNext)
+          )}
         </Alert>
       ) : null}
     </div>
