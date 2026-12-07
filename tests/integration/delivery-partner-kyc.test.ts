@@ -90,6 +90,9 @@ const baseInput = {
   fullName: "Ravi Kumar",
   mobile: "9876543210",
   vehicleType: "MOTORCYCLE" as const,
+  // Owner, 07-Dec-2026: going Active / Ready needs an emergency contact.
+  emergencyContactName: "Sunita Kumar",
+  emergencyContactMobile: "9822012345",
 };
 
 const ENCRYPTED_COLUMN = (field: KycField) => `${field}Encrypted` as const;
@@ -122,6 +125,8 @@ async function seedLegacyPartner(userId: string, overrides: Partial<typeof deliv
       fullName: "Legacy Rider",
       mobile: "9123456780",
       vehicleType: "MOTORCYCLE",
+      emergencyContactName: "Sunita Kumar",
+      emergencyContactMobile: "9822012345",
       status: "APPROVED",
       ...KYC,
       ...overrides,

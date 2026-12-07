@@ -79,8 +79,9 @@ const blank = (value: string | null | undefined) => !value?.trim();
 
 /**
  * Field errors for a registration. `required` (the registration form and
- * API) makes every field of the brief mandatory; without it only the format
- * of what was given is checked.
+ * API) makes the sign-up items mandatory (name, mobile, date of birth, gender,
+ * city, PIN, vehicle and its number, location); without it only the format of
+ * what was given is checked.
  */
 export function checkRegistrationDetails(
   input: RegistrationDetailsInput,
@@ -91,7 +92,9 @@ export function checkRegistrationDetails(
     if (options.required && blank(value)) errors[field] = message;
   };
 
-  need("email", input.email, REGISTRATION_MESSAGES.email);
+  // Owner, 07-Dec-2026 (rider sign-up cut to 12 items): e-mail, house/street and the emergency contact
+  // are no longer asked at sign-up. The format of whatever is given is still checked; the emergency
+  // contact is asked after approval, before the partner's first Active / Ready (getAvailabilityGate).
   if (!blank(input.email) && !isEmail(input.email!.trim())) errors.email = REGISTRATION_MESSAGES.email;
 
   need("dateOfBirth", input.dateOfBirth, REGISTRATION_MESSAGES.dateOfBirth);
@@ -105,7 +108,6 @@ export function checkRegistrationDetails(
   need("gender", input.gender, REGISTRATION_MESSAGES.gender);
   if (!blank(input.gender) && !(RIDER_GENDER_KEYS as readonly string[]).includes(input.gender!)) errors.gender = REGISTRATION_MESSAGES.gender;
 
-  need("addressLine", input.addressLine, REGISTRATION_MESSAGES.addressLine);
   if (!blank(input.addressLine) && input.addressLine!.trim().length < 5) errors.addressLine = REGISTRATION_MESSAGES.addressLine;
   need("addressCity", input.addressCity, REGISTRATION_MESSAGES.addressCity);
   need("addressPincode", input.addressPincode, REGISTRATION_MESSAGES.addressPincode);
@@ -119,8 +121,9 @@ export function checkRegistrationDetails(
     if (!checked.ok) errors.vehicleRegistrationNumber = checked.error;
   }
 
-  need("emergencyContactName", input.emergencyContactName, REGISTRATION_MESSAGES.emergencyName);
-  need("emergencyContactMobile", input.emergencyContactMobile, REGISTRATION_MESSAGES.emergencyMobile);
+  // Given at all → both halves needed.
+  if (!blank(input.emergencyContactMobile) && blank(input.emergencyContactName)) errors.emergencyContactName = REGISTRATION_MESSAGES.emergencyName;
+  if (!blank(input.emergencyContactName) && blank(input.emergencyContactMobile)) errors.emergencyContactMobile = REGISTRATION_MESSAGES.emergencyMobile;
   if (!blank(input.emergencyContactMobile)) {
     const emergency = input.emergencyContactMobile!.trim();
     if (!isIndianMobile(emergency)) errors.emergencyContactMobile = REGISTRATION_MESSAGES.emergencyMobile;
