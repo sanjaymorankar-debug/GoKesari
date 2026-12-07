@@ -54,6 +54,11 @@ jobs:
             echo "::warning::CF_PAYOUT_SANDBOX_PUBLIC_KEY is not set: Cashfree will refuse requests unless the runner's IP is allow-listed."
           fi
 
+      - name: Public key fingerprint (to compare with the downloaded .pem)
+        if: env.CF_PAYOUT_SANDBOX_PUBLIC_KEY != ''
+        run: |
+          printf '%s' "$CF_PAYOUT_SANDBOX_PUBLIC_KEY" | sed 's/\\n/\n/g' | grep -v -- '-----' | tr -d ' \r\n' | sha256sum | cut -c1-16
+
       - uses: actions/checkout@v5
 
       - uses: actions/setup-node@v5
