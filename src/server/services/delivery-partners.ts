@@ -130,6 +130,20 @@ function validate(input: RegisterDeliveryPartnerInput, options: RegisterOptions 
 
 const clean = (value: string | null | undefined) => value?.trim() || null;
 
+/**
+ * Owner, 07-Dec-2026: the account's verified Indian mobile (10 digits), which fills the rider
+ * sign-up instead of being typed again; null when the account has none (e.g. e-mail sign-in).
+ */
+export async function verifiedAccountMobile(userId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ phoneE164: users.phoneE164, phoneVerifiedAt: users.phoneVerifiedAt })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  const digits = row?.phoneVerifiedAt && row.phoneE164?.startsWith("+91") ? row.phoneE164.slice(3) : null;
+  return digits && /^[6-9]\d{9}$/.test(digits) ? digits : null;
+}
+
 export const RIDER_FLOW_F11_MESSAGES = {
   photo: "Add your photo — a clear photo of your face.",
   mobile: "Use your account's mobile number, verified with an SMS code.",
@@ -621,6 +635,8 @@ export interface AvailabilityGate {
   /** Rule riderVerification: the police verification form / character certificate is required (owner, 01-Dec-2026: both off by default). */
   policeRequired: boolean;
   characterRequired: boolean;
+  /** Owner, 07-Dec-2026: no longer asked at sign-up, so asked here, before the first Active / Ready. */
+  emergencyContactMissing: boolean;
   /** What is still needed, in the partner's words. */
   missing: string[];
 }
@@ -632,7 +648,9 @@ export interface AvailabilityGate {
  * unless rule riderVerification.gateAvailability is off or an admin overrode
  * the gate for this partner.
  */
-export async function getAvailabilityGate(partner: Pick<DeliveryPartner, "id" | "availabilityOverrideAt">): Promise<AvailabilityGate> {
+export async function getAvailabilityGate(
+  partner: Pick<DeliveryPartner, "id" | "availabilityOverrideAt" | "emergencyContactName" | "emergencyContactMobile">,
+): Promise<AvailabilityGate> {
   const rule = await getRule("riderVerification");
   // Imported lazily, like the offer withdrawal: both modules read deliveryPartners.
   const [{ isRiderKycComplete }, { isRiderBackgroundApproved }] = await Promise.all([import("./rider-kyc"), import("./rider-background-docs")]);
@@ -651,14 +669,20 @@ export async function getAvailabilityGate(partner: Pick<DeliveryPartner, "id" | 
           : "character certificate approved",
     );
   }
+  // Owner, 07-Dec-2026: the emergency contact moved from sign-up to here. A safety item the
+  // partner adds in seconds, so it holds even with the gate off or overridden.
+  const emergencyContactMissing = !partner.emergencyContactName?.trim() || !partner.emergencyContactMobile?.trim();
+  const verificationOk = !rule.gateAvailability || overridden || missing.length === 0;
+  if (emergencyContactMissing) missing.push("an emergency contact");
   return {
-    allowed: !rule.gateAvailability || overridden || missing.length === 0,
+    allowed: verificationOk && !emergencyContactMissing,
     enforced: rule.gateAvailability,
     overridden,
     kycComplete,
     backgroundApproved,
     policeRequired: rule.requirePoliceVerification,
     characterRequired: rule.requireCharacterCertificate,
+    emergencyContactMissing,
     missing,
   };
 }

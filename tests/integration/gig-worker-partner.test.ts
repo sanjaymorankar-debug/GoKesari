@@ -32,7 +32,7 @@ import { POST as panRoute } from "@/app/api/delivery-partner/me/kyc/pan/route";
 import { decryptSecret } from "@/lib/pan-crypto";
 import { resetRateLimits } from "@/server/api/rate-limit";
 import { db } from "@/server/db";
-import { auditLogs, deliveryPartnerBackgroundDocs, deliveryPartnerKycChecks, deliveryPartners } from "@/server/db/schema";
+import { auditLogs, deliveryPartnerBackgroundDocs, deliveryPartnerKycChecks, deliveryPartners, users } from "@/server/db/schema";
 import { decideMockDigilocker, MOCK_AADHAAR_OTP } from "@/server/kyc/adapters/mock";
 import {
   approveDeliveryPartner,
@@ -114,14 +114,18 @@ beforeEach(async () => {
 /* ---------------------------------------------------------- feature 1 */
 
 describe("feature 1 — registration with personal details", () => {
-  it("the API needs every detail of the brief, each with its own field message", async () => {
+  it("the API needs the 12-item sign-up details, each with its own field message (owner, 07-Dec-2026)", async () => {
     const applicant = await createUser({ role: "CUSTOMER" });
     signInAs(applicant, "CUSTOMER");
     const missing = await call(registerRoute, "/api/delivery-partner", { method: "POST", body: base });
     expect(missing.status).toBe(422);
     const fields = missing.body.error.details.fields;
-    for (const field of ["email", "dateOfBirth", "gender", "addressLine", "addressCity", "addressPincode", "vehicleRegistrationNumber", "emergencyContactName", "emergencyContactMobile", "location"]) {
+    for (const field of ["dateOfBirth", "gender", "addressCity", "addressPincode", "vehicleRegistrationNumber", "location"]) {
       expect(fields[field], field).toEqual(expect.any(String));
+    }
+    // No longer asked at sign-up: e-mail, house/street, emergency contact.
+    for (const field of ["email", "addressLine", "emergencyContactName", "emergencyContactMobile"]) {
+      expect(fields[field], field).toBeUndefined();
     }
 
     const ok = await call(registerRoute, "/api/delivery-partner", { method: "POST", body: { ...base, ...FULL_RIDER_REGISTRATION } });
@@ -137,6 +141,26 @@ describe("feature 1 — registration with personal details", () => {
       vehicleRegistrationNumber: "MH12 AB 1234",
       emergencyContactName: "Sunita Kumar",
       emergencyContactMobile: "9822012345",
+    });
+  });
+
+  it("signs up without e-mail, house/street or emergency contact, and uses the account's verified mobile (owner, 07-Dec-2026)", async () => {
+    const applicant = await createUser({ role: "CUSTOMER", mobile: "9811122233" });
+    await db.update(users).set({ phoneVerifiedAt: new Date() }).where(eq(users.id, applicant.id));
+    signInAs(applicant, "CUSTOMER");
+    const { email: _e, addressLine: _a, emergencyContactName: _n, emergencyContactMobile: _m, ...minimal } = FULL_RIDER_REGISTRATION;
+    const res = await call(registerRoute, "/api/delivery-partner", { method: "POST", body: { ...base, mobile: "9876543210", ...minimal } });
+    expect(res.status).toBe(201);
+    const [row] = await db.select().from(deliveryPartners).where(eq(deliveryPartners.id, res.body.id));
+    expect(row).toMatchObject({ mobile: "9811122233", email: null, addressLine: null, emergencyContactName: null, emergencyContactMobile: null });
+  });
+
+  it("an emergency contact given at sign-up still needs both name and mobile", async () => {
+    const user = await createUser();
+    const { emergencyContactMobile: _m, ...noMobile } = FULL_RIDER_REGISTRATION;
+    await expect(registerDeliveryPartner(user.id, { ...base, ...noMobile }, { required: true })).rejects.toMatchObject({
+      status: 422,
+      details: { fields: { emergencyContactMobile: expect.any(String) } },
     });
   });
 
@@ -421,6 +445,18 @@ describe("feature 5 — Offline / Active / Ready toggle", () => {
     const started = await startMyAadhaarDigilocker(user.id, { consentGiven: true });
     decideMockDigilocker(new URL(started.url!).searchParams.get("session")!, "approve");
     await syncMyAadhaarDigilocker(user.id);
+    expect((await goOnline(user.id, 18.52, 73.85, "READY")).availability).toBe("READY");
+  });
+
+  it("an approved partner without an emergency contact must add one before going Ready, even with the gate off (owner, 07-Dec-2026)", async () => {
+    const { user, partner, adminActor } = await approvedRider();
+    await setRule("riderVerification", { gateAvailability: false }, adminActor);
+    await db.update(deliveryPartners).set({ emergencyContactName: null, emergencyContactMobile: null }).where(eq(deliveryPartners.id, partner.id));
+    const gate = await getAvailabilityGate((await db.query.deliveryPartners.findFirst({ where: eq(deliveryPartners.id, partner.id) }))!);
+    expect(gate).toMatchObject({ allowed: false, emergencyContactMissing: true });
+    expect(gate.missing).toContain("an emergency contact");
+    await expect(goOnline(user.id, 18.52, 73.85, "READY")).rejects.toMatchObject({ status: expect.any(Number) });
+    await db.update(deliveryPartners).set({ emergencyContactName: "Sunita Kumar", emergencyContactMobile: "9822012345" }).where(eq(deliveryPartners.id, partner.id));
     expect((await goOnline(user.id, 18.52, 73.85, "READY")).availability).toBe("READY");
   });
 

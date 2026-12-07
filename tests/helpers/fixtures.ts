@@ -446,6 +446,9 @@ export async function createDeliveryPartner(
       userId,
       fullName: "Test Rider",
       mobile: "9876543210",
+      // Owner, 07-Dec-2026: going Active / Ready needs an emergency contact (every rider registered before had one).
+      emergencyContactName: "Sunita Kumar",
+      emergencyContactMobile: "9822012345",
       vehicleType: overrides.vehicleType ?? "MOTORCYCLE",
       status: overrides.status ?? "APPROVED",
       isOnline: overrides.isOnline ?? false,
