@@ -523,6 +523,17 @@ export interface WebhookResult {
   body: Record<string, unknown>;
 }
 
+/** Cashfree's dashboard webhook test: no signature or timestamp header, and a LOW_BALANCE_ALERT body. */
+function isUnsignedCashfreeTestPing(rawBody: string, headers: Headers): boolean {
+  if (headers.get("x-webhook-signature") || headers.get("x-webhook-timestamp")) return false;
+  try {
+    const body = JSON.parse(rawBody) as { type?: unknown };
+    return typeof body.type === "string" && body.type.toUpperCase() === "LOW_BALANCE_ALERT";
+  } catch {
+    return false;
+  }
+}
+
 /**
  * A provider's webhook: signature (and, for Cashfree, freshness) over the raw
  * body first, then the event is matched to its payout — a shop payout item, a
@@ -537,12 +548,12 @@ export async function handlePayoutWebhook(providerParam: string, rawBody: string
   const provider = getPayoutProvider(providerParam);
   if (!provider) return { status: 404, body: { error: "Unknown payout provider." } };
   if (!provider.isConfigured()) return { status: 503, body: { error: "Payout provider not configured." } };
-  // Cashfree's dashboard "Test & Add Webhook" sends its check with no signature
-  // headers at all and saves the URL only on a 200 (seen 07-Dec-2026). Answer
-  // it 200 and apply nothing. A call with a signature that does not verify is
-  // still refused below, so no unsigned call can change a payout.
-  if (provider.name === "CASHFREE" && !headers.get("x-webhook-signature") && !headers.get("x-webhook-timestamp")) {
-    console.warn("[payouts] CASHFREE unsigned webhook (dashboard test) acknowledged; nothing applied");
+  // Cashfree's dashboard "Test & Add Webhook" sends a LOW_BALANCE_ALERT with no
+  // signature headers at all and saves the URL only on a 200 (seen 07-Dec-2026).
+  // Only that call is answered 200, and nothing is applied. Any other unsigned
+  // call, and any call whose signature does not verify, is refused below.
+  if (provider.name === "CASHFREE" && isUnsignedCashfreeTestPing(rawBody, headers)) {
+    console.warn("[payouts] CASHFREE unsigned LOW_BALANCE_ALERT (dashboard test) acknowledged; nothing applied");
     return { status: 200, body: { ok: true, ignored: "Unsigned call: nothing was applied." } };
   }
   if (!provider.verifyWebhook(rawBody, headers)) {
