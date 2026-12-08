@@ -42,7 +42,7 @@ export interface ScheduledSlotOptions {
   slots: ScheduledSlot[];
 }
 
-type ShopHours = Pick<Shop, "openingHours" | "preparationTimeMinutes" | "deliveryAvailable">;
+type ShopHours = Pick<Shop, "openingHours" | "preparationTimeMinutes" | "deliveryAvailable"> & Partial<Pick<Shop, "deliveryHours">>;
 type Rule = Awaited<ReturnType<typeof getRule<"scheduledSlots">>>;
 
 /** Every slot of `date` the shop's hours allow, ignoring time and capacity. */
@@ -50,8 +50,10 @@ function slotsOfDay(shop: ShopHours, date: IsoDate, rule: Rule): { key: string; 
   const weekday = new Date(istMidnightMs(date) + 330 * 60_000).getUTCDay();
   let open = toMinutes(rule.defaultOpen);
   let close = toMinutes(rule.defaultClose);
-  if (shop.openingHours.length > 0) {
-    const entry = shop.openingHours.find((h) => h.day === weekday);
+  // Owner 08-Dec-2026: a shop's delivery hours, when set, decide the slots instead of its opening hours.
+  const hours = shop.deliveryHours?.length ? shop.deliveryHours : shop.openingHours;
+  if (hours.length > 0) {
+    const entry = hours.find((h) => h.day === weekday);
     if (!entry || entry.closed) return [];
     open = toMinutes(entry.open);
     close = toMinutes(entry.close);

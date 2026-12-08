@@ -499,7 +499,7 @@ export default async function ShopManagePage({
             />
           </div>
           <div className="mb-8">
-            <ShopSettingsForm shopId={shop.id} initialHours={shop.openingHours} />
+            <ShopSettingsForm shopId={shop.id} initialHours={shop.openingHours} initialDeliveryHours={shop.deliveryHours} />
           </div>
           <div className="mb-8">
             <ShopCustomerContactForm shopId={shop.id} initial={{ contactPhone: shop.contactPhone, whatsappNumber: shop.whatsappNumber }} />

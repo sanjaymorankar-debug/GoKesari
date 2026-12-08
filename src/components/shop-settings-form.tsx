@@ -22,9 +22,12 @@ export interface OpeningHour {
 export function ShopSettingsForm({
   shopId,
   initialHours,
+  initialDeliveryHours = [],
 }: {
   shopId: string;
   initialHours: OpeningHour[];
+  /** Owner 08-Dec-2026: delivery time, separate from shop time; [] = deliver whenever open. */
+  initialDeliveryHours?: OpeningHour[];
 }) {
   const router = useRouter();
   const [hours, setHours] = useState<OpeningHour[]>(() => {
@@ -72,6 +75,7 @@ export function ShopSettingsForm({
   }
 
   return (
+    <div className="space-y-4">
     <Card className="p-4">
       <h2 className="mb-1 text-lg font-semibold text-ink-900">Shop time</h2>
       <p className="mb-3 text-sm text-ink-500">
@@ -125,6 +129,104 @@ export function ShopSettingsForm({
       <div className="mt-4 flex items-center gap-3">
         <Button disabled={busy} onClick={save}>
           {busy ? "Saving…" : "Save shop time"}
+        </Button>
+        {saved ? <span className="text-xs text-leaf-700">Saved.</span> : null}
+      </div>
+    </Card>
+    <DeliveryTimeCard shopId={shopId} initial={initialDeliveryHours} />
+    </div>
+  );
+}
+
+/**
+ * Owner 08-Dec-2026: "Delivery time" — a shop may stay open (e.g. 24 hours)
+ * but deliver only between two times. One window for every day; unticked =
+ * deliver whenever the shop is open. Outside it customers can only pick up.
+ */
+function DeliveryTimeCard({ shopId, initial }: { shopId: string; initial: OpeningHour[] }) {
+  const router = useRouter();
+  const first = initial.find((h) => !h.closed);
+  const [limited, setLimited] = useState(initial.length > 0);
+  const [from, setFrom] = useState(first?.open ?? "09:00");
+  const [to, setTo] = useState(first?.close ?? "21:00");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  async function save() {
+    if (limited && (!from || !to || from === to)) {
+      setError("Set different start and end times for delivery.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    setSaved(false);
+    const deliveryHours = limited ? Array.from({ length: 7 }, (_, day) => ({ day, open: from, close: to })) : [];
+    const response = await fetch(`/api/shops/${shopId}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ deliveryHours }),
+    });
+    setBusy(false);
+    if (!response.ok) {
+      const payload = await response.json().catch(() => null);
+      setError(payload?.error?.message ?? "Could not save delivery time.");
+      return;
+    }
+    setSaved(true);
+    router.refresh();
+  }
+
+  return (
+    <Card className="p-4" data-testid="delivery-time-card">
+      <h2 className="mb-1 text-lg font-semibold text-ink-900">Delivery time</h2>
+      <p className="mb-3 text-sm text-ink-500">
+        Deliver only between these times, every day. Outside them customers can still order for pickup.
+      </p>
+      <label className="flex items-center gap-2 text-sm text-ink-700">
+        <input
+          type="checkbox"
+          checked={limited}
+          onChange={(e) => {
+            setLimited(e.target.checked);
+            setSaved(false);
+          }}
+        />
+        Deliver only at set times
+      </label>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <input
+          type="time"
+          value={from}
+          disabled={!limited}
+          onChange={(e) => {
+            setFrom(e.target.value);
+            setSaved(false);
+          }}
+          className="rounded-lg border border-cream-200 px-2 py-1 text-sm disabled:opacity-50"
+          aria-label="Delivery starts"
+        />
+        <span className="text-ink-500">–</span>
+        <input
+          type="time"
+          value={to}
+          disabled={!limited}
+          onChange={(e) => {
+            setTo(e.target.value);
+            setSaved(false);
+          }}
+          className="rounded-lg border border-cream-200 px-2 py-1 text-sm disabled:opacity-50"
+          aria-label="Delivery ends"
+        />
+      </div>
+      {error ? (
+        <div className="mt-3">
+          <Alert tone="danger">{error}</Alert>
+        </div>
+      ) : null}
+      <div className="mt-4 flex items-center gap-3">
+        <Button disabled={busy} onClick={save}>
+          {busy ? "Saving…" : "Save delivery time"}
         </Button>
         {saved ? <span className="text-xs text-leaf-700">Saved.</span> : null}
       </div>

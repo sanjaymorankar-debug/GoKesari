@@ -912,6 +912,18 @@ export const shops = pgTable(
       >()
       .notNull()
       .default([]),
+    /**
+     * Owner 08-Dec-2026: delivery time, separate from shop time. Same shape as
+     * `openingHours`; empty = the shop delivers whenever it is open. Outside
+     * these hours a delivery order is refused (pickup still works) and
+     * scheduled delivery slots stay inside them (lib/shop-hours.ts).
+     */
+    deliveryHours: jsonb("delivery_hours")
+      .$type<
+        { day: number; open: string; close: string; closed?: boolean }[]
+      >()
+      .notNull()
+      .default([]),
     deliveryAvailable: boolean("delivery_available").notNull().default(false),
     /** The shop accepts cash on delivery (GS-030) — opt-in, within the platform's COD limits. */
     codEnabled: boolean("cod_enabled").notNull().default(false),

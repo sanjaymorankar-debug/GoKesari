@@ -31,7 +31,7 @@ import { canTransition } from "@/lib/state-machines";
 import { can, PERMISSIONS } from "@/server/authz/permissions";
 import { formatPaise, formatQuantity, lineTotalPaise, sumPaise } from "@/lib/money";
 import { milliToStockUnits, quantityToMilli } from "@/lib/stock-quantity";
-import { formatShopTime, isShopOpenNow, nextOpeningAt } from "@/lib/shop-hours";
+import { deliveryHoursSummary, formatShopTime, isDeliveryOpenNow, isShopOpenNow, nextDeliveryAt, nextOpeningAt } from "@/lib/shop-hours";
 import { db, type DbClient } from "@/server/db";
 import { together } from "@/server/db/together";
 import {
@@ -486,6 +486,18 @@ export async function checkout(input: CheckoutInput): Promise<CheckoutResult> {
       // docs/identity-verification-2026-11: a shop whose owner is past the identity grace period takes no new orders.
       await assertShopIdentityAllowsOrders(shopRow.id);
       assertMinimumOrder(shopRow, group.subtotalPaise, addressSnapshot != null || (addressLater && shopRow.deliveryAvailable));
+      // Owner 08-Dec-2026: outside the shop's delivery hours a delivery order is refused; pickup still works, and a
+      // scheduled delivery with a chosen time is checked against the same hours when its slot is booked.
+      const deliveredOrder = !input.pickupAtShop && shopRow.deliveryAvailable && (addressSnapshot != null || addressLater);
+      const scheduledTime = input.deliveryWindows?.[shopRow.id] === "SCHEDULED" && Boolean(input.scheduledSlots?.[shopRow.id]);
+      if (deliveredOrder && !scheduledTime && !isDeliveryOpenNow(shopRow, checkedAt)) {
+        const next = nextDeliveryAt(shopRow, checkedAt);
+        throw conflict(
+          `${shopRow.name} delivers only at set times (${deliveryHoursSummary(shopRow, checkedAt) ?? "none today"}). ` +
+            `Pick the order up from the shop${next ? `, or order for delivery from ${formatShopTime(next)}` : ""}.`,
+          { deliveryClosedShopId: shopRow.id },
+        );
+      }
     }
   }
 
