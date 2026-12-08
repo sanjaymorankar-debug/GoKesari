@@ -150,11 +150,14 @@ qa("SC-36", "release check on both sites: the same suite commit ran on staging a
   if (!staging.length || !production.length) blocked(`needs collected runs of both sites (have staging ${staging.length}, production ${production.length})`);
   const common = staging.map((r) => r.run.suiteCommit).filter((c) => production.some((p) => p.run.suiteCommit === c));
   expect(common.length, "a suite commit with a run on both sites").toBeGreaterThan(0);
-  const both = production.filter((p) => common.includes(p.run.suiteCommit)).at(-1)!;
+  // The fullest production run of a shared suite commit: a targeted guest run (a few new-feature checks, or a
+  // recorded hand result) on the same commit is not the release check (Fix #809).
+  const guestCount = (run: RunFile) => run.results.filter((r) => r.tier === "guest").length;
+  const both = production.filter((p) => common.includes(p.run.suiteCommit)).sort((a, b) => guestCount(b) - guestCount(a))[0]!;
   const guestRows = both.results.filter((r) => r.tier === "guest");
   expect(guestRows.length, "production-safe checks ran on production").toBeGreaterThan(20);
   expect(both.results.filter((r) => r.tier !== "guest").every((r) => r.status === "skipped"), "nothing but the guest tier ran on production").toBe(true);
-  return `suite ${common.at(-1)}: staging and production runs; ${guestRows.length} production-safe checks on production`;
+  return `suite ${both.run.suiteCommit}: staging and production runs; ${guestRows.length} production-safe checks on production`;
 });
 
 qa("SC-37", "signed-in staging run: the agent's sessions worked and signed-in checks passed there", async () => {
