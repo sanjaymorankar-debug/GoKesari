@@ -10,6 +10,10 @@ export const PAY_BUTTON_LABELS: Record<CheckoutPaymentChoice, string> = {
   ONLINE: "Pay online",
 };
 
-export function payButtonLabel(choice: CheckoutPaymentChoice, busy = false): string {
-  return busy ? "Placing order…" : PAY_BUTTON_LABELS[choice];
+/** D-182 (QA 07-Dec-2026): a cash order picked up at the shop is paid at the counter, not "on delivery". */
+export const PAY_CASH_AT_SHOP_LABEL = "Place order — pay cash at the shop";
+
+export function payButtonLabel(choice: CheckoutPaymentChoice, busy = false, pickupAtShop = false): string {
+  if (busy) return "Placing order…";
+  return choice === "COD" && pickupAtShop ? PAY_CASH_AT_SHOP_LABEL : PAY_BUTTON_LABELS[choice];
 }

@@ -191,9 +191,11 @@ const T = {
 } as const;
 
 /** The pay button's words (lib/checkout-payment.ts) in each language. */
-const PAY_LABEL: Record<"WALLET" | "COD" | "ONLINE", Text> = {
+const PAY_LABEL: Record<"WALLET" | "COD" | "COD_PICKUP" | "ONLINE", Text> = {
   WALLET: L("Pay from wallet", "वॉलेट से भुगतान करें", "वॉलेटमधून पैसे द्या"),
   COD: L("Place order — pay cash on delivery", "ऑर्डर करें — डिलीवरी पर नकद दें", "ऑर्डर द्या — डिलिव्हरीवेळी रोख द्या"),
+  /** D-182: cash paid at the shop's counter for a pickup order. */
+  COD_PICKUP: L("Place order — pay cash at the shop", "ऑर्डर करें — दुकान पर नकद दें", "ऑर्डर द्या — दुकानात रोख द्या"),
   ONLINE: L("Pay online", "ऑनलाइन भुगतान करें", "ऑनलाइन पेमेंट करा"),
 };
 
@@ -1175,10 +1177,10 @@ export function CartView({
                 {choiceMissing
                   ? "Choose how to pay"
                   : lang === "en"
-                  ? payButtonLabel(payingCod ? "COD" : payingOnline ? "ONLINE" : "WALLET", busy)
+                  ? payButtonLabel(payingCod ? "COD" : payingOnline ? "ONLINE" : "WALLET", busy, codPickupChosen)
                   : busy
                     ? tr(T.placing, lang)
-                    : tr(PAY_LABEL[payingCod ? "COD" : payingOnline ? "ONLINE" : "WALLET"], lang)}
+                    : tr(PAY_LABEL[payingCod ? (codPickupChosen ? "COD_PICKUP" : "COD") : payingOnline ? "ONLINE" : "WALLET"], lang)}
               </Button>
             ) : (
               <LinkButton href="/wallet" className="w-full justify-center">
