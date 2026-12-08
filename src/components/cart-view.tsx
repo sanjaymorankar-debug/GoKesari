@@ -25,7 +25,7 @@ import { payButtonLabel } from "@/lib/checkout-payment";
 import { HOME } from "@/lib/home-i18n";
 import { formatQuantity } from "@/lib/money";
 import { quantityToMilli, roundStock } from "@/lib/stock-quantity";
-import { formatShopTime, isShopOpenNow, nextOpeningAt } from "@/lib/shop-hours";
+import { formatShopTime, isDeliveryOpenNow, isShopOpenNow, nextOpeningAt } from "@/lib/shop-hours";
 import type { CartSummary } from "@/server/services/cart";
 import type { CartIssue, ShopCartCheck } from "@/server/services/cart-validation";
 import { ConfirmButton } from "@/components/confirm-button";
@@ -422,7 +422,8 @@ export function CartView({
   const codPossible = codUnavailableReason == null && !buyerShopId;
   const payingCod = paymentMethod === "COD" && codPossible;
   // docs/ux-audit-2026-11 (A3): every shop in the cart is pickup-only — no address, no delivery note, a pickup time.
-  const pickupOnly = Boolean(ux?.checkoutPayments) && !buyerShopId && cart.groups.length > 0 && cart.groups.every((g) => !g.shop.deliveryAvailable);
+  // Owner 08-Dec-2026: a shop outside its delivery hours counts as pickup-only until delivery starts again.
+  const pickupOnly = Boolean(ux?.checkoutPayments) && !buyerShopId && cart.groups.length > 0 && cart.groups.every((g) => !g.shop.deliveryAvailable || !isDeliveryOpenNow(g.shop));
   const codPickupChosen = payingCod && (pickupOnly || (!addressId && codPickup));
   const codNeedsAddress = payingCod && !pickupOnly && !addressId && !codPickup;
   // batch-2026-10 WS-A: personal orders only, like cash on delivery.

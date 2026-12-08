@@ -1,6 +1,6 @@
 import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { Icon } from "@/components/board/icons";
-import { shopHoursLabel } from "@/lib/shop-hours";
+import { deliveryHoursLabel, deliveryHoursSummary, isDeliveryOpenNow, shopHoursLabel } from "@/lib/shop-hours";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 
@@ -106,6 +106,9 @@ export default async function ShopPage({
   });
 
   const open = isShopOpenNow(shop);
+  // Owner 08-Dec-2026: delivery time, separate from shop time (null = delivers whenever open).
+  const deliveryHours = shop.deliveryAvailable ? deliveryHoursSummary(shop) : null;
+  const deliveringNow = isDeliveryOpenNow(shop);
   // Products are grouped by category, per §16 — generic across all 44 shop
   // types rather than assuming dairy/bakery.
   const activeCategory = shopQuery ? "" : (activeEntry?.categoryName ?? "");
@@ -133,7 +136,9 @@ export default async function ShopPage({
             ) : (
               <Badge tone="danger">Closed</Badge>
             )}
-            {shop.deliveryAvailable ? <Badge tone="info">Delivery</Badge> : null}
+            {shop.deliveryAvailable ? (
+              deliveringNow ? <Badge tone="info">Delivery</Badge> : <Badge>Pickup only now</Badge>
+            ) : null}
           </div>
 
           <h1 className="text-2xl font-semibold text-ink-900">{shop.name}</h1>
@@ -151,6 +156,7 @@ export default async function ShopPage({
                   shop.freeDeliveryAbovePaise ? `, free above ₹${(shop.freeDeliveryAbovePaise / 100).toFixed(0)}` : ""
                 }`
               : "Pickup only"}
+            {deliveryHours ? ` · Delivery hours ${deliveryHours}` : null}
             {/* Shown before the cart refuses a smaller order (TC-DISC-013). */}
             {shop.minOrderPaise > 0 ? ` · Minimum order ₹${(shop.minOrderPaise / 100).toFixed(0)}` : null}
           </p>
@@ -164,7 +170,15 @@ export default async function ShopPage({
                 </div>
                 <div className="rounded-[14px] border border-[#F1E4D6] bg-white p-2">
                   <p className="text-xs text-[#57534E]">{shop.deliveryAvailable ? "Delivery" : "Pickup"}</p>
-                  <p className="text-sm font-bold text-[#1C1917]">{shop.preparationTimeMinutes ? `Ready in ~${shop.preparationTimeMinutes} min` : shop.deliveryAvailable ? "Same day" : "At the shop"}</p>
+                  <p className="text-sm font-bold text-[#1C1917]">
+                    {deliveryHours
+                      ? deliveryHoursLabel(shop)
+                      : shop.preparationTimeMinutes
+                        ? `Ready in ~${shop.preparationTimeMinutes} min`
+                        : shop.deliveryAvailable
+                          ? "Same day"
+                          : "At the shop"}
+                  </p>
                 </div>
                 <div className="rounded-[14px] border border-[#F1E4D6] bg-white p-2">
                   <p className="text-xs text-[#57534E]">Pay</p>
@@ -258,6 +272,7 @@ export default async function ShopPage({
                         : ""
                     }`
                   : "Pickup only"}
+                {deliveryHours ? `; delivery hours ${deliveryHours}` : null}
                 {shop.minOrderPaise > 0 ? `; minimum order ₹${(shop.minOrderPaise / 100).toFixed(0)}` : null}
               </dd>
             </div>
