@@ -2078,15 +2078,17 @@
     {
       "id": "D-137",
       "title": "Nearby shops page shifts its layout on a phone (CLS 0.33; good is ≤ 0.1)",
-      "cases": [],
+      "cases": [
+        "TC-RGR-004"
+      ],
       "severity": "Low",
       "found": "2026-11-04 UX/QA audit (Staging, Mobile web)",
       "actual": "Pixel 7, 4G profile, location allowed: open https://test.gokesari.com/shops/nearby.",
       "expected": "Reserve the list's space while the location resolves. Production measured 0.00 (location not resolved there), so check again after the next release.",
       "fix": "The location card keeps the same height before and after the position is known, and the results area keeps its room (min 60svh) while the position and the shops load. Measured locally on 19-Nov-2026 (Pixel 7 profile, location shared, 4 shops): CLS 0.0088 and 0.00 (was 0.33 on staging). Unit tests tests/unit/r2-quick-defects-2026-11-19.test.ts; integration tests tests/integration/r2-quick-defects-2026-11-19.test.ts.",
-      "status": "Fixed (re-test pending)",
+      "status": "Open",
       "fixedIn": "Release R2 (branch fix/r2-quick-defects-2026-11-19), 19-Nov-2026",
-      "retest": ""
+      "retest": " | 08-Dec-2026 gokesari.com and test.gokesari.com: CLS 0.0108 (3 shifts) — far better than 0.33 and inside Google's \"good\" 0.1, but over the suite's 0.01 target; owner to decide whether 0.01 stays the target."
     },
     {
       "id": "D-138",
@@ -3342,6 +3344,128 @@
       "status": "Not a defect",
       "fixedIn": "",
       "retest": ""
+    },
+    {
+      "id": "D-183",
+      "title": "New write routes check the request body before the caller's role or shop: a customer / another shop's owner gets 422 instead of 403 (same pattern as D-170)",
+      "cases": [
+        "TC-RBAC-003",
+        "TC-RBAC-004",
+        "TC-RBAC-005"
+      ],
+      "severity": "Low",
+      "found": "test.gokesari.com feature verification run, 08-Dec-2026 (10.51–13.01 IST)",
+      "actual": "PUT /api/admin/dealers/regional-admins answers 422 VALIDATION_FAILED to a signed-in customer and shop owner (the ADMIN check is inside setRegionScope, after parseBody). POST /api/shops/[id]/product-setup/listings/delete, …/restore, PATCH …/listings/origin and POST /api/shops/[id]/hidden-items answer 422 with an empty body to the owner of another shop (assertCanManageShopCategories runs after parseBody).",
+      "expected": "403 before the body is read (rule since D-01 / D-170). No data was changed or shown — the role / shop check still refuses a valid body.",
+      "fix": "Move the ADMIN check and the shop-access check before parseBody in those routes (#726, #727, #786 and the hidden-items route).",
+      "status": "Open",
+      "fixedIn": "",
+      "retest": ""
+    },
+    {
+      "id": "D-184",
+      "title": "Dealer team: a team lead could be downgraded to agent while an agent still reported to him (needs confirmation)",
+      "cases": [
+        "TC-OV2-065"
+      ],
+      "severity": "Medium",
+      "found": "test.gokesari.com feature verification run, 08-Dec-2026 (10.51–13.01 IST)",
+      "actual": "POST team action downgrade for the TC-OV2-062 team lead answered 200 {member:{id}} where 409 was expected; the TC-OV2-063 agent had not been reassigned yet.",
+      "expected": "Downgrade refused (409) while agents report to the team lead (owner rule 26-Nov-2026); allowed after they are reassigned.",
+      "fix": "Confirm from the run's data that the agent's parent was the lead; if so, add the 'agents report to him' check to the downgrade action.",
+      "status": "Open",
+      "fixedIn": "",
+      "retest": ""
+    },
+    {
+      "id": "D-185",
+      "title": "Cancelling an order did not end its delivery assignment (needs confirmation)",
+      "cases": [
+        "TC-ORD-008"
+      ],
+      "severity": "Medium",
+      "found": "test.gokesari.com feature verification run, 08-Dec-2026 (10.51–13.01 IST)",
+      "actual": "After the order was cancelled its delivery_orders row stayed open (cancelledAt null) — the check expected no live assignment.",
+      "expected": "Cancel ends the delivery assignment and tells the rider (event-driven order flow).",
+      "fix": "Check the cancel path with the delivery options / HDMS flags on (staging): the assignment may now come from the options list rather than the rider search.",
+      "status": "Open",
+      "fixedIn": "",
+      "retest": ""
+    },
+    {
+      "id": "D-186",
+      "title": "Delivery-location dialog: the PIN code box is not found by its label (keyboard / keypad check)",
+      "cases": [
+        "TC-FLD-126"
+      ],
+      "severity": "Low",
+      "found": "test.gokesari.com feature verification run, 08-Dec-2026 (10.51–13.01 IST)",
+      "actual": "getByRole('dialog', {name: /delivery location/}).getByRole('textbox', {name: /PIN code/}) not found within 30 s.",
+      "expected": "The dialog has a PIN code field with an accessible label and a numeric keypad on phones.",
+      "fix": "Look at the run's screenshot; if the dialog changed in the UX audit (#707 / #708), restore the label or update the check.",
+      "status": "Open",
+      "fixedIn": "",
+      "retest": ""
+    },
+    {
+      "id": "E-51",
+      "title": "Staging rider test account cannot go Ready: an emergency contact is now required (#807)",
+      "cases": [
+        "TC-DEL-001",
+        "TC-DEL-019",
+        "TC-FUL-006",
+        "TC-SUP-008",
+        "TC-RET-002"
+      ],
+      "severity": "High",
+      "found": "test.gokesari.com feature verification run, 08-Dec-2026 (10.51–13.01 IST)",
+      "actual": "[rider-ready] sanjaymorankar+gk-rider@gmail.com: HTTP 409 'You can switch to Ready once you have: PAN and Aadhaar verified (KYC); an emergency contact.' 38 rows blocked waiting for a rider offer (75 s each).",
+      "expected": "The staging test rider has KYC and an emergency contact, so the delivery chain can be tested.",
+      "fix": "Give the staging rider an emergency contact (and KYC if missing) — world repair or by hand with the owner's OK.",
+      "status": "Open",
+      "fixedIn": "",
+      "retest": ""
+    },
+    {
+      "id": "E-52",
+      "title": "QA suite out of date for the shop order board (ON on staging since #784): fulfilment checks look for the old order list",
+      "cases": [
+        "TC-FUL-001",
+        "TC-FUL-002",
+        "TC-FUL-003",
+        "TC-FUL-004",
+        "TC-FUL-005",
+        "TC-FUL-006",
+        "TC-FUL-007",
+        "TC-FUL-008",
+        "TC-FUL-011",
+        "TC-FUL-013",
+        "TC-FLD-084",
+        "TC-SPI-008"
+      ],
+      "severity": "Medium",
+      "found": "test.gokesari.com feature verification run, 08-Dec-2026 (10.51–13.01 IST)",
+      "actual": "The checks open /shop/orders?status=new|packing and look for getByTestId('shop-order'); with shop_order_board_enabled the page shows stage tabs (?stage=) and board cards.",
+      "expected": "Checks follow the board when the flag is on (TC-SOB-001…003 already do) and the old list when it is off.",
+      "fix": "tests/qa/lib/flows.ts / orders-fulfil.spec.ts: detect the board (data-testid=board-search) and use ?stage= and the card's next-step button.",
+      "status": "Open",
+      "fixedIn": "",
+      "retest": ""
+    },
+    {
+      "id": "E-53",
+      "title": "QA suite: TC-SREF-002 expected /signin for a guest's /r/ link on production; since onboarding v2 a guest goes to the home page",
+      "cases": [
+        "TC-SREF-002"
+      ],
+      "severity": "Low",
+      "found": "gokesari.com guest run, 08-Dec-2026 10.41–11.05 IST",
+      "actual": "/r/SHOPAB2CD → 307 Location '/' on gokesari.com (originalLink: onboarding v2 never sends a guest to sign in; the code is remembered in the cookie).",
+      "expected": "The check accepts '/', /signin (flow_f1) or /refer.",
+      "fix": "tests/qa/guest/dealer-tiered.spec.ts — expectation updated.",
+      "status": "Fixed - retest passed",
+      "fixedIn": "qa/feature-verification-2026-12-08",
+      "retest": "08-Dec-2026 12.40 IST gokesari.com: pass (307 → /)"
     }
   ]
 }

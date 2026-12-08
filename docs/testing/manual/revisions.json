@@ -18,5 +18,10 @@
   "version": "2.1",
   "date": "2026-11-23",
   "change": "Results of the P0 run of the 23-Nov cases on test.gokesari.com (23.31-23.58 IST): of the 99 new P0 cases 11 pass, 22 pass in part, 1 fails (TC-STAFF-059, D-160, fixed in PR #520), 5 are blocked by missing staging data and 60 wait for an owner decision or access (reasons in Remarks). Defects D-159 to D-161 logged; TC-VPA-002 corrected."
+ },
+ {
+  "version": "3.0",
+  "date": "2026-12-08",
+  "change": "Brings the workbook up to the plan of 08-Dec-2026: the 252 cases of the 07-Dec register (#809: UX audit, delivery partner hub, staff duty, shop software import, dealer platform, Shadowfax, test-site sign-in relax, pickup, e-mail-first sign-in, registration trial / tick box / skip products, franchise EMI, dealer statements, grocery, products, Made in India, order board, Tally / Shoper, riders and Hyperlocal, admin fixes) and 55 cases + 4 journeys (SC-65 to SC-68) for what that register did not cover: sign-in e-mail link and profile mobile, shop registration v3 (referral fixed, flat fee), fee pay later, Ask fee, many GSTINs, seller undertaking, policy re-consent, identity verification, COD needs an address, delivery hours, guest cart, price comparison off, order board flow, Rider App v2 and 12-item sign-up, dealer promotion, super franchisee, referral-moves switch, dealer payout bank, flows v3 waves 1-5, tax register, seller SLA. Cases added since 23-Nov without a scenario are grouped (29 scenarios). Results of the 08-Dec runs on gokesari.com (guest) and test.gokesari.com."
  }
 ]

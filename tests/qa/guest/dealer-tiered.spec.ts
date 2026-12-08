@@ -38,8 +38,10 @@ qa("TC-SREF-002", "/r/SHOP… goes to Add my shop with the code where shop refer
     const res = await call(guest, "GET", "/r/SHOPAB2CD");
     expect([302, 303, 307, 308], `status ${res.status}`).toContain(res.status);
     if (IS_PROD) {
-      // Rule shopReferrals off on gokesari.com: unchanged behaviour (sign in, the code remembered for a customer).
-      expect(res.location ?? "").toMatch(/\/signin|\/refer/);
+      // Rule shopReferrals off on gokesari.com: the customer flow (the code remembered for a customer).
+      // Since onboarding v2 (#624) a guest is never sent to sign in from a link: the home page, or
+      // /signin?ref= when flow_f1 is on (src/app/r/[code]/route.ts originalLink).
+      expect(res.location ?? "").toMatch(/^\/$|\/signin|\/refer/);
     } else {
       expect(res.location ?? "").toContain("/shop/register?ref=SHOPAB2CD");
     }
