@@ -15,7 +15,7 @@
  */
 import { inArray } from "drizzle-orm";
 
-import { formatShopTime, isShopOpenNow, nextOpeningAt } from "@/lib/shop-hours";
+import { deliveryHoursSummary, formatShopTime, isDeliveryOpenNow, isShopOpenNow, nextDeliveryAt, nextOpeningAt } from "@/lib/shop-hours";
 import type { CustomerLocation } from "@/lib/location";
 import { db } from "@/server/db";
 import { shops } from "@/server/db/schema";
@@ -28,7 +28,9 @@ export type CartIssueCode =
   | "SHOP_UNAVAILABLE"
   | "ITEMS_UNAVAILABLE"
   | "BELOW_MINIMUM"
-  | "SHOP_CLOSED_NOW";
+  | "SHOP_CLOSED_NOW"
+  /** Owner 08-Dec-2026: outside the shop's delivery hours — pickup only until delivery starts. */
+  | "DELIVERY_CLOSED_NOW";
 
 export type CartIssueAction =
   | "CHANGE_ADDRESS"
@@ -132,6 +134,16 @@ export function checkShopForLocation(
       code: "SHOP_CLOSED_NOW",
       blocking: false,
       message: `${shop.name} might be closed right now${opens ? ` (opens ${formatShopTime(opens)})` : ""}. You can still place the order — it may be processed once the shop opens, and you will be asked to confirm.`,
+      action: "NONE",
+    });
+  }
+
+  if (purchasable.length > 0 && shop.deliveryAvailable && !isDeliveryOpenNow(shop, now)) {
+    const next = nextDeliveryAt(shop, now);
+    issues.push({
+      code: "DELIVERY_CLOSED_NOW",
+      blocking: false,
+      message: `${shop.name} delivers only at set times (${deliveryHoursSummary(shop, now) ?? "none today"}). Right now you can pick the order up from the shop${next ? ` — delivery starts again ${formatShopTime(next)}` : ""}.`,
       action: "NONE",
     });
   }
