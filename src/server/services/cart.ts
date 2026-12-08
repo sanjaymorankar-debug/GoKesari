@@ -81,6 +81,7 @@ export interface CartShopGroup {
     | "freeDeliveryAbovePaise"
     | "status"
     | "openingHours"
+    | "deliveryHours"
   >;
   lines: CartLine[];
   subtotalPaise: number;
@@ -489,6 +490,7 @@ export async function priceLines(rows: LineToPrice[]): Promise<Omit<CartSummary,
           freeDeliveryAbovePaise: row.shop.freeDeliveryAbovePaise,
           status: row.shop.status,
           openingHours: row.shop.openingHours,
+          deliveryHours: row.shop.deliveryHours,
         },
         lines: [],
         subtotalPaise: 0,

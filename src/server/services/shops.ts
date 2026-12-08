@@ -224,6 +224,7 @@ const publicShopColumns = {
   classification: shops.classification,
   deliveryAvailable: shops.deliveryAvailable,
   openingHours: shops.openingHours,
+  deliveryHours: shops.deliveryHours,
   ratingAvgX100: shops.ratingAvgX100,
   ratingCount: shops.ratingCount,
 };
@@ -1445,6 +1446,8 @@ export interface UpdateShopInput {
   logoUrl?: string | null;
   photos?: string[];
   openingHours?: { day: number; open: string; close: string; closed?: boolean }[];
+  /** Owner 08-Dec-2026: delivery time, separate from shop time; [] = deliver whenever open. */
+  deliveryHours?: { day: number; open: string; close: string; closed?: boolean }[];
   deliveryAvailable?: boolean;
   /** Onboarding Phase 2 "How you deliver": sets delivery on (own staff / partners) or off (pickup only). */
   deliveryChoice?: ShopDeliveryChoice;
@@ -1565,6 +1568,7 @@ export async function updateShop(
     entityId: shopId,
     previousValue: {
       openingHours: current.openingHours,
+      ...(input.deliveryHours !== undefined ? { deliveryHours: current.deliveryHours } : {}),
       shopType: current.shopType,
       serviceRadiusKm: current.serviceRadiusKm,
       deliveryPincodes: current.deliveryPincodes,
@@ -1580,6 +1584,7 @@ export async function updateShop(
     },
     newValue: {
       openingHours: updated.openingHours,
+      ...(input.deliveryHours !== undefined ? { deliveryHours: updated.deliveryHours } : {}),
       shopType: updated.shopType,
       serviceRadiusKm: updated.serviceRadiusKm,
       deliveryPincodes: updated.deliveryPincodes,
