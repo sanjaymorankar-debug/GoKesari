@@ -8,6 +8,7 @@
  * value's own type (number, list). `{{a ?? b}}` falls back to b (a path or a 'quoted text') when a is empty.
  * `{"$each": "items", "$item": {...}}` repeats the inner template for every item ({{item.name}} …).
  * Paths into a partner's reply use dots and [index]: "data.list[0].rate".
+ * Webhook field paths may list fallbacks with "??": "cancel_reason_text ?? reason_text" (first one present).
  */
 import { z } from "zod";
 

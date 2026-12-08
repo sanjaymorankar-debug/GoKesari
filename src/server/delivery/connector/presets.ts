@@ -606,11 +606,15 @@ function shadowfaxHyperlocal(env: "staging" | "production"): ConnectorPreset {
                   order_value: "{{order.valueRupees}}",
                   paid: "{{order.paidText}}",
                   lm_distance: "{{order.distanceKm}}",
+                  // Return to the shop (RTS): the rider may mark the order undelivered and bring the goods
+                  // (and any cash) back: CANCELLED_BY_CUSTOMER, then RETURNED_TO_SELLER.
+                  allow_undelivered: true,
+                  rts_required: true,
                 },
                 pickup_details: {
                   name: "{{pickup.name}}",
                   contact_number: "{{pickup.phone10}}",
-                  address: "{{pickup.address}}",
+                  address: "{{pickup.address255}}",
                   city: "{{pickup.city ?? drop.city}}",
                   latitude: "{{pickup.lat}}",
                   longitude: "{{pickup.lng}}",
@@ -618,7 +622,7 @@ function shadowfaxHyperlocal(env: "staging" | "production"): ConnectorPreset {
                 drop_details: {
                   name: "{{drop.name}}",
                   contact_number: "{{drop.phone10}}",
-                  address: "{{drop.address}}",
+                  address: "{{drop.address255}}",
                   city: "{{drop.city ?? pickup.city}}",
                   latitude: "{{drop.lat}}",
                   longitude: "{{drop.lng}}",
@@ -673,7 +677,8 @@ function shadowfaxHyperlocal(env: "staging" | "production"): ConnectorPreset {
         lng: "rider_longitude",
         eta: "drop_eta",
         etaUnit: "MINUTES",
-        reason: "cancel_reason_text",
+        // CANCELLED sends cancel_reason_text; CANCELLED_BY_CUSTOMER (refused at the door) sends reason_text.
+        reason: "cancel_reason_text ?? reason_text",
       },
     },
   };
