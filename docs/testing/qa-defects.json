@@ -3273,9 +3273,9 @@
       "found": "07-Dec-2026 QA register update: staging 07-Dec-2026 10.33 IST, build 89bed8b4 (docs/testing/qa-runs/2026-12-07-staging-new-features-2026-12-07.json)",
       "actual": "Shop A set to pickup-only with cash on; cart → checkout, pickup time chosen, 'Pay cash at the shop' selected: the button reads \"Place order — pay cash on delivery\" (the cash option itself is labelled correctly)",
       "expected": "For a pickup order paid in cash the button speaks of paying at the shop (e.g. 'Place order — pay cash at the shop'), not 'cash on delivery'",
-      "fix": "src/components/cart-view.tsx PAY_LABEL.COD is used for every cash order; pick a pickup label when the cart is pickup-only / pickupAtShop",
-      "status": "Open",
-      "fixedIn": "",
+      "fix": "src/components/cart-view.tsx PAY_LABEL.COD is used for every cash order; pick a pickup label when the cart is pickup-only / pickupAtShop. Done in #814: payButtonLabel(choice, busy, pickupAtShop) and PAY_LABEL.COD_PICKUP read \"Place order — pay cash at the shop\" when codPickupChosen",
+      "status": "Fixed (re-test pending)",
+      "fixedIn": "#814",
       "retest": ""
     },
     {
