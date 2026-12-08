@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Alert, Button, Card } from "@/components/ui";
+import { L, tr, type Lang } from "@/lib/board/i18n";
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
@@ -23,11 +24,13 @@ export function ShopSettingsForm({
   shopId,
   initialHours,
   initialDeliveryHours = [],
+  lang = "en",
 }: {
   shopId: string;
   initialHours: OpeningHour[];
   /** Owner 08-Dec-2026: delivery time, separate from shop time; [] = deliver whenever open. */
   initialDeliveryHours?: OpeningHour[];
+  lang?: Lang;
 }) {
   const router = useRouter();
   const [hours, setHours] = useState<OpeningHour[]>(() => {
@@ -133,17 +136,40 @@ export function ShopSettingsForm({
         {saved ? <span className="text-xs text-leaf-700">Saved.</span> : null}
       </div>
     </Card>
-    <DeliveryTimeCard shopId={shopId} initial={initialDeliveryHours} />
+    <DeliveryTimeCard shopId={shopId} initial={initialDeliveryHours} lang={lang} />
     </div>
   );
 }
 
+const DT = {
+  title: L("Delivery time", "डिलीवरी का समय", "डिलिव्हरीची वेळ"),
+  intro: L(
+    "Choose when you deliver. Outside these times customers can still order for pickup.",
+    "चुनें कि आप कब डिलीवरी करते हैं। इस समय के बाहर ग्राहक पिकअप के लिए ऑर्डर कर सकते हैं।",
+    "तुम्ही कधी डिलिव्हरी करता ते निवडा. या वेळेबाहेर ग्राहक पिकअपसाठी ऑर्डर करू शकतात.",
+  ),
+  off: L("Off — deliver whenever the shop is open", "बंद — दुकान खुली हो तब कभी भी डिलीवरी", "बंद — दुकान उघडे असेल तेव्हा कधीही डिलिव्हरी"),
+  on: L("Deliver only between these times, every day", "हर दिन केवल इस समय के बीच डिलीवरी", "दररोज फक्त या वेळेत डिलिव्हरी"),
+  from: L("Delivery starts", "डिलीवरी शुरू", "डिलिव्हरी सुरू"),
+  to: L("Delivery ends", "डिलीवरी बंद", "डिलिव्हरी बंद"),
+  same: L(
+    "Set different start and end times for delivery.",
+    "डिलीवरी शुरू और बंद होने का समय अलग-अलग रखें।",
+    "डिलिव्हरी सुरू आणि बंद होण्याची वेळ वेगवेगळी ठेवा.",
+  ),
+  failed: L("Could not save delivery time.", "डिलीवरी का समय सेव नहीं हो सका।", "डिलिव्हरीची वेळ सेव्ह झाली नाही."),
+  save: L("Save delivery time", "डिलीवरी का समय सेव करें", "डिलिव्हरीची वेळ सेव्ह करा"),
+  saving: L("Saving…", "सेव हो रहा है…", "सेव्ह होत आहे…"),
+  saved: L("Saved.", "सेव हो गया।", "सेव्ह झाले."),
+};
+
 /**
  * Owner 08-Dec-2026: "Delivery time" — a shop may stay open (e.g. 24 hours)
- * but deliver only between two times. One window for every day; unticked =
+ * but deliver only between two times. One window for every day; "Off" =
  * deliver whenever the shop is open. Outside it customers can only pick up.
+ * Saved by anyone with settings.edit on the shop (PATCH /api/shops/{id}).
  */
-function DeliveryTimeCard({ shopId, initial }: { shopId: string; initial: OpeningHour[] }) {
+function DeliveryTimeCard({ shopId, initial, lang }: { shopId: string; initial: OpeningHour[]; lang: Lang }) {
   const router = useRouter();
   const first = initial.find((h) => !h.closed);
   const [limited, setLimited] = useState(initial.length > 0);
@@ -155,7 +181,7 @@ function DeliveryTimeCard({ shopId, initial }: { shopId: string; initial: Openin
 
   async function save() {
     if (limited && (!from || !to || from === to)) {
-      setError("Set different start and end times for delivery.");
+      setError(tr(DT.same, lang));
       return;
     }
     setBusy(true);
@@ -170,30 +196,32 @@ function DeliveryTimeCard({ shopId, initial }: { shopId: string; initial: Openin
     setBusy(false);
     if (!response.ok) {
       const payload = await response.json().catch(() => null);
-      setError(payload?.error?.message ?? "Could not save delivery time.");
+      setError(payload?.error?.message ?? tr(DT.failed, lang));
       return;
     }
     setSaved(true);
     router.refresh();
   }
 
+  const choose = (value: boolean) => {
+    setLimited(value);
+    setSaved(false);
+  };
+
   return (
     <Card className="p-4" data-testid="delivery-time-card">
-      <h2 className="mb-1 text-lg font-semibold text-ink-900">Delivery time</h2>
-      <p className="mb-3 text-sm text-ink-500">
-        Deliver only between these times, every day. Outside them customers can still order for pickup.
-      </p>
-      <label className="flex items-center gap-2 text-sm text-ink-700">
-        <input
-          type="checkbox"
-          checked={limited}
-          onChange={(e) => {
-            setLimited(e.target.checked);
-            setSaved(false);
-          }}
-        />
-        Deliver only at set times
-      </label>
+      <h2 className="mb-1 text-lg font-semibold text-ink-900">{tr(DT.title, lang)}</h2>
+      <p className="mb-3 text-sm text-ink-500">{tr(DT.intro, lang)}</p>
+      <div className="space-y-2 text-sm text-ink-700">
+        <label className="flex items-center gap-2">
+          <input type="radio" name={`delivery-time-${shopId}`} checked={!limited} onChange={() => choose(false)} />
+          {tr(DT.off, lang)}
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="radio" name={`delivery-time-${shopId}`} checked={limited} onChange={() => choose(true)} />
+          {tr(DT.on, lang)}
+        </label>
+      </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <input
           type="time"
@@ -204,7 +232,7 @@ function DeliveryTimeCard({ shopId, initial }: { shopId: string; initial: Openin
             setSaved(false);
           }}
           className="rounded-lg border border-cream-200 px-2 py-1 text-sm disabled:opacity-50"
-          aria-label="Delivery starts"
+          aria-label={tr(DT.from, lang)}
         />
         <span className="text-ink-500">–</span>
         <input
@@ -216,7 +244,7 @@ function DeliveryTimeCard({ shopId, initial }: { shopId: string; initial: Openin
             setSaved(false);
           }}
           className="rounded-lg border border-cream-200 px-2 py-1 text-sm disabled:opacity-50"
-          aria-label="Delivery ends"
+          aria-label={tr(DT.to, lang)}
         />
       </div>
       {error ? (
@@ -226,9 +254,9 @@ function DeliveryTimeCard({ shopId, initial }: { shopId: string; initial: Openin
       ) : null}
       <div className="mt-4 flex items-center gap-3">
         <Button disabled={busy} onClick={save}>
-          {busy ? "Saving…" : "Save delivery time"}
+          {busy ? tr(DT.saving, lang) : tr(DT.save, lang)}
         </Button>
-        {saved ? <span className="text-xs text-leaf-700">Saved.</span> : null}
+        {saved ? <span className="text-xs text-leaf-700">{tr(DT.saved, lang)}</span> : null}
       </div>
     </Card>
   );
