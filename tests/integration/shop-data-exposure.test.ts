@@ -90,6 +90,7 @@ const PUBLIC_SHOP_KEYS = [
   "classification",
   "deliveryAvailable",
   "openingHours",
+  "deliveryHours",
   "ratingAvgX100",
   "ratingCount",
 ].sort();
