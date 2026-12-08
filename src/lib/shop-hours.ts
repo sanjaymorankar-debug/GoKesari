@@ -76,7 +76,11 @@ export function nextOpeningAt(shop: Pick<Shop, "openingHours">, now: Date = new 
   const hours = shop.openingHours;
   if (!hours || hours.length === 0) return null;
   if (isShopOpenNow(shop, now)) return null;
+  return nextStartIn(hours, now);
+}
 
+/** The next start of `hours` after now (a week ahead at most), or null when no day is open. */
+function nextStartIn(hours: DayHours[], now: Date): Date | null {
   const clock = istClock(now);
   for (let offset = 0; offset <= 7; offset++) {
     const entry = hours.find((h) => h.day === (clock.day + offset) % 7);
@@ -86,6 +90,55 @@ export function nextOpeningAt(shop: Pick<Shop, "openingHours">, now: Date = new 
     return new Date(clock.midnightMs + offset * DAY_MS + openMinutes * 60_000);
   }
   return null;
+}
+
+type DeliveryHoursShop = { deliveryHours?: DayHours[] | null };
+
+/**
+ * Owner 08-Dec-2026: delivery time, separate from shop time. True when the
+ * shop has no delivery hours set (it delivers whenever it is open) or now is
+ * inside them. Pickup is never limited by this.
+ */
+export function isDeliveryOpenNow(shop: DeliveryHoursShop, now: Date = new Date()): boolean {
+  const hours = shop.deliveryHours;
+  if (!hours || hours.length === 0) return true;
+  return openHoursNow(hours, now) !== null;
+}
+
+/** When delivery next starts, or null when it is on now / no delivery day is set. */
+export function nextDeliveryAt(shop: DeliveryHoursShop, now: Date = new Date()): Date | null {
+  const hours = shop.deliveryHours;
+  if (!hours || hours.length === 0 || isDeliveryOpenNow(shop, now)) return null;
+  return nextStartIn(hours, now);
+}
+
+/**
+ * "9 AM–9 PM" when every day has the same delivery time, else today's
+ * ("Mon 9 AM–9 PM"); null when the shop has no delivery hours set.
+ */
+export function deliveryHoursSummary(shop: DeliveryHoursShop, now: Date = new Date()): string | null {
+  const hours = shop.deliveryHours;
+  if (!hours || hours.length === 0) return null;
+  const open = hours.filter((h) => !h.closed);
+  if (open.length === 7 && open.every((h) => h.open === open[0].open && h.close === open[0].close)) {
+    return `${formatClock(open[0].open)}–${formatClock(open[0].close)}`;
+  }
+  const today = hours.find((h) => h.day === istClock(now).day);
+  if (!today || today.closed) return "No delivery today";
+  return `Today ${formatClock(today.open)}–${formatClock(today.close)}`;
+}
+
+/**
+ * The customer-facing delivery line: null with no delivery hours set,
+ * "Delivery till 9 PM" inside them, "Pickup only now · delivery from Tue 9:00 AM" outside.
+ */
+export function deliveryHoursLabel(shop: DeliveryHoursShop, now: Date = new Date()): string | null {
+  const hours = shop.deliveryHours;
+  if (!hours || hours.length === 0) return null;
+  const current = openHoursNow(hours, now);
+  if (current) return `Delivery till ${formatClock(current.close)}`;
+  const next = nextStartIn(hours, now);
+  return next ? `Pickup only now · delivery from ${formatShopTime(next)}` : "Pickup only · no delivery days set";
 }
 
 /** "Fri 9:00 AM" in IST — deterministic, so server and browser render the same text. */
