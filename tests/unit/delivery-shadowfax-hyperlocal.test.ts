@@ -160,7 +160,7 @@ describe("Shadowfax Hyperlocal through the universal connector", () => {
     expect(seen[0].url).toBe("https://hlbackend.staging.shadowfax.in/api/v2/orders/");
     expect(seen[0].body).toEqual({
       client_code: "GKMERCH01",
-      order_details: { client_order_id: "GK-2001", order_value: 540, paid: "false", lm_distance: 4.3 },
+      order_details: { client_order_id: "GK-2001", order_value: 540, paid: "false", lm_distance: 4.3, allow_undelivered: true, rts_required: true },
       pickup_details: { name: "Kesari Store", contact_number: "9822012345", address: "12 Baner Road, Pune", city: "Pune", latitude: 18.56, longitude: 73.78 },
       // The customer's address had no city: the shop's city is used (Shadowfax requires one).
       drop_details: { name: "Asha", contact_number: "9822054321", address: "5 Aundh Road, Pune", city: "Pune", latitude: 18.558, longitude: 73.807 },
@@ -171,6 +171,15 @@ describe("Shadowfax Hyperlocal through the universal connector", () => {
     });
     // No documented duplicate-order protection: a booking is never blindly repeated.
     expect(adapter.bookRetrySafe).toBe(false);
+  });
+
+  it("cuts addresses to Shadowfax's 255-character limit", async () => {
+    const { seen, fetchFn } = fakeShadowfax();
+    const long = "Flat 4, ".repeat(40); // 320 characters
+    await adapterWith(fetchFn).book(ctx, { ...req, drop: { ...req.drop, address: long } });
+    const drop = seen[0].body!.drop_details as Record<string, unknown>;
+    expect(drop.address).toBe(long.slice(0, 255));
+    expect((seen[0].body!.pickup_details as Record<string, unknown>).address).toBe("12 Baner Road, Pune");
   });
 
   it("a refused order (HTTP 400) is a refusal, so the next option is tried", async () => {
@@ -253,6 +262,11 @@ describe("Shadowfax Hyperlocal callbacks", () => {
       etaMinutes: 20,
       reason: "Rider Not Available or is Late",
     });
+  });
+
+  it("keep the reason of a refusal at the door (sent as reason_text, not cancel_reason_text)", () => {
+    const e = connectorParseWebhook(hl, body("CANCELLED_BY_CUSTOMER", { reason: 5, reason_text: "Damaged products" })).events[0];
+    expect(e).toMatchObject({ status: "RETURNING", reason: "Damaged products" });
   });
 
   it("a repeated callback (same order, same status) has the same event id, so it is applied once", () => {
