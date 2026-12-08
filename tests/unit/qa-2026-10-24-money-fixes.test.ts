@@ -84,6 +84,10 @@ describe("cart: the pay button and the payment radios", () => {
     expect(payButtonLabel("COD")).toBe("Place order — pay cash on delivery");
     expect(payButtonLabel("WALLET")).toBe("Pay from wallet");
     expect(payButtonLabel("ONLINE", true)).toBe("Placing order…");
+    // D-182: a cash order picked up at the shop is not "on delivery".
+    expect(payButtonLabel("COD", false, true)).toBe("Place order — pay cash at the shop");
+    expect(payButtonLabel("ONLINE", false, true)).toBe("Pay online");
+    expect(payButtonLabel("COD", true, true)).toBe("Placing order…");
     expect(new Set(Object.values(PAY_BUTTON_LABELS)).size).toBe(3);
   });
 
