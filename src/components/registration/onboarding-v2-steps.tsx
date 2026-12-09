@@ -12,7 +12,7 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { AgreementsSigner } from "@/components/agreements/agreements-signer";
 import { SellerUndertakingClauses } from "@/components/legal/seller-undertaking-clauses";
-import { Alert, Badge, Button, Card, Field, inputClass } from "@/components/ui";
+import { Alert, Badge, Button, Card, Field, inputClass, signatureInputClass } from "@/components/ui";
 import { SELLER_TERMS_ACCEPT_TEXT, SELLER_UNDERTAKING_PROMISE, SELLER_UNDERTAKING_TITLE } from "@/lib/legal/seller-undertaking";
 import { SELLER_VERIFICATION_CONSENT_TEXT } from "@/lib/kyc/consent";
 import { extractLicenceFields } from "@/lib/onboarding-v2/licence-ocr";
@@ -835,9 +835,32 @@ export function V3AgreementStep({ v2, busy, fields, send, ownerName }: { v2: V2S
           remind me by e-mail and my shop can be paused if they are not uploaded by then.
         </span>
       </label>
-      <Field label="Your full name (your signature on the agreement)" error={fields.signerName}>
-        <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" data-testid="v3-agreement-name" />
+      <Field label="✍️ Your full name (your signature on the agreement)" error={fields.signerName}>
+        <input
+          className={signatureInputClass(name.trim().length >= 3)}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="Enter your name to accept the agreement"
+          autoComplete="name"
+          autoCapitalize="words"
+          enterKeyHint="done"
+          aria-required="true"
+          data-testid="v3-agreement-name"
+        />
       </Field>
+      {!allTicked ? (
+        <p className="text-sm text-amber-800" data-testid="v3-agreement-missing">
+          To accept:{" "}
+          {[
+            docs.some((d) => !ticked[d.docType]) ? "tick each agreement" : null,
+            !policies || !undertaking || !licences ? "tick the three promises" : null,
+            name.trim().length < 3 ? "enter your full name above" : null,
+          ]
+            .filter(Boolean)
+            .join(", ")}
+          .
+        </p>
+      ) : null}
       <Button
         className="w-full"
         disabled={busy || !allTicked}
