@@ -12,10 +12,23 @@
  *
  * Taxes: GST collected on the fees (GoKesari pays it to the government), and the TDS actually deducted from the
  * dealer's and the super dealer's payouts paid in the period (whole payouts — a super dealer's payout covers his
- * whole team). Amounts are accrual-dated (created_at / paid_at / delivered_at in the period). A shop counts for the
- * dealer it is with now. Read-only.
+ * whole team). A shop counts for the dealer it is with now. Read-only.
+ *
+ * Dates (owner, 09-Dec-2026): every amount is counted on the date it was earned, on the same basis as the fees —
+ * fees by payment date, order commission by delivery date, and commission by EARNED_AT below: a one-time fee
+ * commission (and the super franchisee's share of a shop's fee) on the date that fee was paid, a renewal commission on
+ * its renewal payment's date, everything else (monthly order shares, bonuses, adjustments) on its ledger date (the
+ * monthly ones are already dated inside their month). So a commission booked late (back-filled after a shop moved to
+ * the dealer) lands in the month the fee came in, next to that fee. Reversed entries never count.
+ *
+ * A super franchisee chosen as the dealer also sees what he earned as super dealer on his team's shops ("as super
+ * dealer", asSuperPaise) on his own row; on the team dealers' rows the same money stays under "super dealer earned".
+ * The totals add it once (superEarnedPaise); asSuperPaise is shown, never added again.
+ *
+ * The dealer's weekly / monthly statements keep the ledger date on purpose: a statement already sent is not changed,
+ * so a back-filled entry is reported in the statement of the week / month it was booked.
  */
-import { sql } from "drizzle-orm";
+import { sql, type SQL } from "drizzle-orm";
 
 import { validationFailed } from "@/lib/errors";
 import { db } from "@/server/db";
@@ -81,6 +94,27 @@ export function resolvePeriod(f: EarningsFilter, now: Date = new Date()): Period
   return { label, from, to, start: istStart(from), end: istStart(addDays(to, 1)) };
 }
 
+/** One-time entry types paid on a shop's registration fee: dated by that fee's payment. */
+export const FEE_DATED_TYPES = ["SCHEME_ONE_TIME", "SCHEME_TEAM", "ONE_TIME_FRANCHISE", "DIRECT_1", "SUPER_FEE"] as const;
+
+/**
+ * When a ledger entry (alias `l`) was earned. Fee-dated entries take the latest positive registration-fee payment of
+ * their shop made on or before the entry was booked (the fee that earned it; a fee re-paid after a reversal counts
+ * from its new date); a renewal commission ("RN:<payment>") takes that payment's date; the rest keep created_at.
+ */
+export function earnedAt(): SQL {
+  const types = sql.join(FEE_DATED_TYPES.map((t) => sql`${t}`), sql`, `);
+  return sql`(case
+    when l.kind = 'ACCRUAL' and l.accrual_key like 'RN:%'
+      then coalesce((select p.paid_at from shop_payments p where p.id::text = substring(l.accrual_key from 4 for 36)), l.created_at)
+    when l.kind = 'ACCRUAL' and l.shop_id is not null and l.entry_type in (${types})
+      then coalesce(
+        (select max(p.paid_at) from shop_payments p
+          where p.shop_id = l.shop_id and p.payment_type = 'REGISTRATION_FEE' and p.amount_paise > 0 and p.paid_at <= l.created_at),
+        l.created_at)
+    else l.created_at end)`;
+}
+
 export interface EarningsRow {
   dealerId: string | null;
   dealerName: string;
@@ -96,9 +130,22 @@ export interface EarningsRow {
   /** A zone's franchise owner(s) earning on this dealer's shops (recurring zone share). */
   otherEarnedPaise: number;
   superEarnedPaise: number;
+  /** This dealer's own earnings as a super franchisee, on his team's shops / fees (already in their rows' superEarnedPaise). */
+  asSuperPaise: number;
+  /** Of dealerEarnedPaise + asSuperPaise: the part already paid out (status PAID). The rest is still due. */
+  paidPaise: number;
   gokesariEarnedPaise: number;
   dealerTdsPaise: number;
   superTdsPaise: number;
+}
+
+/** A super franchisee's share, shop by shop (or one line for a joining / franchise fee), when he is the chosen dealer. */
+export interface SuperLine {
+  shopId: string | null;
+  shopName: string;
+  teamDealerName: string | null;
+  amountPaise: number;
+  paidPaise: number;
 }
 
 export interface ShopLine {
@@ -111,6 +158,8 @@ export interface ShopLine {
   otherEarnedPaise: number;
   superEarnedPaise: number;
   gokesariEarnedPaise: number;
+  /** Of dealerEarnedPaise: already paid out. */
+  dealerPaidPaise: number;
 }
 
 export interface EarningsReport {
@@ -120,6 +169,8 @@ export interface EarningsReport {
   totals: Omit<EarningsRow, "dealerId" | "dealerName" | "dealerCode" | "superDealerId" | "superDealerName">;
   /** One dealer chosen: his shops, line by line. */
   shops: ShopLine[] | null;
+  /** One dealer chosen and he is (or was) a super franchisee: what he earned as super dealer, line by line. */
+  superShops: SuperLine[] | null;
 }
 
 const num = (v: unknown) => Number(v ?? 0) || 0;
@@ -137,6 +188,8 @@ export async function earningsReport(f: EarningsFilter, now: Date = new Date()):
   const dealerId = f.dealerId?.trim() || null;
   const superId = f.superDealerId?.trim() || null;
   const uuid = /^[0-9a-f-]{36}$/i;
+  const ea = earnedAt();
+  const inPeriod = sql`${ea} >= ${start} and ${ea} < ${end}`;
   if (dealerId && !uuid.test(dealerId)) throw validationFailed("Unknown dealer.");
   if (superId && !uuid.test(superId)) throw validationFailed("Unknown super dealer.");
 
@@ -181,28 +234,50 @@ export async function earningsReport(f: EarningsFilter, now: Date = new Date()):
              coalesce((select sum(l.amount_paise) from dealer_commission_ledger l
                         where l.shop_id = sc.shop_id and l.status <> 'REVERSED' and l.entry_type not in ('SUPER_FEE', 'SUPER_ORDER')
                           and l.dealer_id is not distinct from sc.dealer_id
-                          and l.created_at >= ${start} and l.created_at < ${end}), 0) as dealer_earned,
+                          and ${inPeriod}), 0) as dealer_earned,
+             coalesce((select sum(l.amount_paise) from dealer_commission_ledger l
+                        where l.shop_id = sc.shop_id and l.status = 'PAID' and l.entry_type not in ('SUPER_FEE', 'SUPER_ORDER')
+                          and l.dealer_id is not distinct from sc.dealer_id
+                          and ${inPeriod}), 0) as dealer_paid,
              coalesce((select sum(l.amount_paise) from dealer_commission_ledger l
                         where l.shop_id = sc.shop_id and l.status <> 'REVERSED' and l.entry_type not in ('SUPER_FEE', 'SUPER_ORDER')
                           and l.dealer_id is distinct from sc.dealer_id
-                          and l.created_at >= ${start} and l.created_at < ${end}), 0) as other_earned,
+                          and ${inPeriod}), 0) as other_earned,
              coalesce((select sum(l.amount_paise) from dealer_commission_ledger l
                         where l.shop_id = sc.shop_id and l.status <> 'REVERSED' and l.entry_type in ('SUPER_FEE', 'SUPER_ORDER')
-                          and l.created_at >= ${start} and l.created_at < ${end}), 0) as super_earned
+                          and ${inPeriod}), 0) as super_earned
         from scoped sc`)
-  ) as unknown as { shop_id: string; shop_name: string; dealer_id: string | null; gst_bp: number; fees: string; order_commission: string; dealer_earned: string; other_earned: string; super_earned: string }[];
+  ) as unknown as { shop_id: string; shop_name: string; dealer_id: string | null; gst_bp: number; fees: string; order_commission: string; dealer_earned: string; dealer_paid: string; other_earned: string; super_earned: string }[];
 
   // Commission not tied to a shop (a joining / franchise fee's super share, adjustments) — by dealer.
   const noShop = ids.length
     ? ((
         await db.execute(sql`
           select l.dealer_id,
-                 coalesce(sum(case when l.entry_type not in ('SUPER_FEE', 'SUPER_ORDER') then l.amount_paise end), 0) as dealer_earned
+                 coalesce(sum(case when l.entry_type not in ('SUPER_FEE', 'SUPER_ORDER') then l.amount_paise end), 0) as dealer_earned,
+                 coalesce(sum(case when l.entry_type not in ('SUPER_FEE', 'SUPER_ORDER') and l.status = 'PAID' then l.amount_paise end), 0) as dealer_paid
             from dealer_commission_ledger l
            where l.shop_id is null and l.status <> 'REVERSED' and l.dealer_id in (${idList})
-             and l.created_at >= ${start} and l.created_at < ${end}
+             and ${inPeriod}
            group by l.dealer_id`)
-      ) as unknown as { dealer_id: string; dealer_earned: string }[])
+      ) as unknown as { dealer_id: string; dealer_earned: string; dealer_paid: string }[])
+    : [];
+
+  // What the dealers in scope earned as super franchisees (on their teams' shops and fees), shop by shop.
+  const asSuper = ids.length
+    ? ((
+        await db.execute(sql`
+          select l.dealer_id, l.shop_id, s.name as shop_name, td.legal_name as team_dealer,
+                 coalesce(sum(l.amount_paise), 0) as amount,
+                 coalesce(sum(l.amount_paise) filter (where l.status = 'PAID'), 0) as paid
+            from dealer_commission_ledger l
+            left join shops s on s.id = l.shop_id
+            left join shop_attributions a on a.shop_id = l.shop_id and a.status = 'ACTIVE'
+            left join dealers td on td.id = a.dealer_id
+           where l.entry_type in ('SUPER_FEE', 'SUPER_ORDER') and l.status <> 'REVERSED' and l.dealer_id in (${idList})
+             and ${inPeriod}
+           group by l.dealer_id, l.shop_id, s.name, td.legal_name`)
+      ) as unknown as { dealer_id: string; shop_id: string | null; shop_name: string | null; team_dealer: string | null; amount: string; paid: string }[])
     : [];
 
   // TDS actually deducted on payouts paid in the period, by dealer (all his payouts — his own and his team members').
@@ -228,10 +303,10 @@ export async function earningsReport(f: EarningsFilter, now: Date = new Date()):
     const other = num(s.other_earned);
     const sup = num(s.super_earned);
     const oc = num(s.order_commission);
-    return { shopId: s.shop_id, shopName: s.shop_name, feesBasePaise: base, gstOnFeesPaise: gst, orderCommissionPaise: oc, dealerEarnedPaise: dealer, otherEarnedPaise: other, superEarnedPaise: sup, gokesariEarnedPaise: base + oc - dealer - other - sup };
+    return { shopId: s.shop_id, shopName: s.shop_name, feesBasePaise: base, gstOnFeesPaise: gst, orderCommissionPaise: oc, dealerEarnedPaise: dealer, otherEarnedPaise: other, superEarnedPaise: sup, gokesariEarnedPaise: base + oc - dealer - other - sup, dealerPaidPaise: num(s.dealer_paid) };
   };
 
-  const blank = () => ({ shops: 0, feesReceivedPaise: 0, gstOnFeesPaise: 0, feesBasePaise: 0, orderCommissionPaise: 0, dealerEarnedPaise: 0, otherEarnedPaise: 0, superEarnedPaise: 0, gokesariEarnedPaise: 0, dealerTdsPaise: 0, superTdsPaise: 0 });
+  const blank = () => ({ shops: 0, feesReceivedPaise: 0, gstOnFeesPaise: 0, feesBasePaise: 0, orderCommissionPaise: 0, dealerEarnedPaise: 0, otherEarnedPaise: 0, superEarnedPaise: 0, asSuperPaise: 0, paidPaise: 0, gokesariEarnedPaise: 0, dealerTdsPaise: 0, superTdsPaise: 0 });
   const byDealer = new Map<string | null, ReturnType<typeof blank>>();
   for (const s of shopRows) {
     const acc = byDealer.get(s.dealer_id) ?? blank();
@@ -245,13 +320,21 @@ export async function earningsReport(f: EarningsFilter, now: Date = new Date()):
     acc.otherEarnedPaise += l.otherEarnedPaise;
     acc.superEarnedPaise += l.superEarnedPaise;
     acc.gokesariEarnedPaise += l.gokesariEarnedPaise;
+    acc.paidPaise += l.dealerPaidPaise;
     byDealer.set(s.dealer_id, acc);
   }
   for (const n of noShop) {
     const acc = byDealer.get(n.dealer_id) ?? blank();
     acc.dealerEarnedPaise += num(n.dealer_earned);
     acc.gokesariEarnedPaise -= num(n.dealer_earned);
+    acc.paidPaise += num(n.dealer_paid);
     byDealer.set(n.dealer_id, acc);
+  }
+  for (const a of asSuper) {
+    const acc = byDealer.get(a.dealer_id) ?? blank();
+    acc.asSuperPaise += num(a.amount);
+    acc.paidPaise += num(a.paid);
+    byDealer.set(a.dealer_id, acc);
   }
 
   const rows: EarningsRow[] = [];
@@ -259,7 +342,7 @@ export async function earningsReport(f: EarningsFilter, now: Date = new Date()):
     const acc = byDealer.get(d.id) ?? blank();
     acc.dealerTdsPaise = tdsOf.get(d.id) ?? 0;
     acc.superTdsPaise = d.super_dealer_id ? (tdsOf.get(d.super_dealer_id) ?? 0) : 0;
-    const empty = !acc.shops && !acc.dealerEarnedPaise && !acc.superEarnedPaise && !acc.dealerTdsPaise;
+    const empty = !acc.shops && !acc.dealerEarnedPaise && !acc.superEarnedPaise && !acc.asSuperPaise && !acc.dealerTdsPaise;
     if (empty && !dealerId) continue;
     rows.push({ dealerId: d.id, dealerName: d.name, dealerCode: d.code, superDealerId: d.super_dealer_id, superDealerName: d.super_name, ...acc });
   }
@@ -280,7 +363,13 @@ export async function earningsReport(f: EarningsFilter, now: Date = new Date()):
   }
   const scope = dealerId ? `Dealer: ${rows[0]?.dealerName ?? "—"}` : superId ? `Super dealer's team: ${dealerRows.find((d) => d.id === superId)?.name ?? dealerRows[0]?.super_name ?? "—"}` : "All dealers";
   const shops = dealerId ? shopRows.filter((s) => s.dealer_id === dealerId).map(lineOf) : null;
-  return { period, scope, rows, totals, shops };
+  const mine = dealerId ? asSuper.filter((a) => a.dealer_id === dealerId) : [];
+  const superShops = mine.length
+    ? mine
+        .map((a) => ({ shopId: a.shop_id, shopName: a.shop_name ?? "Team dealer's joining / franchise fee", teamDealerName: a.team_dealer, amountPaise: num(a.amount), paidPaise: num(a.paid) }))
+        .sort((x, y) => (x.teamDealerName ?? "").localeCompare(y.teamDealerName ?? "") || x.shopName.localeCompare(y.shopName))
+    : null;
+  return { period, scope, rows, totals, shops, superShops };
 }
 
 const rs = (p: number) => (p / 100).toFixed(2);
@@ -297,13 +386,17 @@ export function earningsReportCsv(r: EarningsReport): string {
     line(["Period", r.period.label]),
     line(["Scope", r.scope]),
     "",
-    line(["Dealer", "Code", "Super dealer", "Shops", "Fees received incl. GST (Rs)", "GST on fees (Rs)", "Order commission (Rs)", "Dealer earned (Rs)", "Zone franchise owners (Rs)", "Super dealer earned (Rs)", "GoKesari earned (Rs)", "TDS deducted - dealer (Rs)", "TDS deducted - super dealer (Rs)"]),
-    ...r.rows.map((x) => line([x.dealerName, x.dealerCode, x.superDealerName, x.shops, rs(x.feesReceivedPaise), rs(x.gstOnFeesPaise), rs(x.orderCommissionPaise), rs(x.dealerEarnedPaise), rs(x.otherEarnedPaise), rs(x.superEarnedPaise), rs(x.gokesariEarnedPaise), rs(x.dealerTdsPaise), rs(x.superTdsPaise)])),
-    line(["Total", "", "", r.totals.shops, rs(r.totals.feesReceivedPaise), rs(r.totals.gstOnFeesPaise), rs(r.totals.orderCommissionPaise), rs(r.totals.dealerEarnedPaise), rs(r.totals.otherEarnedPaise), rs(r.totals.superEarnedPaise), rs(r.totals.gokesariEarnedPaise), rs(r.totals.dealerTdsPaise), rs(r.totals.superTdsPaise)]),
+    line(["Dealer", "Code", "Super dealer", "Shops", "Fees received incl. GST (Rs)", "GST on fees (Rs)", "Order commission (Rs)", "Dealer earned (Rs)", "Zone franchise owners (Rs)", "Super dealer earned (Rs)", "Earned as super dealer (Rs)", "Paid out (Rs)", "Still due (Rs)", "GoKesari earned (Rs)", "TDS deducted - dealer (Rs)", "TDS deducted - super dealer (Rs)"]),
+    ...r.rows.map((x) => line([x.dealerName, x.dealerCode, x.superDealerName, x.shops, rs(x.feesReceivedPaise), rs(x.gstOnFeesPaise), rs(x.orderCommissionPaise), rs(x.dealerEarnedPaise), rs(x.otherEarnedPaise), rs(x.superEarnedPaise), rs(x.asSuperPaise), rs(x.paidPaise), rs(x.dealerEarnedPaise + x.asSuperPaise - x.paidPaise), rs(x.gokesariEarnedPaise), rs(x.dealerTdsPaise), rs(x.superTdsPaise)])),
+    line(["Total", "", "", r.totals.shops, rs(r.totals.feesReceivedPaise), rs(r.totals.gstOnFeesPaise), rs(r.totals.orderCommissionPaise), rs(r.totals.dealerEarnedPaise), rs(r.totals.otherEarnedPaise), rs(r.totals.superEarnedPaise), rs(r.totals.asSuperPaise), rs(r.totals.paidPaise), rs(r.totals.dealerEarnedPaise + r.totals.asSuperPaise - r.totals.paidPaise), rs(r.totals.gokesariEarnedPaise), rs(r.totals.dealerTdsPaise), rs(r.totals.superTdsPaise)]),
   ];
   if (r.shops) {
-    out.push("", line(["Shop", "Fees before GST (Rs)", "GST on fees (Rs)", "Order commission (Rs)", "Dealer earned (Rs)", "Zone franchise owners (Rs)", "Super dealer earned (Rs)", "GoKesari earned (Rs)"]));
-    for (const s of r.shops) out.push(line([s.shopName, rs(s.feesBasePaise), rs(s.gstOnFeesPaise), rs(s.orderCommissionPaise), rs(s.dealerEarnedPaise), rs(s.otherEarnedPaise), rs(s.superEarnedPaise), rs(s.gokesariEarnedPaise)]));
+    out.push("", line(["Shop", "Fees before GST (Rs)", "GST on fees (Rs)", "Order commission (Rs)", "Dealer earned (Rs)", "Of which paid (Rs)", "Zone franchise owners (Rs)", "Super dealer earned (Rs)", "GoKesari earned (Rs)"]));
+    for (const s of r.shops) out.push(line([s.shopName, rs(s.feesBasePaise), rs(s.gstOnFeesPaise), rs(s.orderCommissionPaise), rs(s.dealerEarnedPaise), rs(s.dealerPaidPaise), rs(s.otherEarnedPaise), rs(s.superEarnedPaise), rs(s.gokesariEarnedPaise)]));
+  }
+  if (r.superShops) {
+    out.push("", line(["Earned as super dealer: team dealer", "Shop", "Amount (Rs)", "Of which paid (Rs)"]));
+    for (const s of r.superShops) out.push(line([s.teamDealerName, s.shopName, rs(s.amountPaise), rs(s.paidPaise)]));
   }
   return out.join("\n") + "\n";
 }

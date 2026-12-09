@@ -50,7 +50,7 @@ export default async function EarningsReportPage({ searchParams }: { searchParam
       <Link href="/admin/dealers" className="inline-flex min-h-11 items-center text-sm font-semibold text-kesari-800 hover:underline">
         ← Dealers
       </Link>
-      <PageHeader title="Commission earnings report" description="What each dealer, his super dealer and GoKesari earned in a period, with GST on fees and TDS deducted. Amounts by the date they were earned (fees by payment date, order commission by delivery date)." />
+      <PageHeader title="Commission earnings report" description="What each dealer, his super dealer and GoKesari earned in a period, with GST on fees and TDS deducted. Amounts by the date they were earned: fees and the commission on them by the fee's payment date (also when the commission was booked later), order commission by delivery date." />
       <Card className="p-4">
         <form method="get" className="grid gap-3 sm:grid-cols-5" data-testid="earnings-filters">
           <label className="text-sm">
@@ -143,6 +143,9 @@ export default async function EarningsReportPage({ searchParams }: { searchParam
                   <th className="p-1 text-right">Order commission</th>
                   <th className="p-1 text-right">Dealer earned</th>
                   <th className="p-1 text-right">Super dealer earned</th>
+                  <th className="p-1 text-right">Earned as super dealer</th>
+                  <th className="p-1 text-right">Paid out</th>
+                  <th className="p-1 text-right">Still due</th>
                   <th className="p-1 text-right">GoKesari earned</th>
                   <th className="p-1 text-right">GST on fees</th>
                   <th className="p-1 text-right">TDS dealer</th>
@@ -162,6 +165,9 @@ export default async function EarningsReportPage({ searchParams }: { searchParam
                     <td className="p-1 text-right">{rupees(r.orderCommissionPaise)}</td>
                     <td className="p-1 text-right font-semibold">{rupees(r.dealerEarnedPaise)}</td>
                     <td className="p-1 text-right font-semibold">{rupees(r.superEarnedPaise)}</td>
+                    <td className="p-1 text-right font-semibold">{r.asSuperPaise ? rupees(r.asSuperPaise) : "—"}</td>
+                    <td className="p-1 text-right">{rupees(r.paidPaise)}</td>
+                    <td className="p-1 text-right">{rupees(r.dealerEarnedPaise + r.asSuperPaise - r.paidPaise)}</td>
                     <td className="p-1 text-right font-semibold">{rupees(r.gokesariEarnedPaise)}</td>
                     <td className="p-1 text-right">{rupees(r.gstOnFeesPaise)}</td>
                     <td className="p-1 text-right">{rupees(r.dealerTdsPaise)}</td>
@@ -170,7 +176,7 @@ export default async function EarningsReportPage({ searchParams }: { searchParam
                 ))}
                 {!report.rows.length ? (
                   <tr>
-                    <td className="p-2 text-ink-600" colSpan={11}>
+                    <td className="p-2 text-ink-600" colSpan={14}>
                       Nothing earned in this period.
                     </td>
                   </tr>
@@ -183,6 +189,9 @@ export default async function EarningsReportPage({ searchParams }: { searchParam
                   <td className="p-1 text-right">{rupees(t.orderCommissionPaise)}</td>
                   <td className="p-1 text-right">{rupees(t.dealerEarnedPaise)}</td>
                   <td className="p-1 text-right">{rupees(t.superEarnedPaise)}</td>
+                  <td className="p-1 text-right">{t.asSuperPaise ? rupees(t.asSuperPaise) : "—"}</td>
+                  <td className="p-1 text-right">{rupees(t.paidPaise)}</td>
+                  <td className="p-1 text-right">{rupees(t.dealerEarnedPaise + t.asSuperPaise - t.paidPaise)}</td>
                   <td className="p-1 text-right">{rupees(t.gokesariEarnedPaise)}</td>
                   <td className="p-1 text-right">{rupees(t.gstOnFeesPaise)}</td>
                   <td className="p-1 text-right">{rupees(t.dealerTdsPaise)}</td>
@@ -202,6 +211,7 @@ export default async function EarningsReportPage({ searchParams }: { searchParam
                     <th className="p-1 text-right">GST</th>
                     <th className="p-1 text-right">Order commission</th>
                     <th className="p-1 text-right">Dealer</th>
+                    <th className="p-1 text-right">Of which paid</th>
                     <th className="p-1 text-right">Super dealer</th>
                     <th className="p-1 text-right">GoKesari</th>
                   </tr>
@@ -214,6 +224,7 @@ export default async function EarningsReportPage({ searchParams }: { searchParam
                       <td className="p-1 text-right">{rupees(s.gstOnFeesPaise)}</td>
                       <td className="p-1 text-right">{rupees(s.orderCommissionPaise)}</td>
                       <td className="p-1 text-right">{rupees(s.dealerEarnedPaise)}</td>
+                      <td className="p-1 text-right">{rupees(s.dealerPaidPaise)}</td>
                       <td className="p-1 text-right">{rupees(s.superEarnedPaise)}</td>
                       <td className="p-1 text-right">{rupees(s.gokesariEarnedPaise)}</td>
                     </tr>
@@ -222,8 +233,33 @@ export default async function EarningsReportPage({ searchParams }: { searchParam
               </table>
             </Card>
           ) : null}
+          {report.superShops ? (
+            <Card className="overflow-x-auto p-4">
+              <h2 className="mb-2 font-semibold">Earned as super dealer (his team&apos;s shops)</h2>
+              <table className="w-full text-left text-sm" data-testid="earnings-super-shops">
+                <thead>
+                  <tr className="border-b border-cream-200 text-xs text-ink-600">
+                    <th className="p-1">Team dealer</th>
+                    <th className="p-1">Shop</th>
+                    <th className="p-1 text-right">Amount</th>
+                    <th className="p-1 text-right">Of which paid</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.superShops.map((s) => (
+                    <tr key={`${s.shopId ?? "fee"}-${s.teamDealerName ?? ""}`} className="border-b border-cream-100">
+                      <td className="p-1">{s.teamDealerName ?? "—"}</td>
+                      <td className="p-1">{s.shopName}</td>
+                      <td className="p-1 text-right">{rupees(s.amountPaise)}</td>
+                      <td className="p-1 text-right">{rupees(s.paidPaise)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
+          ) : null}
           <p className="text-xs text-ink-600">
-            GoKesari earned = fees before GST + GoKesari&apos;s order commission − every commission shown. TDS = deducted on payouts paid in the period (a super dealer&apos;s payout covers his whole team). A shop counts for the dealer it is with now.
+            GoKesari earned = fees before GST + GoKesari&apos;s order commission − every commission shown. &quot;Earned as super dealer&quot; is the same money as &quot;Super dealer earned&quot; on his team dealers&apos; rows, shown on his own row too; it is not added twice. Reversed commission is left out. Paid out = commission with status paid; the rest (earned, approved, on hold) is still due. The dealer&apos;s weekly / monthly statements count by the date an entry was booked, so a commission booked late shows there in the later week / month. TDS = deducted on payouts paid in the period (a super dealer&apos;s payout covers his whole team). A shop counts for the dealer it is with now.
           </p>
         </>
       ) : null}
