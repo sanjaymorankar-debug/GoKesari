@@ -332,6 +332,7 @@ export function coverageRejection(
   if (c.excludedPincodePrefixes?.some((p) => p && pin.startsWith(p))) return "Does not serve this PIN code.";
   if (input.cod && c.codAllowed === false) return "Does not carry cash on delivery.";
   if (c.maxOrderValuePaise != null && input.orderValuePaise > c.maxOrderValuePaise) return "Order value above the partner's limit.";
+  if (input.cod && c.maxCodValuePaise != null && input.orderValuePaise > c.maxCodValuePaise) return "Cash-on-delivery order above the partner's limit.";
   const ist = new Date(input.at.getTime() + 330 * 60_000);
   if (c.days?.length && !c.days.includes(ist.getUTCDay())) return "Not working today.";
   if (c.openFrom && c.openTo) {

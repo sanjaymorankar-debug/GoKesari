@@ -684,8 +684,207 @@ function shadowfaxHyperlocal(env: "staging" | "production"): ConnectorPreset {
   };
 }
 
+/**
+ * Shiprocket Quick (Hyperlocal) — owner 08-Dec-2026, from Shiprocket's "Shiprocket Hyperlocal External API Technical
+ * Document" (Google Doc, read 09-Dec-2026; summary in docs/shiprocket-hyperlocal-2026-12/README.md). A rider
+ * (Shiprocket's partners: Borzo, Porter, Rapido…) picks up at the shop and drops at the customer's door, same day.
+ *
+ * Same Shiprocket account, login and API user as the courier preset; differences from it:
+ * - serviceability needs `is_new_hyperlocal=1` and both map points; the reply lists `data[]` with `rates`
+ *   (rupees) and `distance`, no delivery time;
+ * - the pickup point is registered with `is_hyperlocal: 1` and its map point, under its own name (GKQ-…), so a
+ *   courier pickup point of the same shop is never reused without coordinates;
+ * - the order is `shipping_method: "HL"` with the drop map point and a `category_name` per item (one of
+ *   Electronics, Clothes, Medicines, Food, Documents, Groceries, Others: const.itemCategory);
+ * - "assign" sends only the shipment id (a courier_id is refused) and answers "We are processing your request":
+ *   the rider search runs at Shiprocket and the AWB and rider come by webhook. Our reference is therefore the
+ *   Shiprocket shipment id (webhook `shipment_id`), and the Shiprocket order id is kept for cancelling;
+ * - cash on delivery only up to ₹2,000 (coverage.maxCodValuePaise).
+ * No sandbox: every call with real credentials changes the real account, so it is used on gokesari.com only.
+ * The Shiprocket account has one webhook URL: do not run this and the Shiprocket courier preset on one account.
+ */
+const SHIPROCKET_QUICK: ConnectorPreset = {
+  key: "shiprocket-quick",
+  name: "Shiprocket Quick (Hyperlocal)",
+  code: "SHIPROCKET_QUICK",
+  kind: "HYPERLOCAL",
+  description:
+    "Shiprocket Quick: a rider picks up at the shop and delivers straight to the customer the same day, with rider name, phone and live position. Shiprocket finds the rider among its partners; charged to the Shiprocket wallet. Cash on delivery up to ₹2,000.",
+  coverage: { codAllowed: true, maxCodValuePaise: 200_000 },
+  partnerSideSteps: [
+    "In Shiprocket: Settings → API → Add New API User (https://app.shiprocket.in/seller/settings/additional-settings/api-users), with an e-mail different from your main login. Enter that e-mail and its password under Credentials here.",
+    "Ask Shiprocket (account manager) to switch on Shiprocket Quick / Hyperlocal for the account.",
+    "In Shiprocket: Settings → API → Webhooks → paste this partner's webhook URL, turn it on, and set the security token to the webhook secret entered here (Shiprocket sends it as x-api-key).",
+    "Recharge the Shiprocket wallet; every rider booking is charged to it.",
+    "Set Max distance (km) under Delivery providers & API to the radius you want Shiprocket Quick to cover.",
+  ],
+  config: {
+    version: 1,
+    baseUrl: "https://apiv2.shiprocket.in",
+    credentialFields: [
+      { key: "email", label: "API user e-mail", secret: false },
+      { key: "password", label: "API user password", secret: true },
+    ],
+    auth: {
+      type: "LOGIN",
+      request: { name: "sign in", method: "POST", path: "/v1/external/auth/login", body: { email: "{{credentials.email}}", password: "{{credentials.password}}" } },
+      tokenPath: "token",
+      // Tokens last 10 days; renewed a day early (and after any 401).
+      ttlMinutes: 9 * 24 * 60,
+      header: "Authorization",
+      prefix: "Bearer ",
+    },
+    // itemCategory: Electronics, Clothes, Medicines, Food, Documents, Groceries or Others (Shiprocket's list).
+    constants: { lengthCm: 20, breadthCm: 15, heightCm: 10, fallbackEmail: "orders@gokesari.com", itemCategory: "Groceries" },
+    operations: {
+      quote: {
+        name: "hyperlocal serviceability",
+        method: "GET",
+        path: "/v1/external/courier/serviceability",
+        query: {
+          pickup_postcode: "{{pickup.pincode}}",
+          delivery_postcode: "{{drop.pincode}}",
+          is_new_hyperlocal: 1,
+          lat_from: "{{pickup.lat}}",
+          long_from: "{{pickup.lng}}",
+          lat_to: "{{drop.lat}}",
+          long_to: "{{drop.lng}}",
+        },
+        result: { listPath: "data", fee: "rates", feeUnit: "RUPEES", serviceName: "courier_name" },
+      },
+      registerPickup: {
+        name: "add hyperlocal pickup location",
+        method: "POST",
+        path: "/v1/external/settings/company/addpickup",
+        nameTemplate: "GKQ-{{pickup.shopCode}}",
+        body: {
+          pickup_location: "{{pickup.locationName}}",
+          name: "{{pickup.name}}",
+          email: "{{pickup.email ?? const.fallbackEmail}}",
+          phone: "{{pickup.phone10}}",
+          address: "{{pickup.address}}",
+          address_2: "",
+          city: "{{pickup.city}}",
+          state: "{{pickup.state}}",
+          country: "India",
+          pin_code: "{{pickup.pincode}}",
+          lat: "{{pickup.lat}}",
+          long: "{{pickup.lng}}",
+          is_hyperlocal: 1,
+        },
+        idPath: "pickup_id",
+        acceptErrorContaining: ["already exists", "already added"],
+      },
+      book: {
+        retrySafe: false,
+        steps: [
+          {
+            name: "create hyperlocal order",
+            method: "POST",
+            path: "/v1/external/orders/create/adhoc",
+            body: {
+              order_id: "{{order.reference}}",
+              order_date: "{{order.date}}",
+              pickup_location: "{{pickup.locationName}}",
+              billing_customer_name: "{{drop.name}}",
+              billing_last_name: "",
+              billing_address: "{{drop.address}}",
+              billing_city: "{{drop.city ?? pickup.city}}",
+              billing_pincode: "{{drop.pincode}}",
+              billing_state: "{{drop.state ?? pickup.state}}",
+              billing_country: "India",
+              billing_email: "{{drop.email ?? const.fallbackEmail}}",
+              billing_phone: "{{drop.phone10}}",
+              shipping_is_billing: true,
+              order_items: {
+                $each: "items",
+                $item: {
+                  name: "{{item.name}}",
+                  category_name: "{{const.itemCategory}}",
+                  sku: "{{item.sku}}",
+                  units: "{{item.units}}",
+                  selling_price: "{{item.priceRupees}}",
+                  hsn: "{{item.hsn}}",
+                },
+              },
+              payment_method: "{{order.paymentMethod}}",
+              sub_total: "{{order.valueRupees}}",
+              length: "{{const.lengthCm}}",
+              breadth: "{{const.breadthCm}}",
+              height: "{{const.heightCm}}",
+              weight: "{{order.weightKg}}",
+              shipping_method: "HL",
+              latitude: "{{drop.lat}}",
+              longitude: "{{drop.lng}}",
+            },
+            extract: { shipmentId: "shipment_id", partnerOrderId: "order_id" },
+          },
+          {
+            // No courier_id (Shiprocket refuses it for hyperlocal); vehicle defaults to a two-wheeler.
+            name: "assign rider",
+            method: "POST",
+            path: "/v1/external/courier/assign/awb",
+            body: { shipment_id: "{{vars.shipmentId}}" },
+            // A low wallet answers with status_code 350 and no success flag.
+            okWhen: { path: "success", equals: true },
+          },
+        ],
+        result: { externalRef: "{{vars.shipmentId}}", status: "SEARCHING" },
+      },
+      track: {
+        name: "track by shipment",
+        method: "GET",
+        path: "/v1/external/courier/track/shipment/{{booking.ref}}",
+        result: {
+          status: "tracking_data.shipment_track[0].current_status",
+          eta: "tracking_data.etd",
+          etaUnit: "DATETIME",
+        },
+      },
+      cancel: {
+        name: "cancel order",
+        method: "POST",
+        path: "/v1/external/orders/cancel",
+        body: { ids: ["{{vars.partnerOrderId}}"], reason: "{{reason ?? 'Cancelled by seller'}}" },
+      },
+    },
+    // Shiprocket Quick webhook statuses (current_status) from the document's status table.
+    statusMap: [
+      { value: "NEW", status: "SEARCHING" },
+      { value: "SEARCHING FOR RIDER", status: "SEARCHING" },
+      { value: "RIDER ASSIGNED", status: "ASSIGNED" },
+      { value: "OUT FOR PICKUP", status: "ASSIGNED" },
+      { value: "RIDER REACHED PICKUP", status: "AT_PICKUP" },
+      { value: "RIDER REACHED AT PICKUP", status: "AT_PICKUP" },
+      { value: "PICKED UP", status: "PICKED_UP" },
+      { value: "OUT FOR DELIVERY", status: "IN_TRANSIT" },
+      { value: "RIDER REACHED DROP", status: "IN_TRANSIT" },
+      { value: "DELIVERED", status: "DELIVERED" },
+      { value: "RTO OFD", status: "RETURNING" },
+      { value: "RTO IN TRANSIT", status: "RETURNING" },
+      { value: "RTO DELIVERED", status: "RETURNED" },
+      { value: "CANCELED", status: "CANCELLED" },
+      { value: "CANCELLED", status: "CANCELLED" },
+    ],
+    webhook: {
+      auth: { type: "HEADER_TOKEN", header: "x-api-key" },
+      ref: "shipment_id",
+      status: "current_status ?? shipment_status",
+      time: "current_timestamp",
+      timeFormat: "DD MM YYYY HH:mm:ss",
+      riderName: "rider_data.rider_name",
+      riderPhone: "rider_data.rider_contact",
+      lat: "rider_data.rider_lat",
+      lng: "rider_data.rider_long",
+      eta: "etd",
+      etaUnit: "DATETIME",
+    },
+  },
+};
+
 export const CONNECTOR_PRESETS: readonly ConnectorPreset[] = [
   SHIPROCKET,
+  SHIPROCKET_QUICK,
   shadowfax("production"),
   shadowfax("staging"),
   shadowfaxHyperlocal("production"),
