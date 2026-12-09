@@ -80,6 +80,8 @@ export function buildContext(
       weightGrams: s.weightGrams,
       weightKg: Math.round(weightKg * 1000) / 1000,
       itemCount: s.itemCount,
+      /** Parcel kind (Electronics, Clothes, Medicines, Food, Documents, Groceries, Others). */
+      category: s.parcelCategory || "Others",
       fragile: s.fragile,
       refrigeration: s.requiresRefrigeration,
       distanceKm: Math.round(req.distanceM / 100) / 10,

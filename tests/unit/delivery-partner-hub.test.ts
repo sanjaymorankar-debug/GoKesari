@@ -20,6 +20,7 @@ import {
 import { CONNECTOR_PRESETS, presetByKey } from "@/server/delivery/connector/presets";
 import { etaToMinutes, feeToPaise, getPath, mapStatus, parseTime, render } from "@/server/delivery/connector/template";
 import { rankOptions } from "@/server/delivery/options";
+import { PARCEL_CATEGORIES, parcelCategoryForShopType } from "@/server/delivery/parcel-category";
 import { newWebhookSlug } from "@/server/delivery/partner-setup";
 import type { BookRequest, ProviderContext } from "@/server/delivery/providers/types";
 import type { DeliveryOptionLine } from "@/server/db/hdms-schema";
@@ -265,6 +266,144 @@ describe("Shiprocket through the universal connector", () => {
   });
 });
 
+/* --------------------------------------------- Shiprocket Quick (hyperlocal), mocked */
+
+const shiprocketQuick = (() => {
+  const r = parseConnectorConfig(presetByKey("shiprocket-quick")!.config);
+  if (!r.ok) throw new Error(r.errors.join("; "));
+  return r.config;
+})();
+
+function fakeQuick(overrides: Partial<Record<string, (seen: Seen) => { status: number; json: unknown }>> = {}) {
+  return fakeShiprocket({
+    "/v1/external/courier/serviceability": () => ({ status: 200, json: { status: true, data: [{ courier_name: "Shiprocket Quick", rates: 45.3, distance: 3.5 }] } }),
+    "/v1/external/settings/company/addpickup": () => ({ status: 200, json: { success: true, pickup_id: 1856901 } }),
+    "/v1/external/orders/create/adhoc": () => ({ status: 200, json: { order_id: 16161616, shipment_id: 15151515, status: "NEW", status_code: 1 } }),
+    "/v1/external/courier/assign/awb": () => ({ status: 200, json: { success: true, message: "We are processing your request" } }),
+    "/v1/external/courier/track/shipment/15151515": () => ({ status: 200, json: { tracking_data: { shipment_track: [{ current_status: "RIDER ASSIGNED" }] } } }),
+    "/v1/external/orders/cancel": () => ({ status: 200, json: { status_code: 200, message: "Order cancelled successfully." } }),
+    ...overrides,
+  });
+}
+
+describe("Shiprocket Quick (hyperlocal) as in Shiprocket's API document", () => {
+  beforeEach(() => resetConnectorCaches());
+  const adapterWith = (fetchFn: typeof fetch) => connectorAdapter("SHIPROCKET_QUICK", 1, shiprocketQuick, { fetchFn, checkUrl: async () => undefined });
+  const quickReq: BookRequest = { ...req, serviceId: "0", serviceName: "Shiprocket Quick", attempt: 1, shipment: { ...req.shipment, parcelCategory: "Groceries" } };
+
+  it("is a hyperlocal setup with a ₹2,000 cash-on-delivery limit", () => {
+    const preset = presetByKey("shiprocket-quick")!;
+    expect(preset.kind).toBe("HYPERLOCAL");
+    expect(preset.coverage).toEqual({ codAllowed: true, maxCodValuePaise: 200_000 });
+  });
+
+  it("checks serviceability with both map points and is_new_hyperlocal=1", async () => {
+    const { seen, fetchFn } = fakeQuick();
+    const q = await adapterWith(fetchFn).quote(ctx, quickReq);
+    expect(q).toMatchObject({ serviceable: true, feePaise: 4530 });
+    const url = new URL(seen.find((s) => s.url.includes("serviceability"))!.url);
+    expect(url.pathname).toBe("/v1/external/courier/serviceability");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      pickup_postcode: "411001",
+      delivery_postcode: "411004",
+      is_new_hyperlocal: "1",
+      lat_from: "18.52",
+      long_from: "73.85",
+      lat_to: "18.53",
+      long_to: "73.84",
+    });
+  });
+
+  it("an empty courier list is not serviceable", async () => {
+    const { fetchFn } = fakeQuick({ "/v1/external/courier/serviceability": () => ({ status: 200, json: { status: false, data: [] } }) });
+    expect((await adapterWith(fetchFn).quote(ctx, quickReq)).serviceable).toBe(false);
+  });
+
+  it("adds the pickup point with its map point, creates an HL order and assigns without a courier id", async () => {
+    const { seen, fetchFn } = fakeQuick();
+    const a = adapterWith(fetchFn);
+    const pickup = await a.registerPickup!(ctx, quickReq);
+    expect(pickup).toEqual({ externalName: "GK-AB12CD34", externalId: "1856901" });
+    expect(seen.find((s) => s.url.endsWith("/addpickup"))!.body).toMatchObject({ pickup_location: "GK-AB12CD34", lat: 18.52, long: 73.85, is_hyperlocal: 1, phone: "9822012345" });
+    const b = await a.book(ctx, { ...quickReq, pickupLocationName: pickup.externalName });
+    expect(b).toMatchObject({ externalRef: "15151515", status: "SEARCHING", trackingUrl: null });
+    expect(b.externalData).toMatchObject({ shipmentId: 15151515, partnerOrderId: 16161616 });
+    const create = seen.find((s) => s.url.endsWith("/orders/create/adhoc"))!.body as Record<string, unknown>;
+    expect(create).toMatchObject({ order_id: "GK-1001", shipping_method: "HL", latitude: 18.53, longitude: 73.84, payment_method: "COD", sub_total: 540, pickup_location: "GK-AB12CD34" });
+    expect(create.order_items).toEqual([
+      { name: "Basmati 1kg", category_name: "Groceries", sku: "SKU1", units: 1, selling_price: 340, hsn: "1006" },
+      { name: "Toor dal", category_name: "Groceries", sku: "SKU2", units: 1, selling_price: 200, hsn: "" },
+    ]);
+    expect(seen.find((s) => s.url.endsWith("/courier/assign/awb"))!.body).toEqual({ shipment_id: 15151515 });
+  });
+
+  it("an item category is never empty (Others when the shop type is not listed)", async () => {
+    const { seen, fetchFn } = fakeQuick();
+    await adapterWith(fetchFn).book(ctx, { ...quickReq, shipment: { ...req.shipment, parcelCategory: null } });
+    const items = (seen.find((s) => s.url.endsWith("/orders/create/adhoc"))!.body as { order_items: { category_name: string }[] }).order_items;
+    expect(items.every((i) => i.category_name === "Others")).toBe(true);
+  });
+
+  it("a refused assignment (e.g. low wallet) fails the booking and names the order Shiprocket already has", async () => {
+    const { fetchFn } = fakeQuick({ "/v1/external/courier/assign/awb": () => ({ status: 200, json: { status_code: 350, message: "Please recharge your ShipRocket wallet.", awb_assign_status: 0 } }) });
+    await expect(adapterWith(fetchFn).book(ctx, quickReq)).rejects.toMatchObject({ retryable: false, message: expect.stringContaining("shipmentId=15151515") });
+  });
+
+  it("cancels by Shiprocket's order id and tracks by shipment id", async () => {
+    const { seen, fetchFn } = fakeQuick();
+    const a = adapterWith(fetchFn);
+    expect((await a.track(ctx, "15151515", { shipmentId: 15151515, partnerOrderId: 16161616 })).status).toBe("ASSIGNED");
+    expect((await a.cancel(ctx, "15151515", "Shop cancelled", { shipmentId: 15151515, partnerOrderId: 16161616 })).cancelled).toBe(true);
+    expect(seen.find((s) => s.url.endsWith("/orders/cancel"))!.body).toEqual({ ids: [16161616], reason: "Shop cancelled" });
+  });
+
+  it("reads the document's webhook sample: rider, location and status, keyed by shipment id", () => {
+    const raw = JSON.stringify({
+      awb: "1724150150",
+      courier_name: "Borzo",
+      current_status: "RIDER ASSIGNED",
+      current_status_id: 91,
+      shipment_status: "RIDER ASSIGNED",
+      shipment_status_id: 79,
+      shipment_id: 15151515,
+      current_timestamp: "20 08 2024 16:06:45",
+      order_id: "GK-1001",
+      sr_order_id: 16161616,
+      etd: "2024-08-20 17:06:39",
+      scans: [],
+      rider_data: { rider_name: "Ram", rider_contact: "913421682437", rider_lat: 28.509223937988, rider_long: 77.067848205566, vehicle_number: "" },
+      tracking_url: "https://shiprocket.co/tracking/",
+      pickup_otp: "1234",
+      drop_otp: "4321",
+    });
+    expect(connectorVerifyWebhook(shiprocketQuick, raw, new Headers({ "x-api-key": "s3cret" }), "s3cret")).toBe(true);
+    const { events, unknownStatuses } = connectorParseWebhook(shiprocketQuick, raw);
+    expect(unknownStatuses).toEqual([]);
+    expect(events[0]).toMatchObject({ externalRef: "15151515", status: "ASSIGNED", riderName: "Ram", riderPhone: "913421682437" });
+    expect(events[0].occurredAt.toISOString()).toBe("2024-08-20T10:36:45.000Z");
+  });
+
+  it("knows every status in the document's webhook table", () => {
+    const statuses = ["NEW", "SEARCHING FOR RIDER", "RIDER ASSIGNED", "OUT FOR PICKUP", "RIDER REACHED PICKUP", "RIDER REACHED AT PICKUP", "PICKED UP", "OUT FOR DELIVERY", "RIDER REACHED DROP", "DELIVERED", "RTO OFD", "RTO IN TRANSIT", "RTO DELIVERED", "CANCELED", "CANCELLED"];
+    for (const st of statuses) expect(mapStatus(st, shiprocketQuick.statusMap), st).not.toBeNull();
+    expect(mapStatus("PICKED UP", shiprocketQuick.statusMap)).toBe("PICKED_UP");
+    expect(mapStatus("RTO DELIVERED", shiprocketQuick.statusMap)).toBe("RETURNED");
+  });
+});
+
+describe("parcel category", () => {
+  it("maps shop types to Shiprocket Quick's list, anything else is Others", () => {
+    expect(parcelCategoryForShopType("GROCERY_KIRANA")).toBe("Groceries");
+    expect(parcelCategoryForShopType("PHARMACY")).toBe("Medicines");
+    expect(parcelCategoryForShopType("RESTAURANT")).toBe("Food");
+    expect(parcelCategoryForShopType("ELECTRONICS_STORE")).toBe("Electronics");
+    expect(parcelCategoryForShopType("CLOTHING_STORE")).toBe("Clothes");
+    expect(parcelCategoryForShopType("FLOWER_SHOP")).toBe("Others");
+    expect(parcelCategoryForShopType(null)).toBe("Others");
+    expect(PARCEL_CATEGORIES).toContain(parcelCategoryForShopType("PRINTING_PHOTOCOPY"));
+  });
+});
+
 describe("HMAC webhooks", () => {
   const tpl = parseConnectorConfig(presetByKey("hyperlocal-template")!.config);
   if (!tpl.ok) throw new Error("template invalid");
@@ -293,6 +432,10 @@ describe("coverage", () => {
     expect(coverageRejection({ pincodePrefixes: ["411"], excludedPincodePrefixes: ["411004"] }, base)).toMatch(/PIN/);
     expect(coverageRejection({ codAllowed: false }, { ...base, cod: true })).toMatch(/cash/);
     expect(coverageRejection({ maxOrderValuePaise: 40000 }, base)).toMatch(/value/);
+    // Shiprocket Quick: cash on delivery only up to ₹2,000; prepaid orders are not limited.
+    expect(coverageRejection({ maxCodValuePaise: 200_000 }, { ...base, cod: true, orderValuePaise: 250_000 })).toMatch(/Cash on delivery above/);
+    expect(coverageRejection({ maxCodValuePaise: 200_000 }, { ...base, cod: true, orderValuePaise: 200_000 })).toBeNull();
+    expect(coverageRejection({ maxCodValuePaise: 200_000 }, { ...base, orderValuePaise: 250_000 })).toBeNull();
     expect(coverageRejection({ openFrom: "13:00", openTo: "22:00" }, base)).toMatch(/13:00/);
     expect(coverageRejection({ openFrom: "22:00", openTo: "13:00" }, base)).toBeNull();
     expect(coverageRejection({ days: [1, 2, 3, 4, 5, 6] }, base)).toMatch(/today/);
