@@ -26,6 +26,7 @@ const schema = z.object({
       excludedPincodePrefixes: prefixes.optional(),
       codAllowed: z.boolean().optional(),
       maxOrderValuePaise: z.number().int().min(0).max(100_000_000).nullable().optional(),
+      maxCodValuePaise: z.number().int().min(0).max(100_000_000).nullable().optional(),
       openFrom: z.string().max(5).nullable().optional(),
       openTo: z.string().max(5).nullable().optional(),
       days: z.array(z.number().int().min(0).max(6)).max(7).optional(),

@@ -34,6 +34,8 @@ export interface DeliveryProviderCoverage {
   codAllowed?: boolean;
   /** Maximum order value (paise) the partner carries. */
   maxOrderValuePaise?: number | null;
+  /** Maximum order value (paise) for cash on delivery (Shiprocket Quick: ₹2,000); prepaid orders are not limited. */
+  maxCodValuePaise?: number | null;
   /** IST working hours, "HH:MM"; both empty = all day. */
   openFrom?: string | null;
   openTo?: string | null;
