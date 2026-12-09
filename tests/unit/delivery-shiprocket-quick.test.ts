@@ -29,7 +29,7 @@ function fakeShiprocket(overrides: Partial<Record<string, (s: Seen) => Reply>> =
   const replies: Record<string, (s: Seen) => Reply> = {
     "/v1/external/auth/login": () => ({ status: 200, json: { company_id: 25149, email: "api@gokesari.com", id: 1, token: "sr-token-1" } }),
     "/v1/external/courier/serviceability": () => ({ status: 200, json: { status: true, data: [{ courier_name: "Shiprocket Quick", rates: 45.3, distance: 3.5 }] } }),
-    "/v1/external/settings/company/addpickup": () => ({ status: 200, json: { success: true, pickup_id: 1856901, address: { pickup_code: "GKQ-AB12CD34" } } }),
+    "/v1/external/settings/company/addpickup": () => ({ status: 200, json: { success: true, pickup_id: 1856901, address: { pickup_code: "GK-AB12CD34" } } }),
     "/v1/external/orders/create/adhoc": () => ({ status: 200, json: { order_id: 16161616, shipment_id: 15151515, status: "NEW", status_code: 1 } }),
     "/v1/external/courier/assign/awb": () => ({ status: 200, json: { success: true, message: "We are processing your request" } }),
     "/v1/external/courier/track/shipment/15151515": () => ({
@@ -57,6 +57,7 @@ const req: BookRequest = {
   drop: { name: "Asha", phone: "9822054321", address: "5 Aundh Road, Pune", pincode: "411007", point: { lat: 18.558, lng: 73.807 }, city: "", state: "", email: null },
   distanceM: 4300,
   shipment: {
+    parcelCategory: "Groceries",
     orderNumber: "GK-2001",
     orderValuePaise: 54000,
     weightGrams: 1200,
@@ -90,7 +91,7 @@ describe("Shiprocket Quick setup", () => {
     const at = new Date("2026-12-09T06:00:00Z");
     const c = preset.coverage;
     expect(coverageRejection(c, { dropPincode: "411007", cod: true, orderValuePaise: 200_000, at })).toBeNull();
-    expect(coverageRejection(c, { dropPincode: "411007", cod: true, orderValuePaise: 200_100, at })).toMatch(/Cash-on-delivery/);
+    expect(coverageRejection(c, { dropPincode: "411007", cod: true, orderValuePaise: 200_100, at })).toMatch(/Cash on delivery above/);
     expect(coverageRejection(c, { dropPincode: "411007", cod: false, orderValuePaise: 900_000, at })).toBeNull();
   });
 });
@@ -127,17 +128,16 @@ describe("Shiprocket Quick through the universal connector", () => {
     expect(await adapterWith(refused.fetchFn).quote(ctx, req)).toMatchObject({ serviceable: false });
   });
 
-  it("registers the shop as a hyperlocal pickup point with its map point (own GKQ- name)", async () => {
+  it("registers the shop as a hyperlocal pickup point with its map point (GK- name)", async () => {
     const { calls, fetchFn } = fakeShiprocket();
     const r = await adapterWith(fetchFn).registerPickup!(ctx, req);
-    expect(r).toEqual({ externalName: "GKQ-AB12CD34", externalId: "1856901" });
+    expect(r).toEqual({ externalName: "GK-AB12CD34", externalId: "1856901" });
     expect(calls("/v1/external/settings/company/addpickup")[0].body).toEqual({
-      pickup_location: "GKQ-AB12CD34",
+      pickup_location: "GK-AB12CD34",
       name: "Kesari Store",
       email: "orders@gokesari.com",
       phone: "9822012345",
       address: "12 Baner Road, Pune",
-      address_2: "",
       city: "Pune",
       state: "Maharashtra",
       country: "India",
@@ -150,19 +150,19 @@ describe("Shiprocket Quick through the universal connector", () => {
 
   it("an already registered pickup point is fine", async () => {
     const { fetchFn } = fakeShiprocket({ "/v1/external/settings/company/addpickup": () => ({ status: 422, json: { message: "Address nick name already exists" } }) });
-    expect(await adapterWith(fetchFn).registerPickup!(ctx, req)).toMatchObject({ externalName: "GKQ-AB12CD34" });
+    expect(await adapterWith(fetchFn).registerPickup!(ctx, req)).toMatchObject({ externalName: "GK-AB12CD34" });
   });
 
   it("creates an HL order with the drop map point and item categories, then asks for a rider (no courier id)", async () => {
     const { calls, fetchFn } = fakeShiprocket();
     const adapter = adapterWith(fetchFn);
-    const b = await adapter.book(ctx, { ...req, pickupLocationName: "GKQ-AB12CD34" });
+    const b = await adapter.book(ctx, { ...req, pickupLocationName: "GK-AB12CD34" });
     expect(b).toMatchObject({ externalRef: "15151515", status: "SEARCHING" });
     expect(b.externalData).toMatchObject({ shipmentId: 15151515, partnerOrderId: 16161616 });
     const order = calls("/v1/external/orders/create/adhoc")[0].body!;
     expect(order).toMatchObject({
       order_id: "GK-2001",
-      pickup_location: "GKQ-AB12CD34",
+      pickup_location: "GK-AB12CD34",
       billing_customer_name: "Asha",
       billing_address: "5 Aundh Road, Pune",
       // The customer's address had no city/state: the shop's are used (Shiprocket requires a city).

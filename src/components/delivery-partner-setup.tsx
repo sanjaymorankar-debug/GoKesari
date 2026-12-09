@@ -373,7 +373,7 @@ function Coverage({ view }: { view: SetupValue }) {
           <input type="checkbox" checked={v.cod} onChange={(e) => setV({ ...v, cod: e.target.checked })} /> Carries cash on delivery
         </label>
         <Field label="Max cash-on-delivery order (₹, empty = any)">
-          <input className={inputClass} type="number" min={0} value={v.maxCod} disabled={!v.cod} onChange={(e) => setV({ ...v, maxCod: e.target.value })} />
+          <input className={inputClass} type="number" min={0} value={v.maxCod} onChange={(e) => setV({ ...v, maxCod: e.target.value })} />
         </Field>
         <Field label="Works from (IST, HH:MM)">
           <input className={inputClass} value={v.from} onChange={(e) => setV({ ...v, from: e.target.value })} placeholder="08:00" />

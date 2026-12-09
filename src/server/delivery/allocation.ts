@@ -51,6 +51,7 @@ import { getRule } from "@/server/services/settings";
 
 import { applyBookingUpdate } from "./bookings";
 import { haversineMeters, parsePoint, ROAD_FACTOR } from "./geo";
+import { parcelCategoryForShopType } from "./parcel-category";
 import { priceDelivery, pricingRuleFor } from "./pricing";
 import { adapterForProvider, callProvider, circuitAllows } from "./providers/registry";
 import { ProviderError, type BookRequest, type DeliveryParty, type QuoteRequest, type QuoteResult } from "./providers/types";
@@ -332,7 +333,7 @@ export function coverageRejection(
   if (c.excludedPincodePrefixes?.some((p) => p && pin.startsWith(p))) return "Does not serve this PIN code.";
   if (input.cod && c.codAllowed === false) return "Does not carry cash on delivery.";
   if (c.maxOrderValuePaise != null && input.orderValuePaise > c.maxOrderValuePaise) return "Order value above the partner's limit.";
-  if (input.cod && c.maxCodValuePaise != null && input.orderValuePaise > c.maxCodValuePaise) return "Cash-on-delivery order above the partner's limit.";
+  if (input.cod && c.maxCodValuePaise != null && input.orderValuePaise > c.maxCodValuePaise) return "Cash on delivery above the partner's limit.";
   const ist = new Date(input.at.getTime() + 330 * 60_000);
   if (c.days?.length && !c.days.includes(ist.getUTCDay())) return "Not working today.";
   if (c.openFrom && c.openTo) {
@@ -423,6 +424,7 @@ export async function gatherPartnerQuotes(
       requiresRefrigeration: req.refrigeration,
       fragile: req.fragile,
       itemCount: req.itemCount,
+      parcelCategory: parcelCategoryForShopType(shop.shopType),
       items: lines.map((l) => {
         const units = Math.max(1, Math.round(l.qty / 1000));
         return { name: l.name, sku: l.productId ? l.productId.slice(0, 8) : null, units, pricePaise: Math.round(Number(l.total) / units), hsn: l.hsn ?? null };

@@ -92,3 +92,25 @@ share GPS today (a later addition). Courier companies
 - `src/app/admin/delivery/partner-setup`, `src/app/admin/delivery/setup/[code]`, `src/components/delivery-partner-setup.tsx`.
 - `src/components/delivery-options-panel.tsx` (shop), `src/app/api/orders/[id]/delivery-options`.
 - Tests: `tests/unit/delivery-partner-hub.test.ts`, `tests/integration/delivery-partner-hub.test.ts`.
+
+## Shiprocket Quick (hyperlocal riders) — added 09-Dec-2026
+
+From Shiprocket's "Shiprocket Quick API Technical Document" (shared by Shiprocket, read 09-Dec-2026). A ready-made
+setup **Shiprocket Quick (hyperlocal riders)** (`shiprocket-quick`, code `SHIPROCKET_QUICK`, kind HYPERLOCAL) sits
+next to the Shiprocket courier setup. Same Shiprocket API user; Shiprocket must switch Quick on for the account.
+
+| Document section | What the setup does |
+|---|---|
+| 1. Authentication | Sign in with the API user's e-mail and password; token kept 9 days (valid 10), renewed after a 401. |
+| 2. Serviceability | `GET /v1/external/courier/serviceability` with both PIN codes, `lat_from/long_from/lat_to/long_to` and `is_new_hyperlocal=1`; each entry of `data` is priced by `rates` (₹). Empty list = not serviceable. |
+| 3. Pickup address | `addpickup` with the shop's `lat`/`long` and `is_hyperlocal: 1`; name `GK-<shop code>`; Shiprocket's `pickup_id` is kept. |
+| 4. Order creation | `orders/create/adhoc` with `shipping_method: "HL"`, the customer's `latitude`/`longitude`, and `category_name` on every item (from the shop type: Groceries, Food, Medicines, Electronics, Clothes, Documents, else Others). |
+| 5. Assignment | `courier/assign/awb` with `shipment_id` only (a `courier_id` is refused for hyperlocal). The reply must say `success: true` (a low wallet or no rider fails the booking). Booking starts as SEARCHING. |
+| 6. Webhooks | Keyed by `shipment_id`; status from `current_status` (else `shipment_status`); rider name, phone and live location from `rider_data`; token in `x-api-key`. Every status in the document's table is mapped. Our webhook URLs never contain shiprocket / kartrocket / sr / kr / localhost. |
+| 7. Cancel | `orders/cancel` with Shiprocket's order id (`ids`). |
+
+Cash on delivery only up to ₹2,000 order value: new coverage field **Max cash-on-delivery order** (`maxCodValuePaise`,
+preset ₹2,000); prepaid orders are not limited. The document has no tracking call, so the fallback poll uses
+Shiprocket's general track-by-shipment call; webhooks are the main source. Not used yet: pickup/drop OTPs,
+`search_rider_for`, scheduled pickups, 3/4-wheelers (`vehicle_type`), multi-drop (SPMD). Shiprocket has no sandbox:
+never book it on test.gokesari.com.

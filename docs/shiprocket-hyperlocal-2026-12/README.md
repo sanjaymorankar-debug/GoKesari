@@ -13,8 +13,8 @@ straight to the customer the same day. Built as a ready-made setup for the unive
 |---|---|---|
 | Sign in | `POST /v1/external/auth/login` (API user e-mail + password, token 10 days) | Same as the courier setup; renewed after 9 days or any 401 |
 | Price | `GET /v1/external/courier/serviceability` with `is_new_hyperlocal=1`, PIN codes and both map points; reply `data[].rates` (₹), `distance` | Fee compared with our own riders and other partners; no delivery time is given |
-| Shop pickup point | `POST /v1/external/settings/company/addpickup` with `lat`, `long`, `is_hyperlocal: 1` | Once per shop, named `GKQ-<shop code>` (separate from the courier's `GK-…`) |
-| Order | `POST /v1/external/orders/create/adhoc` with `shipping_method: "HL"`, drop `latitude`/`longitude`, `category_name` per item | Order id = our order number (`-2`, `-3` after a cancel); category from the setup's `itemCategory` (default Groceries) |
+| Shop pickup point | `POST /v1/external/settings/company/addpickup` with `lat`, `long`, `is_hyperlocal: 1` | Once per shop, named `GK-<shop code>` |
+| Order | `POST /v1/external/orders/create/adhoc` with `shipping_method: "HL"`, drop `latitude`/`longitude`, `category_name` per item | Order id = our order number (`-2`, `-3` after a cancel); category from the shop type (`parcel-category.ts`: Groceries, Food, Medicines…, else Others) |
 | Rider | `POST /v1/external/courier/assign/awb` with only `shipment_id` | Booking starts as "Searching"; the rider and AWB come by webhook |
 | Webhook | POST JSON, token in `x-api-key`; `shipment_id`, `current_status`, `rider_data` | Matched by shipment id; rider name, phone and live position shown |
 | Cancel | `POST /v1/external/orders/cancel` with `ids: [Shiprocket order id]` | Shiprocket order id kept on the booking |
@@ -33,10 +33,11 @@ Limits from the document:
 
 ## Code changes
 
-- `src/server/delivery/connector/presets.ts`: new setup **Shiprocket Quick (Hyperlocal)**, code `SHIPROCKET_QUICK`.
-- `maxCodValuePaise` in partner coverage: `hdms-schema.ts` (type), `allocation.ts` (check), the admin API and the
-  partner form (`delivery-partner-setup.tsx`).
-- `tests/unit/delivery-shiprocket-quick.test.ts`: 16 tests on the documented request and reply shapes.
+- The setup itself (preset `SHIPROCKET_QUICK`, the COD limit `maxCodValuePaise`, parcel category by shop type)
+  came to staging with PR #828. PR #829 built the same thing in parallel; on merging staging it kept #828's code
+  and adds only this note and the tests.
+- `tests/unit/delivery-shiprocket-quick.test.ts`: 16 tests of #828's setup against the documented request and
+  reply shapes (none existed before).
 
 ## Testing
 
@@ -48,14 +49,14 @@ the first real booking can only happen on gokesari.com, with the owner's Shiproc
 
 1. Shiprocket: Settings → API → **Add New API User** (an e-mail different from the main login). Ask the Shiprocket
    account manager to switch **Shiprocket Quick / Hyperlocal** on for the account.
-2. GoKesari Admin → Delivery → Partners → **Add partner** → **Shiprocket Quick (Hyperlocal)**. Under Credentials
+2. GoKesari Admin → Delivery → Partners → **Add partner** → **Shiprocket Quick (hyperlocal riders)**. Under Credentials
    enter the API user e-mail and password; generate a webhook secret and enter it. Set environment
    **PRODUCTION**. A second admin approves the setup.
 3. Shiprocket: Settings → API → **Webhooks** → paste the partner's webhook URL (shown in Admin), turn it on, and
    set the security token to the same webhook secret.
 4. Recharge the Shiprocket wallet.
 5. In Admin: Test console → **Sign in**, then **Get price** for a real shop and customer address. Check
-   *Max distance (km)* and the item category (Groceries / Food / Medicines…), then switch the partner **on**.
+   *Max distance (km)*, then switch the partner **on**.
 6. Place one small prepaid test order and watch it go Searching → Assigned → Picked up → Delivered.
 
 The Shiprocket account has only one webhook URL. Do not run this setup and the Shiprocket courier setup on the
@@ -63,7 +64,7 @@ same Shiprocket account at the same time.
 
 ## To confirm with Shiprocket
 
-- `pickup_location` in the order: the nickname we registered (`GKQ-…`), or the returned `pickup_code`?
+- `pickup_location` in the order: the nickname we registered (`GK-…`), or the returned `pickup_code`?
 - Status check for a hyperlocal shipment: `GET /v1/external/courier/track/shipment/{shipment_id}` (not in the
   document; webhooks are the main source).
 - Cancel: the document marks both `ids` and `awb_codes` as required but its example sends only `ids`.
