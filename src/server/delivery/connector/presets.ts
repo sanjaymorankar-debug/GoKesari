@@ -730,11 +730,12 @@ function shadowfax(env: "staging" | "production"): ConnectorPreset {
  * the URL (?token=…) or in a custom header x-gk-webhook-token that Shadowfax can be asked to send.
  * Shadowfax retries a failed callback every 5 minutes up to 7 times; a repeated status is answered 200.
  */
-function shadowfaxHyperlocal(env: "staging" | "production"): ConnectorPreset {
+function shadowfaxHyperlocal(env: "staging" | "production", signIn: "token" | "oauth" = "token"): ConnectorPreset {
   const staging = env === "staging";
+  const oauth = signIn === "oauth";
   return {
-    key: staging ? "shadowfax-hyperlocal-staging" : "shadowfax-hyperlocal",
-    name: staging ? "Shadowfax Hyperlocal (test server, for test.gokesari.com)" : "Shadowfax Hyperlocal",
+    key: `shadowfax-hyperlocal${oauth ? "-oauth" : ""}${staging ? "-staging" : ""}`,
+    name: `Shadowfax Hyperlocal${oauth ? " – OAuth sign-in" : ""}${staging ? " (test server, for test.gokesari.com)" : ""}`,
     code: staging ? "SHADOWFAX_HL_TEST" : "SHADOWFAX_HL",
     kind: "HYPERLOCAL",
     description:
@@ -742,7 +743,9 @@ function shadowfaxHyperlocal(env: "staging" | "production"): ConnectorPreset {
       (staging ? " Test server: no real rider; move an order with Shadowfax's sandbox calls." : ""),
     coverage: { codAllowed: true },
     partnerSideSteps: [
-      `Ask Shadowfax (account manager) to activate Hyperlocal – Marketplace and e-mail the ${staging ? "staging" : "production"} Hyperlocal API token and your client code; enter both under Credentials here. The SFX 360 courier token does not work here.`,
+      oauth
+        ? `Ask Shadowfax (account manager) to activate Hyperlocal – Marketplace and e-mail the ${staging ? "staging" : "production"} OAuth client ID, client secret and your client code; enter all three under Credentials here. GoKesari then signs in for a 24-hour token by itself. If Shadowfax gives a fixed API token instead, use the plain "Shadowfax Hyperlocal" setup.`
+        : `Ask Shadowfax (account manager) to activate Hyperlocal – Marketplace and e-mail the ${staging ? "staging" : "production"} Hyperlocal API token and your client code; enter both under Credentials here. The SFX 360 courier token does not work here. If Shadowfax gives an OAuth client ID and secret instead, use the "OAuth sign-in" setup.`,
       ...(staging ? [] : ["Ask Shadowfax to whitelist GoKesari's server address 189.72.155.162 for production calls."]),
       "Give Shadowfax this partner's webhook URL followed by ?token=<the webhook secret entered here> as the order status callback (POST). If they can add a custom header instead, the header is x-gk-webhook-token with the same secret.",
       "Set Max distance (km) under Delivery providers & API to the radius you want Shadowfax to cover (e.g. 10).",
@@ -751,10 +754,32 @@ function shadowfaxHyperlocal(env: "staging" | "production"): ConnectorPreset {
       version: 1,
       baseUrl: staging ? "https://hlbackend.staging.shadowfax.in" : "https://api.shadowfax.in",
       credentialFields: [
-        { key: "apiToken", label: "Hyperlocal API token (e-mailed by Shadowfax)", secret: true },
+        ...(oauth
+          ? [
+              { key: "clientId", label: "OAuth client ID (e-mailed by Shadowfax)", secret: false },
+              { key: "clientSecret", label: "OAuth client secret (e-mailed by Shadowfax)", secret: true },
+            ]
+          : [{ key: "apiToken", label: "Hyperlocal API token (e-mailed by Shadowfax)", secret: true }]),
         { key: "clientCode", label: "Client code (merchant code from Shadowfax)", secret: false },
       ],
-      auth: { type: "API_KEY", header: "Authorization", credential: "apiToken", prefix: "Token " },
+      // Quickstart: "Authorization: Token <api token>", or OAuth2 client credentials for a Bearer token valid
+      // 24 h (POST /oauth/token/, form-encoded). The token is renewed an hour early, and at once after a 401.
+      auth: oauth
+        ? {
+            type: "LOGIN",
+            request: {
+              name: "OAuth token",
+              method: "POST",
+              path: "/oauth/token/",
+              bodyType: "FORM",
+              body: { client_id: "{{credentials.clientId}}", client_secret: "{{credentials.clientSecret}}", grant_type: "client_credentials" },
+            },
+            tokenPath: "access_token",
+            ttlMinutes: 23 * 60,
+            header: "Authorization",
+            prefix: "Bearer ",
+          }
+        : { type: "API_KEY", header: "Authorization", credential: "apiToken", prefix: "Token " },
       constants: {},
       operations: {
         quote: {
@@ -872,6 +897,8 @@ export const CONNECTOR_PRESETS: readonly ConnectorPreset[] = [
   shadowfax("staging"),
   shadowfaxHyperlocal("production"),
   shadowfaxHyperlocal("staging"),
+  shadowfaxHyperlocal("production", "oauth"),
+  shadowfaxHyperlocal("staging", "oauth"),
   HYPERLOCAL_TEMPLATE,
 ];
 

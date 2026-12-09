@@ -281,3 +281,56 @@ describe("Shadowfax Hyperlocal callbacks", () => {
     expect(r.unknownStatuses).toEqual(["TELEPORTED"]);
   });
 });
+
+describe("Shadowfax Hyperlocal with OAuth sign-in (client credentials → 24-hour Bearer token)", () => {
+  beforeEach(() => resetConnectorCaches());
+  const oauthCfg = config("shadowfax-hyperlocal-oauth-staging");
+  const oauthCtx: ProviderContext = { ...ctx, credentials: { clientId: "gk-client", clientSecret: "gk-secret", clientCode: "GKMERCH01" } };
+
+  it("both OAuth setups pass the setup checks and ask for client ID, secret and client code", () => {
+    expect(config("shadowfax-hyperlocal-oauth").baseUrl).toBe("https://api.shadowfax.in");
+    expect(oauthCfg.baseUrl).toBe("https://hlbackend.staging.shadowfax.in");
+    expect(oauthCfg.credentialFields.map((f) => f.key)).toEqual(["clientId", "clientSecret", "clientCode"]);
+    expect(presetByKey("shadowfax-hyperlocal-oauth-staging")!.code).toBe("SHADOWFAX_HL_TEST");
+    // Same calls as the token setup; only the sign-in differs.
+    expect(oauthCfg.operations).toEqual(hl.operations);
+  });
+
+  it("signs in once (form-encoded) and sends the Bearer token on every call", async () => {
+    let signIns = 0;
+    const { seen, fetchFn } = fakeShadowfax();
+    // The fake parses JSON bodies; the token call is a form, so read it raw.
+    const raw: string[] = [];
+    const spy = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).endsWith("/oauth/token/")) {
+        raw.push(String(init?.body ?? ""));
+        expect((init?.headers as Record<string, string>)["Content-Type"]).toBe("application/x-www-form-urlencoded");
+        signIns++;
+        return new Response(JSON.stringify({ access_token: `tok-${signIns}`, expires_in: 86400, token_type: "Bearer" }), { status: 200 });
+      }
+      return fetchFn(input, init);
+    }) as typeof fetch;
+    const adapter = connectorAdapter("SHADOWFAX_HL_TEST", 1, oauthCfg, { fetchFn: spy, checkUrl: async () => undefined });
+    await adapter.quote(oauthCtx, req);
+    await adapter.book(oauthCtx, req);
+    expect(signIns).toBe(1);
+    expect(new URLSearchParams(raw[0]).get("grant_type")).toBe("client_credentials");
+    expect(new URLSearchParams(raw[0]).get("client_id")).toBe("gk-client");
+    expect(new URLSearchParams(raw[0]).get("client_secret")).toBe("gk-secret");
+    expect(seen.map((s) => s.headers.Authorization)).toEqual(["Bearer tok-1", "Bearer tok-1"]);
+  });
+
+  it("a wrong client ID or secret is a setup problem, not an outage", async () => {
+    const { seen, fetchFn } = fakeShadowfax();
+    const spy = (async (input: string | URL | Request, init?: RequestInit) =>
+      String(input).endsWith("/oauth/token/") ? new Response(JSON.stringify({ error: "invalid_client" }), { status: 401 }) : fetchFn(input, init)) as typeof fetch;
+    const adapter = connectorAdapter("SHADOWFAX_HL_TEST", 1, oauthCfg, { fetchFn: spy, checkUrl: async () => undefined });
+    const err = await adapter.book(oauthCtx, req).then(
+      () => null,
+      (e: unknown) => e as { code?: string; message?: string },
+    );
+    expect(err).not.toBeNull();
+    // No order is sent without a token.
+    expect(seen).toHaveLength(0);
+  });
+});
