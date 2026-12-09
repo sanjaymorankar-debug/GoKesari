@@ -8,7 +8,7 @@ import { getCustomerLocation } from "@/server/location";
 import { listAddresses } from "@/server/services/addresses";
 import { unreadCount } from "@/server/services/notifications";
 import { listUserRoles } from "@/server/services/roles";
-import { isSignupReferralAsked } from "@/server/services/customer-signup-referrals";
+import { shouldAskSignupReferral } from "@/server/services/customer-signup-referrals";
 import { getRule } from "@/server/services/settings";
 import { listShopsWhereStaff } from "@/server/services/shop-staff";
 import { getWalletByUserId } from "@/server/services/wallet";
@@ -43,9 +43,10 @@ export async function getBoardHeaderData(user: AuthenticatedUser | null): Promis
       .catch(() => null),
     listAddresses(user.id).catch(() => []),
     listShopsWhereStaff(user.id).catch(() => []),
-    Promise.all([isSignupReferralAsked(), getRule("customerReferrals")])
+    // Owner, 09-Dec-2026: one referral item — "My referral code" only while a code is still to be given.
+    Promise.all([shouldAskSignupReferral(user.id), getRule("customerReferrals")])
       .then(([signup, friends]) => [
-        ...(signup ? [{ href: "/referral", label: "My referral code" }] : []),
+        ...(signup || !friends.enabled ? [{ href: "/referral", label: "My referral code" }] : []),
         ...(friends.enabled ? [{ href: "/refer", label: "Invite friends" }] : []),
       ])
       .catch(() => []),
