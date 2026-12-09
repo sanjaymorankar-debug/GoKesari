@@ -42,6 +42,8 @@ export interface ShipmentSpec {
   fragile: boolean;
   itemCount: number;
   items?: ShipmentItem[];
+  /** What the parcel holds, in partners' words (./parcel-category.ts); empty = "Others". */
+  parcelCategory?: string | null;
 }
 
 export interface QuoteRequest {
