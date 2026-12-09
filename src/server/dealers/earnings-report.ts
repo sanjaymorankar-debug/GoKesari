@@ -32,6 +32,7 @@ import { sql, type SQL } from "drizzle-orm";
 
 import { validationFailed } from "@/lib/errors";
 import { db } from "@/server/db";
+import { getRule } from "@/server/services/settings";
 
 export type PeriodPreset = "month" | "quarter" | "year" | "custom";
 
@@ -115,6 +116,11 @@ export function earnedAt(): SQL {
     else l.created_at end)`;
 }
 
+/** TDS on an amount at `rateBp`, rounded to the paisa (₹519.48 at 20% → ₹103.90). Never on a negative amount. */
+export function reportTds(paise: number, rateBp: number): number {
+  return paise > 0 ? Math.round((paise * rateBp) / 10_000) : 0;
+}
+
 export interface EarningsRow {
   dealerId: string | null;
   dealerName: string;
@@ -134,6 +140,11 @@ export interface EarningsRow {
   asSuperPaise: number;
   /** Of dealerEarnedPaise + asSuperPaise: the part already paid out (status PAID). The rest is still due. */
   paidPaise: number;
+  /** dealerEarnedPaise + asSuperPaise: what this dealer earned in all (as dealer and as super dealer). */
+  totalEarnedPaise: number;
+  /** TDS at the report's rate (rule commissionReportTds) on totalEarnedPaise, and what is left. */
+  reportTdsPaise: number;
+  netPayablePaise: number;
   gokesariEarnedPaise: number;
   dealerTdsPaise: number;
   superTdsPaise: number;
@@ -143,6 +154,10 @@ export interface EarningsRow {
 export interface SuperLine {
   shopId: string | null;
   shopName: string;
+  shopCode: string | null;
+  /** The fee the share was earned on (before GST), and when it was paid (IST date). */
+  feeBasePaise: number;
+  feePaidOn: string | null;
   teamDealerName: string | null;
   amountPaise: number;
   paidPaise: number;
@@ -151,6 +166,9 @@ export interface SuperLine {
 export interface ShopLine {
   shopId: string;
   shopName: string;
+  shopCode: string | null;
+  /** The (latest) registration / renewal fee paid in the period, IST date ("28-Nov-2026"); null if none. */
+  feePaidOn: string | null;
   feesBasePaise: number;
   gstOnFeesPaise: number;
   orderCommissionPaise: number;
@@ -164,6 +182,8 @@ export interface ShopLine {
 
 export interface EarningsReport {
   period: Period;
+  /** The TDS rate the report applies (rule commissionReportTds), in basis points. */
+  tdsRateBp: number;
   scope: string;
   rows: EarningsRow[];
   totals: Omit<EarningsRow, "dealerId" | "dealerName" | "dealerCode" | "superDealerId" | "superDealerName">;
@@ -216,7 +236,7 @@ export async function earningsReport(f: EarningsFilter, now: Date = new Date()):
   const shopRows = (
     await db.execute(sql`
       with scoped as (
-        select s.id as shop_id, s.name as shop_name,
+        select s.id as shop_id, s.name as shop_name, s.registration_number as shop_code,
                case when d.id is null or d.is_internal then null else d.id end as dealer_id,
                coalesce(s.registration_fee_gst_rate_bp, 1800) as gst_bp
           from shops s
@@ -225,7 +245,10 @@ export async function earningsReport(f: EarningsFilter, now: Date = new Date()):
          where s.deleted_at is null
            and (${includeDirect ? sql`(d.id is null or d.is_internal or d.id in (${idList}))` : sql`d.id in (${idList})`})
       )
-      select sc.shop_id, sc.shop_name, sc.dealer_id, sc.gst_bp,
+      select sc.shop_id, sc.shop_name, sc.shop_code, sc.dealer_id, sc.gst_bp,
+             (select to_char(max(p.paid_at) at time zone 'Asia/Kolkata', 'DD-Mon-YYYY') from shop_payments p
+               where p.shop_id = sc.shop_id and p.payment_type in ('REGISTRATION_FEE', 'RENEWAL') and p.amount_paise > 0
+                 and p.paid_at >= ${start} and p.paid_at < ${end}) as fee_paid_on,
              coalesce((select sum(p.amount_paise) from shop_payments p
                         where p.shop_id = sc.shop_id and p.payment_type in ('REGISTRATION_FEE', 'RENEWAL', 'REFUND', 'REVERSAL')
                           and p.paid_at >= ${start} and p.paid_at < ${end}), 0) as fees,
@@ -247,7 +270,7 @@ export async function earningsReport(f: EarningsFilter, now: Date = new Date()):
                         where l.shop_id = sc.shop_id and l.status <> 'REVERSED' and l.entry_type in ('SUPER_FEE', 'SUPER_ORDER')
                           and ${inPeriod}), 0) as super_earned
         from scoped sc`)
-  ) as unknown as { shop_id: string; shop_name: string; dealer_id: string | null; gst_bp: number; fees: string; order_commission: string; dealer_earned: string; dealer_paid: string; other_earned: string; super_earned: string }[];
+  ) as unknown as { shop_id: string; shop_name: string; shop_code: string | null; fee_paid_on: string | null; dealer_id: string | null; gst_bp: number; fees: string; order_commission: string; dealer_earned: string; dealer_paid: string; other_earned: string; super_earned: string }[];
 
   // Commission not tied to a shop (a joining / franchise fee's super share, adjustments) — by dealer.
   const noShop = ids.length
@@ -267,7 +290,9 @@ export async function earningsReport(f: EarningsFilter, now: Date = new Date()):
   const asSuper = ids.length
     ? ((
         await db.execute(sql`
-          select l.dealer_id, l.shop_id, s.name as shop_name, td.legal_name as team_dealer,
+          select l.dealer_id, l.shop_id, s.name as shop_name, s.registration_number as shop_code, td.legal_name as team_dealer,
+                 to_char(max(${ea}) at time zone 'Asia/Kolkata', 'DD-Mon-YYYY') as fee_paid_on,
+                 coalesce(sum(l.base_paise) filter (where l.entry_type = 'SUPER_FEE'), 0) as fee_base,
                  coalesce(sum(l.amount_paise), 0) as amount,
                  coalesce(sum(l.amount_paise) filter (where l.status = 'PAID'), 0) as paid
             from dealer_commission_ledger l
@@ -276,8 +301,8 @@ export async function earningsReport(f: EarningsFilter, now: Date = new Date()):
             left join dealers td on td.id = a.dealer_id
            where l.entry_type in ('SUPER_FEE', 'SUPER_ORDER') and l.status <> 'REVERSED' and l.dealer_id in (${idList})
              and ${inPeriod}
-           group by l.dealer_id, l.shop_id, s.name, td.legal_name`)
-      ) as unknown as { dealer_id: string; shop_id: string | null; shop_name: string | null; team_dealer: string | null; amount: string; paid: string }[])
+           group by l.dealer_id, l.shop_id, s.name, s.registration_number, td.legal_name`)
+      ) as unknown as { dealer_id: string; shop_id: string | null; shop_name: string | null; shop_code: string | null; team_dealer: string | null; fee_paid_on: string | null; fee_base: string; amount: string; paid: string }[])
     : [];
 
   // TDS actually deducted on payouts paid in the period, by dealer (all his payouts — his own and his team members').
@@ -303,10 +328,10 @@ export async function earningsReport(f: EarningsFilter, now: Date = new Date()):
     const other = num(s.other_earned);
     const sup = num(s.super_earned);
     const oc = num(s.order_commission);
-    return { shopId: s.shop_id, shopName: s.shop_name, feesBasePaise: base, gstOnFeesPaise: gst, orderCommissionPaise: oc, dealerEarnedPaise: dealer, otherEarnedPaise: other, superEarnedPaise: sup, gokesariEarnedPaise: base + oc - dealer - other - sup, dealerPaidPaise: num(s.dealer_paid) };
+    return { shopId: s.shop_id, shopName: s.shop_name, shopCode: s.shop_code, feePaidOn: s.fee_paid_on, feesBasePaise: base, gstOnFeesPaise: gst, orderCommissionPaise: oc, dealerEarnedPaise: dealer, otherEarnedPaise: other, superEarnedPaise: sup, gokesariEarnedPaise: base + oc - dealer - other - sup, dealerPaidPaise: num(s.dealer_paid) };
   };
 
-  const blank = () => ({ shops: 0, feesReceivedPaise: 0, gstOnFeesPaise: 0, feesBasePaise: 0, orderCommissionPaise: 0, dealerEarnedPaise: 0, otherEarnedPaise: 0, superEarnedPaise: 0, asSuperPaise: 0, paidPaise: 0, gokesariEarnedPaise: 0, dealerTdsPaise: 0, superTdsPaise: 0 });
+  const blank = () => ({ shops: 0, feesReceivedPaise: 0, gstOnFeesPaise: 0, feesBasePaise: 0, orderCommissionPaise: 0, dealerEarnedPaise: 0, otherEarnedPaise: 0, superEarnedPaise: 0, asSuperPaise: 0, paidPaise: 0, totalEarnedPaise: 0, reportTdsPaise: 0, netPayablePaise: 0, gokesariEarnedPaise: 0, dealerTdsPaise: 0, superTdsPaise: 0 });
   const byDealer = new Map<string | null, ReturnType<typeof blank>>();
   for (const s of shopRows) {
     const acc = byDealer.get(s.dealer_id) ?? blank();
@@ -337,9 +362,16 @@ export async function earningsReport(f: EarningsFilter, now: Date = new Date()):
     byDealer.set(a.dealer_id, acc);
   }
 
+  const tdsRateBp = (await getRule("commissionReportTds")).rateBp;
+  const withTds = (acc: ReturnType<typeof blank>) => {
+    acc.totalEarnedPaise = acc.dealerEarnedPaise + acc.asSuperPaise;
+    acc.reportTdsPaise = reportTds(acc.totalEarnedPaise, tdsRateBp);
+    acc.netPayablePaise = acc.totalEarnedPaise - acc.reportTdsPaise;
+    return acc;
+  };
   const rows: EarningsRow[] = [];
   for (const d of dealerRows) {
-    const acc = byDealer.get(d.id) ?? blank();
+    const acc = withTds(byDealer.get(d.id) ?? blank());
     acc.dealerTdsPaise = tdsOf.get(d.id) ?? 0;
     acc.superTdsPaise = d.super_dealer_id ? (tdsOf.get(d.super_dealer_id) ?? 0) : 0;
     const empty = !acc.shops && !acc.dealerEarnedPaise && !acc.superEarnedPaise && !acc.asSuperPaise && !acc.dealerTdsPaise;
@@ -348,7 +380,7 @@ export async function earningsReport(f: EarningsFilter, now: Date = new Date()):
   }
   rows.sort((a, b) => b.dealerEarnedPaise + b.superEarnedPaise + b.gokesariEarnedPaise - (a.dealerEarnedPaise + a.superEarnedPaise + a.gokesariEarnedPaise) || a.dealerName.localeCompare(b.dealerName));
   if (includeDirect && byDealer.has(null)) {
-    rows.push({ dealerId: null, dealerName: "No dealer / GoKesari Direct", dealerCode: null, superDealerId: null, superDealerName: null, ...byDealer.get(null)! });
+    rows.push({ dealerId: null, dealerName: "No dealer / GoKesari Direct", dealerCode: null, superDealerId: null, superDealerName: null, ...withTds(byDealer.get(null)!) });
   }
 
   const totals = blank();
@@ -366,13 +398,15 @@ export async function earningsReport(f: EarningsFilter, now: Date = new Date()):
   const mine = dealerId ? asSuper.filter((a) => a.dealer_id === dealerId) : [];
   const superShops = mine.length
     ? mine
-        .map((a) => ({ shopId: a.shop_id, shopName: a.shop_name ?? "Team dealer's joining / franchise fee", teamDealerName: a.team_dealer, amountPaise: num(a.amount), paidPaise: num(a.paid) }))
+        .map((a) => ({ shopId: a.shop_id, shopName: a.shop_name ?? "Team dealer's joining / franchise fee", shopCode: a.shop_code, feeBasePaise: num(a.fee_base), feePaidOn: a.fee_paid_on, teamDealerName: a.team_dealer, amountPaise: num(a.amount), paidPaise: num(a.paid) }))
         .sort((x, y) => (x.teamDealerName ?? "").localeCompare(y.teamDealerName ?? "") || x.shopName.localeCompare(y.shopName))
     : null;
-  return { period, scope, rows, totals, shops, superShops };
+  return { period, tdsRateBp, scope, rows, totals, shops, superShops };
 }
 
 const rs = (p: number) => (p / 100).toFixed(2);
+/** "3%" from an amount and its base; "" when there is no base (order shares). */
+export const rateOf = (amountPaise: number, basePaise: number) => (basePaise > 0 ? `${Math.round((amountPaise * 1000) / basePaise) / 10}%` : "");
 
 /** The report as CSV (one row per dealer + a total; for one dealer, his shops follow). */
 export function earningsReportCsv(r: EarningsReport): string {
@@ -386,17 +420,17 @@ export function earningsReportCsv(r: EarningsReport): string {
     line(["Period", r.period.label]),
     line(["Scope", r.scope]),
     "",
-    line(["Dealer", "Code", "Super dealer", "Shops", "Fees received incl. GST (Rs)", "GST on fees (Rs)", "Order commission (Rs)", "Dealer earned (Rs)", "Zone franchise owners (Rs)", "Super dealer earned (Rs)", "Earned as super dealer (Rs)", "Paid out (Rs)", "Still due (Rs)", "GoKesari earned (Rs)", "TDS deducted - dealer (Rs)", "TDS deducted - super dealer (Rs)"]),
-    ...r.rows.map((x) => line([x.dealerName, x.dealerCode, x.superDealerName, x.shops, rs(x.feesReceivedPaise), rs(x.gstOnFeesPaise), rs(x.orderCommissionPaise), rs(x.dealerEarnedPaise), rs(x.otherEarnedPaise), rs(x.superEarnedPaise), rs(x.asSuperPaise), rs(x.paidPaise), rs(x.dealerEarnedPaise + x.asSuperPaise - x.paidPaise), rs(x.gokesariEarnedPaise), rs(x.dealerTdsPaise), rs(x.superTdsPaise)])),
-    line(["Total", "", "", r.totals.shops, rs(r.totals.feesReceivedPaise), rs(r.totals.gstOnFeesPaise), rs(r.totals.orderCommissionPaise), rs(r.totals.dealerEarnedPaise), rs(r.totals.otherEarnedPaise), rs(r.totals.superEarnedPaise), rs(r.totals.asSuperPaise), rs(r.totals.paidPaise), rs(r.totals.dealerEarnedPaise + r.totals.asSuperPaise - r.totals.paidPaise), rs(r.totals.gokesariEarnedPaise), rs(r.totals.dealerTdsPaise), rs(r.totals.superTdsPaise)]),
+    line(["Dealer", "Code", "Super dealer", "Shops", "Fees received incl. GST (Rs)", "GST on fees (Rs)", "Order commission (Rs)", "Dealer earned (Rs)", "Zone franchise owners (Rs)", "Super dealer earned (Rs)", "Earned as super dealer (Rs)", "Total earned (Rs)", `TDS ${r.tdsRateBp / 100}% (Rs)`, "Net payable (Rs)", "Paid out (Rs)", "Still due (Rs)", "GoKesari earned (Rs)", "TDS deducted - dealer (Rs)", "TDS deducted - super dealer (Rs)"]),
+    ...r.rows.map((x) => line([x.dealerName, x.dealerCode, x.superDealerName, x.shops, rs(x.feesReceivedPaise), rs(x.gstOnFeesPaise), rs(x.orderCommissionPaise), rs(x.dealerEarnedPaise), rs(x.otherEarnedPaise), rs(x.superEarnedPaise), rs(x.asSuperPaise), rs(x.totalEarnedPaise), rs(x.reportTdsPaise), rs(x.netPayablePaise), rs(x.paidPaise), rs(x.dealerEarnedPaise + x.asSuperPaise - x.paidPaise), rs(x.gokesariEarnedPaise), rs(x.dealerTdsPaise), rs(x.superTdsPaise)])),
+    line(["Total", "", "", r.totals.shops, rs(r.totals.feesReceivedPaise), rs(r.totals.gstOnFeesPaise), rs(r.totals.orderCommissionPaise), rs(r.totals.dealerEarnedPaise), rs(r.totals.otherEarnedPaise), rs(r.totals.superEarnedPaise), rs(r.totals.asSuperPaise), rs(r.totals.totalEarnedPaise), rs(r.totals.reportTdsPaise), rs(r.totals.netPayablePaise), rs(r.totals.paidPaise), rs(r.totals.dealerEarnedPaise + r.totals.asSuperPaise - r.totals.paidPaise), rs(r.totals.gokesariEarnedPaise), rs(r.totals.dealerTdsPaise), rs(r.totals.superTdsPaise)]),
   ];
   if (r.shops) {
-    out.push("", line(["Shop", "Fees before GST (Rs)", "GST on fees (Rs)", "Order commission (Rs)", "Dealer earned (Rs)", "Of which paid (Rs)", "Zone franchise owners (Rs)", "Super dealer earned (Rs)", "GoKesari earned (Rs)"]));
-    for (const s of r.shops) out.push(line([s.shopName, rs(s.feesBasePaise), rs(s.gstOnFeesPaise), rs(s.orderCommissionPaise), rs(s.dealerEarnedPaise), rs(s.dealerPaidPaise), rs(s.otherEarnedPaise), rs(s.superEarnedPaise), rs(s.gokesariEarnedPaise)]));
+    out.push("", line(["As dealer: shop", "Code", "Fee paid on", "Fees before GST (Rs)", "GST on fees (Rs)", "Order commission (Rs)", "Dealer earned (Rs)", "Of which paid (Rs)", "Zone franchise owners (Rs)", "Super dealer earned (Rs)", "GoKesari earned (Rs)"]));
+    for (const s of r.shops) out.push(line([s.shopName, s.shopCode, s.feePaidOn, rs(s.feesBasePaise), rs(s.gstOnFeesPaise), rs(s.orderCommissionPaise), rs(s.dealerEarnedPaise), rs(s.dealerPaidPaise), rs(s.otherEarnedPaise), rs(s.superEarnedPaise), rs(s.gokesariEarnedPaise)]));
   }
   if (r.superShops) {
-    out.push("", line(["Earned as super dealer: team dealer", "Shop", "Amount (Rs)", "Of which paid (Rs)"]));
-    for (const s of r.superShops) out.push(line([s.teamDealerName, s.shopName, rs(s.amountPaise), rs(s.paidPaise)]));
+    out.push("", line(["As super dealer: team dealer", "Shop", "Code", "Fee paid on", "Fee before GST (Rs)", "Rate", "Amount (Rs)", "Of which paid (Rs)"]));
+    for (const s of r.superShops) out.push(line([s.teamDealerName, s.shopName, s.shopCode, s.feePaidOn, rs(s.feeBasePaise), rateOf(s.amountPaise, s.feeBasePaise), rs(s.amountPaise), rs(s.paidPaise)]));
   }
   return out.join("\n") + "\n";
 }
