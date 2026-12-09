@@ -208,6 +208,8 @@ export interface PhotoListingDraftView {
   unreadableReason: string | null;
   /** Shown with an UNREADABLE draft. */
   retakeMessage: string | null;
+  /** Set when the photos were saved without an AI read (AI off, failed or today's limit used): type the details. */
+  typeDetailsMessage: string | null;
   createdAt: Date;
   photos: { id: string; side: PhotoSide; url: string }[];
   fields: Record<AiFieldKey, AiFieldView>;
@@ -268,6 +270,12 @@ async function toView(row: ShopPhotoListing, lowConfidenceBelow: number, client:
     status: row.status,
     unreadableReason: row.unreadableReason,
     retakeMessage: row.status === "UNREADABLE" ? RETAKE[row.unreadableReason ?? "OTHER"] ?? RETAKE.OTHER : null,
+    typeDetailsMessage:
+      ai?.aiSkipped === "AI_DAILY_LIMIT"
+        ? "Your photos are saved. Today's automatic reads are used up, so please type the product name, price and stock below."
+        : ai?.aiSkipped
+          ? "Your photos are saved. We could not read them automatically just now, so please type the product name, price and stock below."
+          : null,
     createdAt: row.createdAt,
     photos: photos.map((p) => ({ id: p.id, side: p.side, url: photoUrl(row.shopId, row.id, p.id) })),
     fields,
@@ -476,30 +484,44 @@ export async function readProductPhotos(
 
   const localLang = shopLocalLang(shop);
   const categories = await categoryChoices(shopId);
-  const result = await runAi(
-    { feature: "PRODUCT_PHOTO", userId: actor.id, shopId },
-    {
-      images: prepared.map((p) => ({ bytes: p.bytes, contentType: "image/jpeg" })),
-      text: `Photo sides in order: ${prepared.map((p) => p.side).join(", ")}.`,
-      instructions: photoInstructions(localLang, categories.map((c) => c.name)),
-      schema: productPhotoSchema,
-      maxTokens: 4_000,
-    },
-  );
+  // Defect 09-Dec-2026 (owner: "able to click the photo but not able to upload it to shop"): when AI reading is
+  // switched off, has no key, has failed or the owner has used today's AI reads, the photos are still saved as
+  // a draft and the owner types the details; the photos are never lost to an AI problem.
+  let result: Awaited<ReturnType<typeof runAi<ProductPhotoRead>>> | null = null;
+  let aiSkipped: "AI_UNAVAILABLE" | "AI_DAILY_LIMIT" | null = null;
+  try {
+    result = await runAi(
+      { feature: "PRODUCT_PHOTO", userId: actor.id, shopId },
+      {
+        images: prepared.map((p) => ({ bytes: p.bytes, contentType: "image/jpeg" })),
+        text: `Photo sides in order: ${prepared.map((p) => p.side).join(", ")}.`,
+        instructions: photoInstructions(localLang, categories.map((c) => c.name)),
+        schema: productPhotoSchema,
+        maxTokens: 4_000,
+      },
+    );
+  } catch (error) {
+    if (error instanceof AiUnavailableError) aiSkipped = "AI_UNAVAILABLE";
+    else if (error instanceof AppError && error.code === "RATE_LIMITED") aiSkipped = "AI_DAILY_LIMIT";
+    else throw error;
+  }
 
-  const read = result.output;
+  const read = result?.output ?? null;
   const fields = fieldsOf(read as unknown as Record<string, unknown> | null);
   // A code the owner scanned with the camera is exact; it beats the AI's reading of the bars' digits, and it
   // finds the catalogue product (and so its details) even when the photos themselves are hard to read.
   const scanned = options.scannedBarcode ? cleanBarcode(options.scannedBarcode) : null;
   if (scanned) fields.barcode = { value: scanned, confidence: 100 };
-  const readable = Boolean(read?.readable) && (fields.name.value !== null || fields.brand.value !== null || fields.barcode.value !== null);
-  const unreadableReason = readable ? null : (read?.unreadableReason ?? (read ? "OTHER" : "OTHER"));
+  // Without an AI read there is nothing to call unreadable: the draft waits for the owner to type the details.
+  const readable = aiSkipped !== null || (Boolean(read?.readable) && (fields.name.value !== null || fields.brand.value !== null || fields.barcode.value !== null));
+  const unreadableReason = readable ? null : (read?.unreadableReason ?? "OTHER");
   const categoryName = typeof fields.category.value === "string" ? fields.category.value.toLowerCase() : null;
   const categoryId = categoryName ? (categories.find((c) => c.name.toLowerCase() === categoryName)?.id ?? null) : null;
-  const match = readable ? await findMasterMatch(shopId, fields) : null;
+  const canMatch = aiSkipped === null ? readable : fields.barcode.value !== null;
+  const match = canMatch ? await findMasterMatch(shopId, fields) : null;
 
   const aiFields: Record<string, unknown> = {
+    aiSkipped,
     ...Object.fromEntries(AI_FIELD_KEYS.map((k) => [k, fields[k]])),
     descriptionEn: read?.descriptionEn?.trim() ?? "",
     descriptionLocal: read?.descriptionLocal?.trim() ?? "",
@@ -519,7 +541,7 @@ export async function readProductPhotos(
         unreadableReason,
         photoCount: prepared.length,
         localLang,
-        aiModel: result.model,
+        aiModel: result?.model ?? null,
         aiFields,
         matchType: match?.reason ?? null,
         matchProductId: match?.productId ?? null,
@@ -742,7 +764,9 @@ export async function publishPhotoListing(shopId: string, actor: PhotoListingAct
   const input = publishInputSchema.parse(rawInput);
   const draft = await loadDraft(shopId, draftId);
   if (draft.status === "PUBLISHED") throw conflict("This product is already published.");
-  if (draft.status !== "DRAFT") throw conflict("This photo could not be read. Take the photos again.", { reason: "UNREADABLE" });
+  // An UNREADABLE draft may still be published once the owner has typed the details (09-Dec-2026): the photo is
+  // theirs, only the automatic reading failed. The name check below still applies.
+  if (draft.status !== "DRAFT" && draft.status !== "UNREADABLE") throw conflict("This draft can no longer be published.");
   const ai = fieldsOf(draft.aiFields as Record<string, unknown> | null);
   const f = input.fields;
   const notes: string[] = [];

@@ -386,3 +386,13 @@ export function Field({
 
 export const inputClass =
   "w-full rounded-lg border border-cream-200 bg-white px-3 py-2 text-sm text-ink-900 placeholder:text-ink-500 focus:border-kesari-500 focus:outline-none";
+
+/**
+ * The typed-name "signature" box on agreement screens. Owner, 09-Dec-2026: the plain box was hard to see on a
+ * phone, so it gets a thick saffron border, a tinted background and larger text until it is filled in.
+ */
+export function signatureInputClass(filled: boolean): string {
+  return `w-full rounded-lg border-2 px-3 py-3 text-base font-medium text-ink-900 placeholder:font-normal placeholder:text-ink-600 focus:outline-none focus:ring-4 focus:ring-kesari-300 ${
+    filled ? "border-green-600 bg-white" : "border-kesari-500 bg-kesari-50"
+  }`;
+}

@@ -13,7 +13,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { Alert, Button, Card, Field, inputClass } from "@/components/ui";
+import { Alert, Button, Card, Field, inputClass, signatureInputClass } from "@/components/ui";
 import { AGREEMENT_REASON_TEXT } from "@/lib/seller-agreements";
 
 type Lang = "en" | "mr" | "hi";
@@ -274,9 +274,22 @@ export function AgreementsSigner({
         <Card className={embedded ? "space-y-4 border-0 shadow-none" : "space-y-4 p-4"}>
           {view.canSign ? (
             <div className="grid gap-3 sm:grid-cols-3">
-              <Field label="Your full name (as signature)">
-                <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" data-testid="signer-name" />
-              </Field>
+              <div className="sm:col-span-3">
+                <Field label="✍️ Your full name (as signature)">
+                  <input
+                    id="agreement-signer-name"
+                    className={signatureInputClass(name.trim().length >= 3)}
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Enter your name to accept the agreement"
+                    autoComplete="name"
+                    autoCapitalize="words"
+                    enterKeyHint="done"
+                    aria-required="true"
+                    data-testid="signer-name"
+                  />
+                </Field>
+              </div>
               <Field label="Business type">
                 <select className={inputClass} value={constitution} onChange={(e) => setConstitution(e.target.value as Constitution)}>
                   {(Object.keys(CONSTITUTION_LABEL) as Constitution[]).map((c) => <option key={c} value={c}>{CONSTITUTION_LABEL[c]}</option>)}
@@ -392,6 +405,14 @@ export function AgreementsSigner({
                 >
                   {busy ? "Accepting…" : "Accept the agreements"}
                 </Button>
+                {!formOk ? (
+                  <p className="mt-1 text-sm text-amber-800" data-testid="signer-name-missing">
+                    <a href="#agreement-signer-name" className="font-medium underline" onClick={(e) => { e.preventDefault(); document.getElementById("agreement-signer-name")?.focus(); }}>
+                      Enter your full name
+                    </a>{" "}
+                    {pharmacistNeeded ? "and the pharmacist's details " : ""}to accept the agreement.
+                  </p>
+                ) : null}
                 {!allTicked ? <p className="mt-1 text-xs text-ink-500">Tick the box above to continue.</p> : null}
               </div>
             </div>
