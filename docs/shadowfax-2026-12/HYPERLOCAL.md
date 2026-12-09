@@ -36,7 +36,10 @@ Ask the Shadowfax account manager for:
 | Cancel | `PUT /api/v2/orders/<sfx_order_id>/cancel/` | `{"reason": …, "user": "Seller"}`. |
 | Callbacks | Shadowfax → `POST https://<site>/api/webhooks/delivery/<slug>?token=<webhook secret>` | No signature from Shadowfax: the secret travels in the URL (or a custom header `x-gk-webhook-token` if Shadowfax adds one). Wrong / missing secret → 401. Shadowfax retries every 5 min up to 7 times; a repeat of the same status is answered 200 and applied once. |
 
-Sign-in: `Authorization: Token <Hyperlocal API token>`. Credentials are stored encrypted under the partner's
+Sign-in: `Authorization: Token <Hyperlocal API token>` (setup "Shadowfax Hyperlocal"), or OAuth2 (setup
+"Shadowfax Hyperlocal – OAuth sign-in", 09-Dec-2026): client ID + client secret → `POST /oauth/token/` (form,
+`grant_type=client_credentials`) → `Authorization: Bearer <access_token>`, valid 24 h, renewed after 23 h or at
+once after a 401. Use whichever Shadowfax e-mails. Credentials are stored encrypted under the partner's
 Credentials (API token + client code), never in code or this repository.
 
 Not used (yet): scheduled orders, pickup / delivery OTPs, tips, the separate rider-location callback (the
