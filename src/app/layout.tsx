@@ -26,7 +26,8 @@ import { unreadCount } from "@/server/services/notifications";
 import { listUserRoles } from "@/server/services/roles";
 import { listShopsWhereStaff } from "@/server/services/shop-staff";
 import { getWalletByUserId } from "@/server/services/wallet";
-import { isSignupReferralAsked } from "@/server/services/customer-signup-referrals";
+import { getDealerForUser } from "@/server/dealers/service";
+import { shouldAskSignupReferral } from "@/server/services/customer-signup-referrals";
 import { getRule } from "@/server/services/settings";
 import { getReconsentState } from "@/server/services/policy-versions";
 import { LoginSheetProvider } from "@/components/onboarding-v2/login-sheet";
@@ -105,12 +106,18 @@ export default async function RootLayout({
         // Module 1: shops this user may edit product photos for as staff.
         listShopsWhereStaff(user.id).catch(() => []),
         // Referral links (docs/four-features-2026-10) for every signed-in user, when their rules are on.
-        Promise.all([isSignupReferralAsked(), getRule("customerReferrals")])
+        // Owner, 09-Dec-2026: one referral item, not two. "My referral code" (enter someone's code) only while
+        // this customer still has to give one (no code, no order yet); otherwise just "Invite friends".
+        Promise.all([shouldAskSignupReferral(user.id), getRule("customerReferrals")])
           .then(([signup, friends]) => [
-            ...(signup ? [{ href: "/referral", key: "referral" as const }] : []),
+            ...(signup || !friends.enabled ? [{ href: "/referral", key: "referral" as const }] : []),
             ...(friends.enabled ? [{ href: "/refer", key: "invite" as const }] : []),
           ])
           .catch(() => []),
+        // Owner, 09-Dec-2026: a franchisee (or one whose request is waiting) sees "My franchise", not "Become a franchisee".
+        getDealerForUser(user.id)
+          .then((d) => d !== null && (["PENDING", "APPROVED", "SUSPENDED"] as string[]).includes(d.status))
+          .catch(() => false),
       ])
     : null;
   const [signedInState, location, lang, homeDiscovery, barcodeScan, guestCartEnabled, priceComparison, reconsent, onboardingV2, dualAuth] = await Promise.all([
@@ -150,7 +157,7 @@ export default async function RootLayout({
     // docs/dual-auth-2026-11: the code and the link both offered; the SMS step on a new device inside the sheet.
     dualAuth: await dualAuthInForce().catch(() => false),
   };
-  const [cart, balancePaise, unread, roles, addresses, staffShops, referralLinks] = signedInState ?? [
+  const [cart, balancePaise, unread, roles, addresses, staffShops, referralLinks, hasFranchise] = signedInState ?? [
     { count: 0, totalPaise: null },
     null,
     0,
@@ -158,6 +165,7 @@ export default async function RootLayout({
     [],
     [],
     [],
+    false,
   ];
   const cartCount = cart.count;
   const cartTotalPaise = cart.totalPaise;
@@ -192,6 +200,7 @@ export default async function RootLayout({
           referralLinks={referralLinks}
           barcodeScan={barcodeScan}
           franchiseEntry={Boolean(user) && onboardingV2}
+          hasFranchise={hasFranchise}
         />
         <DualAuthBanner missing={dualAuth.missing} />
         {dualAuth.on ? <DualAuthFetchGuard /> : null}
