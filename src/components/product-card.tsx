@@ -350,16 +350,19 @@ function BaseProductCard({
       data-product-name={product.productName}
     >
       {product.shopName ? (
-        <div className="mb-2 min-w-0" data-testid="card-seller">
+        <SellerHeading shopSlug={product.shopSlug}>
           {product.shopOwnerName ? (
             <p className="line-clamp-2 break-words text-sm font-bold leading-tight text-ink-900" data-testid="card-owner">
               {product.shopOwnerName}
             </p>
           ) : null}
-          <p className={product.shopOwnerName ? "mt-0.5 line-clamp-2 break-words text-xs font-medium text-ink-600" : "line-clamp-2 break-words text-sm font-bold text-ink-900"} data-testid="card-shop">
+          <p
+            className={`${product.shopOwnerName ? "mt-0.5 text-xs font-medium text-ink-600" : "text-sm font-bold text-ink-900"} line-clamp-2 break-words ${product.shopSlug ? "group-hover:text-kesari-700 group-hover:underline" : ""}`}
+            data-testid="card-shop"
+          >
             {product.shopName}
           </p>
-        </div>
+        </SellerHeading>
       ) : null}
       {product.favouriteProductId ? (
         <div className="relative">
@@ -618,4 +621,24 @@ function BaseProductCard({
 
 function sameCartLine(a: CartLineQuantity | null, b: CartLineQuantity | null): boolean {
   return a?.cartItemId === b?.cartItemId && a?.quantity === b?.quantity;
+}
+
+/** The card's seller heading: a link to the shop's page (all its products) when the slug is known. */
+function SellerHeading({ shopSlug, children }: { shopSlug?: string; children: ReactNode }) {
+  if (!shopSlug) {
+    return (
+      <div className="mb-2 min-w-0" data-testid="card-seller">
+        {children}
+      </div>
+    );
+  }
+  return (
+    <Link
+      href={`/shops/${encodeURIComponent(shopSlug)}`}
+      className="group mb-2 block min-w-0 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-kesari-300"
+      data-testid="card-seller"
+    >
+      {children}
+    </Link>
+  );
 }
