@@ -114,3 +114,23 @@ preset ₹2,000); prepaid orders are not limited. The document has no tracking c
 Shiprocket's general track-by-shipment call; webhooks are the main source. Not used yet: pickup/drop OTPs,
 `search_rider_for`, scheduled pickups, 3/4-wheelers (`vehicle_type`), multi-drop (SPMD). Shiprocket has no sandbox:
 never book it on test.gokesari.com.
+A new Shiprocket Quick (or Shiprocket courier) setup starts in **Production**, since Shiprocket has no sandbox (10-Dec-2026).
+Every other new setup starts in Sandbox, and gokesari.com never books a Sandbox partner.
+
+
+## Partner first: every ready order goes to a delivery partner (11-Dec-2026)
+
+Owner, 11-Dec-2026: "all orders by default should be to Shiprocket unless the shop owner mentions self delivery".
+Rule `deliveryAllocation.channelOrder` now defaults to `SHOP_RIDER, EXTERNAL` (GoKesari riders left out). With that
+(and flag `hdms_enabled`), when a shop marks an order ready:
+
+| Order | Who delivers |
+|---|---|
+| Shop chose its own delivery (`OWN_STAFF`) or pickup only, or the customer chose shop delivery / pickup at checkout | The shop, as before |
+| Slot order (customer chose a delivery time) | The shop (owner, 10-Dec-2026: slot orders stay with the shop) |
+| Every other delivery order | Booked at once with the best switched-on partner (today Shiprocket Quick) |
+| No partner can take it (out of area, no rider, wallet empty, COD over the limit…) | The shop is told once: "Please deliver this order yourself"; the sweep asks the partners again every 5 minutes, 3 tries in all; "Find rider now" asks again at once |
+
+GoKesari riders are never offered these orders and are not listed in the delivery options. To use them again, add
+`GOKESARI_RIDER` back to `channelOrder` in Admin → Rules (the old order was `SHOP_RIDER, GOKESARI_RIDER, EXTERNAL`).
+Code: `partnerFirstMode` / `bookPartnerFirst` in `src/server/delivery/allocation.ts`, called from `dispatchReadyOrder`.

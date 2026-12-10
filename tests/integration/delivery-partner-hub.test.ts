@@ -66,7 +66,7 @@ async function seedMasters() {
   await db.insert(deliveryZones).values({ code: "PUN-BANER", name: "Baner", city: "Pune", centerLat: String(BANER.lat), centerLng: String(BANER.lng), radiusM: 3000 });
   await db.insert(deliveryPricingRules).values({ name: "Pune default", priority: 1000, commercialModel: "SHARED", shopSharePercent: 50, peakWindows: [] });
   await flag("hdms_enabled", true);
-  await setRule("deliveryAllocation", { externalAfterRiderAttempts: 1, circuitFailureThreshold: 3, quoteTimeoutMs: 2000 });
+  await setRule("deliveryAllocation", { channelOrder: ["SHOP_RIDER", "GOKESARI_RIDER", "EXTERNAL"], externalAfterRiderAttempts: 1, circuitFailureThreshold: 3, quoteTimeoutMs: 2000 });
   resetMock();
 }
 
