@@ -49,6 +49,8 @@ describe("schedule", () => {
         "franchise",
         // docs/dealer-platform phase 4: scheduled scheme launches (every 5 minutes).
         "dealer-scheme-launches",
+        // docs/petpooja-2026-12: Petpooja outbox and store / item turn-on times (every minute).
+        "petpooja",
         "payments-reconcile", "payout-cycle", "payout-reconcile", "payout-retries", "pmd-ingest", "purchase-list-reminders", "push-receipts",
         "rider-monthly-payout", "risk-rules", "seller-verification", "shop-document-follow-up", "timeout-sweep",
         // docs/shop-registration-subscription-2026-11: statuses, links, reminders from 09:00 IST and the CC digest (every 15 minutes).
@@ -80,9 +82,9 @@ describe("schedule", () => {
   });
 
   it("keeps each every-minute job at its own cadence", () => {
-    const always = ["timeout-sweep", "consult-holds", "notification-retry", "broadcast-dispatch", "integration-sync", "pmd-ingest"];
+    const always = ["timeout-sweep", "consult-holds", "notification-retry", "broadcast-dispatch", "integration-sync", "petpooja", "pmd-ingest"];
     expect(names(dueEveryMinute(at(7)))).toEqual(always);
-    expect(names(dueEveryMinute(at(5)))).toEqual([...always.slice(0, 5), "payments-reconcile", "operator-onboarding", "document-emails", "onboarding-v2-fee-ledger", "franchise", "dealer-scheme-launches", "address-pending-orders", "pmd-ingest"]);
+    expect(names(dueEveryMinute(at(5)))).toEqual([...always.slice(0, 6), "payments-reconcile", "operator-onboarding", "document-emails", "onboarding-v2-fee-ledger", "franchise", "dealer-scheme-launches", "address-pending-orders", "pmd-ingest"]);
     expect(names(dueEveryMinute(at(10)))).toContain("bill-captures");
     expect(names(dueEveryMinute(at(5)))).not.toContain("bill-captures");
     expect(names(dueEveryMinute(at(45)))).toContain("push-receipts");
