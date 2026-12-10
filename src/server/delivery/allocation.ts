@@ -13,7 +13,7 @@
  * unique index allows one live booking per order, and an order with a live GoKesari rider job is refused.
  * Scheduled orders (milk/newspaper subscriptions, chosen time slots) are left to their own scheduled flow.
  */
-import { and, eq, inArray, notInArray } from "drizzle-orm";
+import { and, desc, eq, inArray, notInArray } from "drizzle-orm";
 
 import { deployedSiteKind } from "@/lib/env";
 import { db } from "@/server/db";
@@ -58,7 +58,7 @@ import { ProviderError, type BookRequest, type DeliveryParty, type QuoteRequest,
 import { availableStaffWhere, getStaffDutyRule } from "./staff-duty";
 import { zoneForPoint, zoneIsOpen } from "./zones";
 
-export type AllocationTrigger = "NO_INTERNAL_RIDER" | "MANUAL_ADMIN" | "MANUAL_SHOP" | "REALLOCATE";
+export type AllocationTrigger = "NO_INTERNAL_RIDER" | "MANUAL_ADMIN" | "MANUAL_SHOP" | "REALLOCATE" | "AUTO_READY" | "SWEEP";
 
 export interface DeliveryRequirements {
   weightGrams: number;
@@ -656,6 +656,73 @@ async function createBookingRow(
       .returning();
     return row ? { row, idempotencyKey: row.idempotencyKey, attempt } : null;
   });
+}
+
+/**
+ * Partner-first delivery (owner, 11-Dec-2026): when rule deliveryAllocation.channelOrder lists EXTERNAL and not
+ * GOKESARI_RIDER, a ready order goes straight to the delivery partners (Shiprocket Quick…), never to GoKesari's
+ * own riders. The shop delivers itself when it chose its own delivery (OWN_STAFF / PICKUP_ONLY), for a slot
+ * order, or when no partner can take the order (the shop is told). Pure.
+ */
+export type PartnerFirstStep = "SHOP_DELIVERS" | "BOOK_PARTNER";
+export function partnerFirstStep(shopDeliveryChoice: string | null | undefined, scheduled: boolean): PartnerFirstStep {
+  if (shopDeliveryChoice === "OWN_STAFF" || shopDeliveryChoice === "PICKUP_ONLY") return "SHOP_DELIVERS";
+  if (scheduled) return "SHOP_DELIVERS";
+  return "BOOK_PARTNER";
+}
+
+/** Is partner-first delivery on (flag hdms_enabled + channelOrder without GOKESARI_RIDER)? */
+export async function partnerFirstMode(): Promise<boolean> {
+  if (!(await isFeatureEnabled("hdms_enabled", { districtCode: null }))) return false;
+  const rules = await getRule("deliveryAllocation");
+  return rules.channelOrder.includes("EXTERNAL") && !rules.channelOrder.includes("GOKESARI_RIDER");
+}
+
+/** Automatic partner tries per order (the first one at READY, then sweeps). */
+export const PARTNER_FIRST_MAX_TRIES = 3;
+/** Minutes between automatic sweep tries. */
+export const PARTNER_FIRST_RETRY_MINUTES = 5;
+
+/** Should a sweep try the partners again for this order? Pure. */
+export function partnerRetryDue(trigger: string, previousTries: number, lastTryAt: Date | null, now: Date): boolean {
+  if (trigger !== "SWEEP") return true;
+  if (previousTries >= PARTNER_FIRST_MAX_TRIES) return false;
+  return !lastTryAt || now.getTime() - lastTryAt.getTime() >= PARTNER_FIRST_RETRY_MINUTES * 60_000;
+}
+
+/**
+ * Partner-first step for a READY order (called from dispatchReadyOrder instead of the GoKesari rider search).
+ * Books the best partner; when none can take it, tells the shop once to deliver the order itself. Never throws.
+ */
+export async function bookPartnerFirst(orderId: string, trigger: "AUTO_READY" | "SWEEP" | "MANUAL_SHOP", actorId: string | null): Promise<AllocationResult | null> {
+  try {
+    const tries = await db
+      .select({ at: deliveryAllocationRuns.createdAt })
+      .from(deliveryAllocationRuns)
+      .where(and(eq(deliveryAllocationRuns.orderId, orderId), inArray(deliveryAllocationRuns.trigger, ["AUTO_READY", "SWEEP", "MANUAL_SHOP"])))
+      .orderBy(desc(deliveryAllocationRuns.createdAt));
+    if (!partnerRetryDue(trigger, tries.length, tries[0]?.at ?? null, new Date())) return null;
+    const result = await allocateOrder(orderId, trigger, { externalOnly: true, actorId });
+    if (result.outcome !== "BOOKED") {
+      const [order] = await db.select({ number: orders.orderNumber, shopId: orders.shopId }).from(orders).where(eq(orders.id, orderId));
+      const [shop] = order ? await db.select({ ownerId: shops.ownerId }).from(shops).where(eq(shops.id, order.shopId)) : [];
+      if (order && shop && result.outcome !== "SKIPPED") {
+        const { notify, NOTIFICATION_TYPES } = await import("@/server/services/notifications");
+        await notify({
+          userId: shop.ownerId,
+          type: NOTIFICATION_TYPES.DELIVERY_SEARCH_STOPPED,
+          title: "Please deliver this order yourself",
+          body: `Order ${order.number}: no delivery partner could take it (${result.detail}). Please deliver it yourself, or press "Find rider now" to ask the partners again.`,
+          actionUrl: "/shop/orders",
+          dedupeKey: `partner-first-none:${orderId}`,
+        });
+      }
+    }
+    return result;
+  } catch (error) {
+    console.error("[allocation] partner-first booking failed for order", orderId, error);
+    return null;
+  }
 }
 
 /**

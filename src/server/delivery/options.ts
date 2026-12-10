@@ -266,9 +266,10 @@ async function computeOptions(orderId: string, policy: DeliveryChoicePolicy, exi
       }),
     );
 
-    // 2. GoKesari's own riders free near the shop.
+    // 2. GoKesari's own riders free near the shop (none in partner-first mode, owner 11-Dec-2026).
     const { findEligiblePartnersNearShop } = await import("@/server/services/delivery-eligibility");
-    const near = await findEligiblePartnersNearShop(
+    const { partnerFirstMode } = await import("./allocation");
+    const near = (await partnerFirstMode()) ? [] : await findEligiblePartnersNearShop(
       { latitude: shopPoint.lat, longitude: shopPoint.lng },
       db,
       { dropCoords: { latitude: dropPoint.lat, longitude: dropPoint.lng }, societyId: order.societyId },

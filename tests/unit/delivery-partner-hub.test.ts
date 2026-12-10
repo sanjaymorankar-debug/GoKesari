@@ -7,7 +7,7 @@ import { createHmac } from "node:crypto";
 
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { coverageRejection } from "@/server/delivery/allocation";
+import { coverageRejection, PARTNER_FIRST_MAX_TRIES, partnerFirstStep, partnerRetryDue } from "@/server/delivery/allocation";
 import { parseConnectorConfig, type ConnectorConfig } from "@/server/delivery/connector/config";
 import {
   buildContext,
@@ -18,6 +18,7 @@ import {
   resetConnectorCaches,
 } from "@/server/delivery/connector/engine";
 import { CONNECTOR_PRESETS, presetByKey } from "@/server/delivery/connector/presets";
+import { RULES } from "@/server/config/rules";
 import { etaToMinutes, feeToPaise, getPath, mapStatus, parseTime, render } from "@/server/delivery/connector/template";
 import { rankOptions } from "@/server/delivery/options";
 import { PARCEL_CATEGORIES, parcelCategoryForShopType } from "@/server/delivery/parcel-category";
@@ -510,5 +511,28 @@ describe("New partner setup: starting environment", () => {
     for (const p of CONNECTOR_PRESETS.filter((x) => !x.key.startsWith("shiprocket"))) {
       expect(defaultEnvironmentForPreset(p.key)).toBe("SANDBOX");
     }
+  });
+});
+
+describe("Partner-first delivery (owner, 11-Dec-2026)", () => {
+  it("is the rule's default: shop's own delivery, then partners, no GoKesari riders", () => {
+    expect(RULES.deliveryAllocation.defaults.channelOrder).toEqual(["SHOP_RIDER", "EXTERNAL"]);
+  });
+  it("leaves own-delivery, pickup-only and slot orders to the shop; everything else goes to a partner", () => {
+    expect(partnerFirstStep("OWN_STAFF", false)).toBe("SHOP_DELIVERS");
+    expect(partnerFirstStep("PICKUP_ONLY", false)).toBe("SHOP_DELIVERS");
+    expect(partnerFirstStep("GOKESARI_PARTNER", true)).toBe("SHOP_DELIVERS");
+    expect(partnerFirstStep("GOKESARI_PARTNER", false)).toBe("BOOK_PARTNER");
+    expect(partnerFirstStep(null, false)).toBe("BOOK_PARTNER");
+  });
+  it("retries from the sweep every 5 minutes, at most 3 tries; ready and manual presses always try", () => {
+    const now = new Date("2026-12-11T10:00:00Z");
+    const ago = (m: number) => new Date(now.getTime() - m * 60_000);
+    expect(partnerRetryDue("AUTO_READY", 9, ago(0), now)).toBe(true);
+    expect(partnerRetryDue("MANUAL_SHOP", 9, ago(0), now)).toBe(true);
+    expect(partnerRetryDue("SWEEP", 0, null, now)).toBe(true);
+    expect(partnerRetryDue("SWEEP", 1, ago(4), now)).toBe(false);
+    expect(partnerRetryDue("SWEEP", 1, ago(5), now)).toBe(true);
+    expect(partnerRetryDue("SWEEP", PARTNER_FIRST_MAX_TRIES, ago(60), now)).toBe(false);
   });
 });
