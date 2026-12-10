@@ -12,7 +12,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { db } from "@/server/db";
-import { dealerCodes, dealerCommissionLedger, dealerCommissionMonths, dealers, notifications, referralCodes, orders, sellerVerifications, shopAttributions, shops, superFranchiseeMembers, superFranchisees } from "@/server/db/schema";
+import { dealerCodes, dealerCommissionLedger, dealerCommissionMonths, dealers, notifications, referralCodes, orders, sellerVerifications, shopAttributions, shopPayments, shops, superFranchiseeMembers, superFranchisees } from "@/server/db/schema";
 import { reverseShopCommission, setCommissionSettings } from "@/server/dealers/commission";
 import {
   accrueSuperFranchiseeMonth,
@@ -325,12 +325,61 @@ describe("commission earnings report (dealer / super dealer / GoKesari, any peri
     const one = await earningsReport({ preset: "year", dealerId: dolke.id });
     expect(one.rows).toHaveLength(1);
     expect(one.shops).toEqual([expect.objectContaining({ shopId: shop.id, dealerEarnedPaise: dolkeEarned, superEarnedPaise: 3_200 })]);
-    expect(earningsReportCsv(one)).toMatch(/Total,.*\n\nShop,/);
+    expect(earningsReportCsv(one)).toMatch(/Total,.*\n\nAs dealer: shop,/);
 
     const team = await earningsReport({ preset: "year", superDealerId: deepak.id });
-    expect(team.rows.map((r) => r.dealerName)).toEqual(["Dolke"]);
+    // His team, and his own row with what he earned as super dealer (shown once, not added to the totals again).
+    expect(team.rows.map((r) => r.dealerName)).toEqual(["Dolke", "Deepak"]);
+    expect(team.rows[1]).toMatchObject({ dealerEarnedPaise: 0, superEarnedPaise: 0, asSuperPaise: 3_200 });
+    expect(team.totals.superEarnedPaise).toBe(3_200);
 
     const past = await earningsReport({ preset: "custom", from: "2020-01-01", to: "2020-12-31" });
     expect(past.totals).toMatchObject({ dealerEarnedPaise: 0, superEarnedPaise: 0, gokesariEarnedPaise: 0 });
+  });
+
+  it("counts commission booked late in the month its fee was paid; shows a super franchisee's share on his own row; leaves reversed out; splits paid / due (owner, 09-Dec-2026)", async () => {
+    const { earningsReport, earningsReportCsv, reportTds } = await import("@/server/dealers/earnings-report");
+    expect(reportTds(51_948, 2_000)).toBe(10_390); // ₹519.48 at 20% → ₹103.90
+    expect(reportTds(-100, 2_000)).toBe(0);
+    const deepak = await dealer("Deepak");
+    const dolke = await dealer("Dolke");
+    await promoteSuperFranchisee(deepak.id, { reason: "owner decision" }, admin);
+    await assignToSuperFranchisee(deepak.id, dolke.id, { reason: "his reference" }, admin);
+    const shop = await signedShop(dolke.id, 100_000); // ₹1,000 + ₹180 GST; Deepak's 3% = ₹30
+    // The fee came in on 15-Oct; the commission on it was booked (back-filled) on 05-Nov.
+    const octFee = new Date("2026-10-15T06:00:00Z");
+    const novBooked = new Date("2026-11-05T06:00:00Z");
+    await db.update(shopPayments).set({ paidAt: octFee }).where(eq(shopPayments.shopId, shop.id));
+    await db.update(dealerCommissionLedger).set({ createdAt: novBooked }).where(and(eq(dealerCommissionLedger.shopId, shop.id), eq(dealerCommissionLedger.entryType, "SUPER_FEE")));
+    await db.delete(dealerCommissionLedger).where(and(eq(dealerCommissionLedger.shopId, shop.id), sql`${dealerCommissionLedger.entryType} not in ('SUPER_FEE', 'SUPER_ORDER')`));
+    const one = { dealerId: dolke.id, shopId: shop.id, milestone: "ACTIVATED" as const, kind: "ACCRUAL" as const, entryType: "SCHEME_ONE_TIME" as const, level: 1, feePaise: 118_000, basePaise: 100_000, createdAt: novBooked };
+    await db.insert(dealerCommissionLedger).values([
+      { ...one, accrualKey: `SO:test:paid:${shop.id}`, amountPaise: 20_000, status: "PAID" },
+      { ...one, accrualKey: `SO:test:due:${shop.id}`, amountPaise: 5_000, status: "APPROVED" },
+      { ...one, accrualKey: `SO:test:rev:${shop.id}`, amountPaise: 20_000, status: "REVERSED" },
+    ]);
+
+    const oct = { preset: "custom" as const, from: "2026-10-01", to: "2026-10-31" };
+    const nov = { preset: "custom" as const, from: "2026-11-01", to: "2026-11-30" };
+    const octDolke = await earningsReport({ ...oct, dealerId: dolke.id });
+    expect(octDolke.rows[0]).toMatchObject({ feesBasePaise: 100_000, dealerEarnedPaise: 25_000, superEarnedPaise: 3_000, paidPaise: 20_000, asSuperPaise: 0, totalEarnedPaise: 25_000, reportTdsPaise: 5_000, netPayablePaise: 20_000, gokesariEarnedPaise: 100_000 - 25_000 - 3_000 });
+    expect(octDolke.tdsRateBp).toBe(2_000); // owner, 09-Dec-2026: 20%
+    expect(octDolke.shops).toEqual([expect.objectContaining({ dealerEarnedPaise: 25_000, dealerPaidPaise: 20_000, feePaidOn: "15-Oct-2026" })]);
+    const novDolke = await earningsReport({ ...nov, dealerId: dolke.id });
+    expect(novDolke.rows[0]).toMatchObject({ feesBasePaise: 0, dealerEarnedPaise: 0, superEarnedPaise: 0 });
+
+    // Deepak chosen as the dealer: his 3% on Dolke's shop is on his own row, shop by shop.
+    const octDeepak = await earningsReport({ ...oct, dealerId: deepak.id });
+    expect(octDeepak.rows[0]).toMatchObject({ dealerName: "Deepak", dealerEarnedPaise: 0, asSuperPaise: 3_000, paidPaise: 0, totalEarnedPaise: 3_000, reportTdsPaise: 600, netPayablePaise: 2_400 });
+    expect(octDeepak.superShops).toEqual([expect.objectContaining({ shopId: shop.id, teamDealerName: "Dolke", feeBasePaise: 100_000, feePaidOn: "15-Oct-2026", amountPaise: 3_000, paidPaise: 0 })]);
+    expect(earningsReportCsv(octDeepak)).toMatch(/As super dealer: team dealer,Shop,Code,Fee paid on,Fee before GST \(Rs\),Rate,Amount \(Rs\),Of which paid \(Rs\)\nDolke,.*,15-Oct-2026,1000\.00,3%,30\.00,0\.00/);
+    expect(earningsReportCsv(octDeepak)).toMatch(/TDS 20% \(Rs\),Net payable \(Rs\)/);
+    expect((await earningsReport({ ...nov, dealerId: deepak.id })).rows[0].asSuperPaise).toBe(0);
+
+    // All dealers: the 3% is counted once in the totals (super dealer earned), shown again only on Deepak's row.
+    const all = await earningsReport(oct);
+    expect(all.totals.superEarnedPaise).toBe(3_000);
+    expect(all.totals.gokesariEarnedPaise).toBe(100_000 - 25_000 - 3_000);
+    expect(all.rows.find((r) => r.dealerId === deepak.id)).toMatchObject({ asSuperPaise: 3_000 });
   });
 });

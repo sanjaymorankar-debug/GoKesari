@@ -1189,6 +1189,13 @@ export const RULES = {
       autoVerifyWithoutDocs: true,
     },
   },
+  commissionReportTds: {
+    description:
+      "TDS shown in Admin → Dealers → Commission earnings report and its CSV (owner, 09-Dec-2026): each dealer's total earned (as dealer + as super dealer) less this rate = net payable. Display only: the TDS actually deducted from a payout still comes from dealerPayoutTds and Admin → TDS on commission.",
+    schema: z.object({ rateBp: int(0, 5000) }),
+    // Owner, 09-Dec-2026: 20%.
+    defaults: { rateBp: 2000 },
+  },
   dealerPayoutTds: {
     description:
       "Income-tax TDS on dealer and team-member commission payouts (every model). Off until the CA confirms. On: each payout is taxed by the dated rows in Admin → TDS on commission (payee type, PAN status, rate, annual threshold, CATCH_UP or EXCESS_ONLY, the section, the CA's confirmation), summed per PAN over the financial year (April–March), with a payee's lower / nil certificate where one applies. A payout taxed under a row the CA has not confirmed is blocked until an admin overrides it with a reason. The statement shows gross, TDS and net; the bank transfer is the net. rateBp and annualThresholdPaise are the starting values the first rows were seeded with (no longer read).",
