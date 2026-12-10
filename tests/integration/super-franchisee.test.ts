@@ -328,7 +328,10 @@ describe("commission earnings report (dealer / super dealer / GoKesari, any peri
     expect(earningsReportCsv(one)).toMatch(/Total,.*\n\nAs dealer: shop,/);
 
     const team = await earningsReport({ preset: "year", superDealerId: deepak.id });
-    expect(team.rows.map((r) => r.dealerName)).toEqual(["Dolke"]);
+    // His team, and his own row with what he earned as super dealer (shown once, not added to the totals again).
+    expect(team.rows.map((r) => r.dealerName)).toEqual(["Dolke", "Deepak"]);
+    expect(team.rows[1]).toMatchObject({ dealerEarnedPaise: 0, superEarnedPaise: 0, asSuperPaise: 3_200 });
+    expect(team.totals.superEarnedPaise).toBe(3_200);
 
     const past = await earningsReport({ preset: "custom", from: "2020-01-01", to: "2020-12-31" });
     expect(past.totals).toMatchObject({ dealerEarnedPaise: 0, superEarnedPaise: 0, gokesariEarnedPaise: 0 });
