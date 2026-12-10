@@ -194,6 +194,15 @@ export const EVERY_MINUTE: readonly Job[] = [
   },
   { name: "broadcast-dispatch", run: async () => (await import("@/server/services/broadcasts")).dispatchBroadcasts() },
   { name: "integration-sync", run: integrationSync },
+  // docs/petpooja-2026-12: orders / cancels / rider steps still waiting for Petpooja (normally sent seconds after
+  // commit), and stores / items Petpooja switched off until a time. One indexed query each when there is nothing.
+  {
+    name: "petpooja",
+    run: async () => ({
+      outbox: await (await import("@/server/petpooja/outbox")).dispatchPetpoojaOutbox(),
+      resumed: await (await import("@/server/petpooja/webhooks")).resumeDuePetpooja(),
+    }),
+  },
   { name: "payments-reconcile", everyMinutes: 5, run: paymentsReconcile },
   { name: "operator-onboarding", everyMinutes: 5, run: async () => (await import("@/server/services/operator-limited")).sweepOnboardingFees() },
   { name: "document-emails", everyMinutes: 5, run: async () => (await import("@/server/documents/email")).deliverDocumentEmails() },
