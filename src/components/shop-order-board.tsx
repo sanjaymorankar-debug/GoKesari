@@ -36,6 +36,7 @@ const T = {
   sCancelled: L("Cancelled", "रद्द", "रद्द"),
   sRefunded: L("Refunded", "रिफंड हुआ", "परतावा दिला"),
   sClosed: L("Closed", "बंद", "बंद"),
+  printInvoice: L("View / print invoice", "इनवॉइस देखें / प्रिंट करें", "इनव्हॉइस पहा / प्रिंट करा"),
   homeDelivery: L("Home delivery", "होम डिलीवरी", "होम डिलिव्हरी"),
   pickup: L("Pickup from shop", "दुकान से पिकअप", "दुकानातून पिकअप"),
   online: L("ONLINE", "ऑनलाइन", "ऑनलाइन"),
@@ -270,6 +271,16 @@ function BoardCard({
             </p>
           </div>
         </div>
+
+        {order.invoiceUrl ? (
+          <a
+            href={order.invoiceUrl}
+            className="inline-block rounded-lg border border-kesari-700 px-3 py-1.5 text-sm font-semibold text-kesari-700 hover:bg-kesari-50"
+            data-testid="board-invoice"
+          >
+            🖨 {tr(T.printInvoice, lang)}
+          </a>
+        ) : null}
 
         {order.pickupCode && order.status === "ASSIGNED" ? (
           <div className="flex items-center justify-between gap-2 rounded-lg bg-ink-900 px-3 py-2 text-white" data-testid="board-otp">
