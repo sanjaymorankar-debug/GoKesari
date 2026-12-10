@@ -48,20 +48,20 @@ type Rule = Awaited<ReturnType<typeof getRule<"scheduledSlots">>>;
 /** Every slot of `date` the shop's hours allow, ignoring time and capacity. */
 function slotsOfDay(shop: ShopHours, date: IsoDate, rule: Rule): { key: string; start: Date; end: Date }[] {
   const weekday = new Date(istMidnightMs(date) + 330 * 60_000).getUTCDay();
-  let open = toMinutes(rule.defaultOpen);
-  let close = toMinutes(rule.defaultClose);
+  let windows = [{ open: toMinutes(rule.defaultOpen), close: toMinutes(rule.defaultClose) }];
   // Owner 08-Dec-2026: a shop's delivery hours, when set, decide the slots instead of its opening hours.
   const hours = shop.deliveryHours?.length ? shop.deliveryHours : shop.openingHours;
   if (hours.length > 0) {
-    const entry = hours.find((h) => h.day === weekday);
-    if (!entry || entry.closed) return [];
-    open = toMinutes(entry.open);
-    close = toMinutes(entry.close);
+    // A day may have two windows (split shift).
+    windows = hours.filter((h) => h.day === weekday && !h.closed).map((h) => ({ open: toMinutes(h.open), close: toMinutes(h.close) }));
+    if (windows.length === 0) return [];
   }
   const out: { key: string; start: Date; end: Date }[] = [];
-  for (let t = open; t + rule.slotMinutes <= close; t += rule.slotMinutes) {
-    const start = new Date(istMidnightMs(date) + t * 60_000);
-    out.push({ key: scheduledSlotKey(date, t), start, end: new Date(start.getTime() + rule.slotMinutes * 60_000) });
+  for (const { open, close } of windows.sort((a, b) => a.open - b.open)) {
+    for (let t = open; t + rule.slotMinutes <= close; t += rule.slotMinutes) {
+      const start = new Date(istMidnightMs(date) + t * 60_000);
+      out.push({ key: scheduledSlotKey(date, t), start, end: new Date(start.getTime() + rule.slotMinutes * 60_000) });
+    }
   }
   return out;
 }
