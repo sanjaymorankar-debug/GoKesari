@@ -114,3 +114,5 @@ preset ₹2,000); prepaid orders are not limited. The document has no tracking c
 Shiprocket's general track-by-shipment call; webhooks are the main source. Not used yet: pickup/drop OTPs,
 `search_rider_for`, scheduled pickups, 3/4-wheelers (`vehicle_type`), multi-drop (SPMD). Shiprocket has no sandbox:
 never book it on test.gokesari.com.
+A new Shiprocket Quick (or Shiprocket courier) setup starts in **Production**, since Shiprocket has no sandbox (10-Dec-2026).
+Every other new setup starts in Sandbox, and gokesari.com never books a Sandbox partner.

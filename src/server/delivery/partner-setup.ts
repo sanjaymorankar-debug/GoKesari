@@ -145,7 +145,7 @@ export async function addPartner(input: AddPartnerInput, actorId: string): Promi
       name: input.name.trim().slice(0, 80),
       enabled: false,
       // Shiprocket and other partners without a sandbox: production only (never booked on the test site).
-      environment: preset?.kind === "COURIER" && preset.key === "shiprocket" ? "PRODUCTION" : "SANDBOX",
+      environment: defaultEnvironmentForPreset(preset?.key),
       priority: 60,
       kind: preset?.kind ?? input.kind,
       custom: true,
@@ -160,6 +160,12 @@ export async function addPartner(input: AddPartnerInput, actorId: string): Promi
     })
     .returning();
   return toSetupView(row);
+}
+
+/** Partners with no sandbox (Shiprocket courier and Shiprocket Quick) start in PRODUCTION; the rest in SANDBOX. */
+const PRODUCTION_ONLY_PRESETS = new Set(["shiprocket", "shiprocket-quick"]);
+export function defaultEnvironmentForPreset(presetKey: string | null | undefined): "SANDBOX" | "PRODUCTION" {
+  return presetKey && PRODUCTION_ONLY_PRESETS.has(presetKey) ? "PRODUCTION" : "SANDBOX";
 }
 
 /** Saves a changed API setup as pending (checked first); a second admin makes it live. */

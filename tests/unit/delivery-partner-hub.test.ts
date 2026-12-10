@@ -21,7 +21,7 @@ import { CONNECTOR_PRESETS, presetByKey } from "@/server/delivery/connector/pres
 import { etaToMinutes, feeToPaise, getPath, mapStatus, parseTime, render } from "@/server/delivery/connector/template";
 import { rankOptions } from "@/server/delivery/options";
 import { PARCEL_CATEGORIES, parcelCategoryForShopType } from "@/server/delivery/parcel-category";
-import { newWebhookSlug } from "@/server/delivery/partner-setup";
+import { defaultEnvironmentForPreset, newWebhookSlug } from "@/server/delivery/partner-setup";
 import type { BookRequest, ProviderContext } from "@/server/delivery/providers/types";
 import type { DeliveryOptionLine } from "@/server/db/hdms-schema";
 
@@ -498,3 +498,17 @@ describe("Best option policy", () => {
 });
 
 void ({} as ProviderContext);
+
+describe("New partner setup: starting environment", () => {
+  it("starts Shiprocket courier and Shiprocket Quick in PRODUCTION (no sandbox exists)", () => {
+    expect(defaultEnvironmentForPreset("shiprocket")).toBe("PRODUCTION");
+    expect(defaultEnvironmentForPreset("shiprocket-quick")).toBe("PRODUCTION");
+  });
+  it("starts every other setup in SANDBOX", () => {
+    expect(defaultEnvironmentForPreset(null)).toBe("SANDBOX");
+    expect(defaultEnvironmentForPreset(undefined)).toBe("SANDBOX");
+    for (const p of CONNECTOR_PRESETS.filter((x) => !x.key.startsWith("shiprocket"))) {
+      expect(defaultEnvironmentForPreset(p.key)).toBe("SANDBOX");
+    }
+  });
+});
