@@ -84,7 +84,7 @@ const HH_MM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /**
  * "Shop time": one entry per weekday (0 = Sunday), each at most once, times
- * "HH:MM" from 00:00 to 23:59. An open day needs different opening and closing
+ * "HH:MM" from 00:00 to 23:59 (a day may have a second entry: split shift). An open day needs different opening and closing
  * times; a close before the open runs past midnight (lib/shop-hours.ts).
  * "25:00", "morning" and open = close used to be saved (TC-FLD-052).
  */
@@ -97,14 +97,24 @@ export const openingHoursSchema = z
       closed: z.boolean().optional(),
     }),
   )
-  .max(7)
+  .max(14)
   .superRefine((hours, ctx) => {
-    const seen = new Set<number>();
+    // A day may appear twice (split shift, e.g. 11:30–15:30 and 17:30–04:00); the two must not overlap.
+    const byDay = new Map<number, number[]>();
     hours.forEach((h, index) => {
-      if (seen.has(h.day)) {
-        ctx.addIssue({ code: "custom", path: [index, "day"], message: "Each day can appear only once." });
+      byDay.set(h.day, [...(byDay.get(h.day) ?? []), index]);
+    });
+    for (const indexes of byDay.values()) {
+      if (indexes.length > 2) {
+        ctx.addIssue({ code: "custom", path: [indexes[2], "day"], message: "A day can have at most two opening times." });
+      } else if (indexes.length === 2) {
+        const [a, b] = indexes.map((i) => hours[i]).sort((x, y) => x.open.localeCompare(y.open));
+        if (!a.closed && !b.closed && (a.close < a.open || a.close > b.open)) {
+          ctx.addIssue({ code: "custom", path: [indexes[1], "open"], message: "The two opening times of a day must not overlap." });
+        }
       }
-      seen.add(h.day);
+    }
+    hours.forEach((h, index) => {
       if (!h.closed && h.open === h.close) {
         ctx.addIssue({
           code: "custom",

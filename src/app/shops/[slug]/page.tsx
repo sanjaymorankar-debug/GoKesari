@@ -252,12 +252,21 @@ export default async function ShopPage({
                   "Not specified"
                 ) : (
                   <ul>
-                    {shop.openingHours.slice(0, 7).map((h) => (
-                      <li key={h.day}>
-                        {DAY_NAMES[h.day]}:{" "}
-                        {h.closed ? "Closed" : `${h.open}–${h.close}`}
-                      </li>
-                    ))}
+                    {[0, 1, 2, 3, 4, 5, 6]
+                      .map((day) => shop.openingHours.filter((h) => h.day === day))
+                      .filter((entries) => entries.length > 0)
+                      .map((entries) => (
+                        <li key={entries[0].day}>
+                          {DAY_NAMES[entries[0].day]}:{" "}
+                          {entries.every((h) => h.closed)
+                            ? "Closed"
+                            : entries
+                                .filter((h) => !h.closed)
+                                .sort((a, b) => a.open.localeCompare(b.open))
+                                .map((h) => `${h.open}–${h.close}`)
+                                .join(", ")}
+                        </li>
+                      ))}
                   </ul>
                 )}
               </dd>
