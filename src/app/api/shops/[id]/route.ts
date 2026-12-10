@@ -73,6 +73,8 @@ const schema = z
     photos: z.array(shopImageUrlSchema).max(10).optional(),
     // "Shop time" — opening hours per weekday (§9): HH:MM, open ≠ close, each day once (TC-FLD-052).
     openingHours: openingHoursSchema.optional(),
+    /** Owner 08-Dec-2026: delivery time; [] = deliver whenever open. */
+    deliveryHours: openingHoursSchema.optional(),
     deliveryAvailable: z.boolean().optional(),
     /** Onboarding Phase 2 "How you deliver" (lib/shop-delivery-choice.ts). */
     deliveryChoice: z.enum(SHOP_DELIVERY_CHOICES).optional(),

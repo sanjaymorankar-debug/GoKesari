@@ -318,9 +318,36 @@ describe("with the flag on", () => {
     const draft = await readProductPhotos(shopId, actor(), [{ bytes: photo }]);
     expect(draft).toMatchObject({ status: "UNREADABLE", unreadableReason: "BLURRY" });
     expect(draft.retakeMessage).toMatch(/blurry/i);
-    await expect(publishPhotoListing(shopId, actor(), draft.id, publishBody())).rejects.toMatchObject({ details: { reason: "UNREADABLE" } });
     aiAnswers(null); // the model declined
     expect((await readProductPhotos(shopId, actor(), [{ bytes: photo }])).status).toBe("UNREADABLE");
+    // 09-Dec-2026: the owner may still type the details and publish the unreadable photo instead of retaking.
+    const ok = await publishPhotoListing(shopId, actor(), draft.id, publishBody({ photoIds: draft.photos.map((p) => p.id) }));
+    expect(ok.outcome).toBe("CREATED_PENDING");
+    const [row] = await db.select().from(shopPhotoListings).where(eq(shopPhotoListings.id, draft.id));
+    expect(row.status).toBe("PUBLISHED");
+  });
+
+  it("keeps the photos when AI reading fails: a blank draft the owner types and publishes", async () => {
+    state.structured.mockRejectedValueOnce(new Error("provider down"));
+    const failed = await readProductPhotos(shopId, actor(), [{ bytes: photo, side: "FRONT" }]);
+    expect(failed).toMatchObject({ status: "DRAFT", unreadableReason: null, match: null });
+    expect(failed.photos).toHaveLength(1);
+    expect(failed.fields.name.value).toBeNull();
+    expect(failed.typeDetailsMessage).toMatch(/photos are saved/i);
+    const ok = await publishPhotoListing(shopId, actor(), failed.id, publishBody({ photoIds: failed.photos.map((p) => p.id) }));
+    expect(ok.outcome).toBe("CREATED_PENDING");
+
+    // The same through the route the phone calls: 201 with the saved draft, not an error.
+    state.structured.mockRejectedValueOnce(new Error("provider down"));
+    state.session = { user: { id: owner.id, email: owner.email, name: owner.name, image: null, role: owner.role, status: "ACTIVE" } };
+    const form = new FormData();
+    form.append("photo", new File([new Uint8Array(photo)], "p.jpg", { type: "image/jpeg" }));
+    form.append("side", "FRONT");
+    const res = await draftsPost(new Request(`http://x/api/shops/${shopId}/photo-listing/drafts`, { method: "POST", body: form }) as unknown as NextRequest, { params: Promise.resolve({ id: shopId }) });
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { status: string; typeDetailsMessage: string | null };
+    expect(body.status).toBe("DRAFT");
+    expect(body.typeDetailsMessage).toMatch(/type the product name/i);
   });
 
   it("refuses a file that is not a photo and more photos than the rule allows", async () => {

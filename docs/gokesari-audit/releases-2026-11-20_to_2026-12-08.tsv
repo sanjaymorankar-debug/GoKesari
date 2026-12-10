@@ -1,0 +1,91 @@
+440	2026-11-20	Release 20-Nov-2026: GoKesari Health, Puja Samagri, newspapers, consultant booking, territory dealers, tagline, shop welcome kit
+453	2026-11-21	Release 21-Nov-2026: franchise zones live (launch fee), consultant fix, QA records
+455	2026-11-21	Release 21-Nov-2026: mailbox rotation for sign-in e-mail (#451, migration 0158)
+457	2026-11-21	Release 21-Nov-2026: shop banner wording (#448) and consultant retest records (#449)
+459	2026-11-21	Release 21-Nov-2026: APK build cache and retry (#452), franchise records (#454)
+461	2026-11-21	Release 21-Nov-2026: mailbox rotation test results (#456)
+462	2026-11-21	Release 21-Nov-2026 23.00: FSSAI checked with Cashfree (#460), FSSAI approval changes (#458)
+472	2026-11-22	Release 22-Nov-2026: franchise two models (#465 + fix #469), admin categories (#463, #464)
+473	2026-11-22	Release 22-Nov-2026: Health groups (#466), shop sign-up documents (#467), referral moves (#470)
+474	2026-11-22	Release 22-Nov-2026: shop document rules for admins (#471)
+478	2026-11-22	Release: franchise free dealership or paid franchise (#476) + DF-09 decision log (#475)
+481	2026-11-22	Release: dealer online document checks (#479) + Doctors document scope (#477)
+488	2026-11-22	Release 23-Nov 00.50 IST: smart shopping (#482, #484) + RBAC v2 foundation (#485), flags off
+494	2026-11-23	Release 23-Nov: voice price & offer assistant (#491, flag off)
+502	2026-11-23	Release: voice price fixes #496 + #497 (+ tracker #495)
+506	2026-11-23	Release 23-Nov-2026: RBAC v2 phases 3-7 (#487) with team-role fixes (#493, #500), flags off
+511	2026-11-23	Release 23-Nov-2026: shop logo (#492), CF-006 society join (#498), dealer platform (#503); flags off
+521	2026-11-23	Release 24-Nov-2026: guest cart (#504, flag off), tracker (#505), build settings (#507), QA register (#508)
+522	2026-11-24	Release 24-Nov-2026: subscription plans (#509) + RBAC docs (#501), migration 0182
+540	2026-11-24	Release 24-Nov-2026: GST snapshot (#512), tax register (#523), payout deductions (#524), health safeguards (#513), dealer payee checks (#517), payouts adapter (#519/#534), #510, #520; flags off
+559	2026-11-24	Release 25-Nov-2026: HDMS delivery management (#525, flag off) + webhook QA fix (#543)
+562	2026-11-25	Release 25-Nov: gap completion (#518, all switches off) + fix #561
+563	2026-11-25	Release 25-Nov: GoKesari books (#526, auto_journals off)
+564	2026-11-25	Release 25-Nov: docs refresh (#527)
+565	2026-11-25	Release 25-Nov: legacy clean-up (#528)
+566	2026-11-25	Release 25-Nov: payment states (#529, flag off)
+575	2026-11-25	Release: footer + About Us say gokesari.com is a unit of ASMY GLOBAL TRADING & CONSULTANCY INDIA PVT LTD
+577	2026-11-25	Release 25-Nov: parallel CI (#532), queue renumbering (#548), guest-route fix (#570)
+578	2026-11-25	Release 25-Nov: #530
+579	2026-11-25	Release 25-Nov: #574 #567 #576 #531
+584	2026-11-25	Release 25-Nov: automatic production migrate before every main merge (#583, fast-tracked)
+586	2026-11-25	Release 25-Nov: #535(failed→fix) #581
+587	2026-11-25	Fix #584: prod-db.yml was invalid (' #' began a YAML comment)
+590	2026-11-25	Release 25-Nov: #585
+592	2026-11-25	Release 25-Nov: #588
+595	2026-11-26	Release 26-Nov: #591 #593 #538 #557
+608	2026-11-26	Release 26-Nov: #594(failed→fix) #597(failed→fix) #598
+611	2026-11-26	Release 26-Nov: #606
+617	2026-11-26	Release 26-Nov: #610(failed→fix) #613
+620	2026-11-26	Release 26-Nov: #616(failed→fix) #618
+623	2026-11-26	Release 26-Nov: #621 (welcome kit carries signed agreements, one e-mail)
+627	2026-11-26	Release 26-Nov: #622 #624(failed→fix)
+634	2026-11-26	Release 26-Nov: #624(failed→fix) #626(failed→fix) #628
+639	2026-11-26	Release 27-Nov-2026: seller agreements print the shop's own fee (#630) + docs (#629)
+644	2026-11-26	Release 27-Nov: #638 (#631, #632, #635, #636)
+645	2026-11-26	Release 27-Nov: #638
+646	2026-11-26	Release 27-Nov: agreement PDFs on gk-db-1 (#641) + dual auth behind flag (#637)
+659	2026-11-27	Production: OTP SMS in the DLT-registered wording (SMSFortius error 633) — #658 only
+663	2026-11-27	Production: verify mobile by SMS on /account/verify with dual_auth off
+665	2026-11-27	Production: mobile sign-in always by SMS; a new mobile number signs up by SMS
+668	2026-11-27	Production: login & auth — one-box sign-in, safety step, verify after sign-in, e-mail link, profile mobile by SMS, trust by role, reminders
+674	2026-11-27	Release 27-Nov: #642 #647 #648 #654 #656 #652 #653 #655 #657 #658 #660 #661 #664 #666 #667 #669
+680	2026-11-27	Production hotfix: e-mail quota used up says so plainly (503), not "Something went wrong" (#675)
+685	2026-11-27	Release 27-Nov-2026 23.00: Pico Xpress (flag off) + super franchisee + franchisee request (0226–0228)
+687	2026-11-27	Production hotfix: admin accounts — mobile optional under dual_auth (owner 27-Nov)
+693	2026-11-28	Release 28-Nov: welcome kit banners in EN+MR+HI, staff send/download (#691), staging SMS copy (#690), build/ops (#682–#688)
+696	2026-11-28	Release 28-Nov: v2 promised FSSAI no longer blocks the seller agreement (#694)
+699	2026-11-28	Release 28-Nov: shop onboarding v3, flat ₹999 fee, escalations, promotion, fee pay-later (#692 #695 #697 #698)
+701	2026-11-28	Release 28-Nov (2): dealer / super dealer promotion, Admin → Promote, referral-moves switch (#700, 0233)
+702	2026-11-28	Hotfix: Promote page 500 + clickable dashboard tiles + Add dealer shop list/search
+706	2026-11-29	Release 29-Nov: commission earnings report (#704)
+711	2026-11-29	Hotfix: original-form registrations pay before FSSAI when onboarding v2 is on (Ekta Foods)
+715	2026-11-29	Release 29-Nov-2026: UX audit phases 1+2, Excel upload, delivery partner hub
+719	2026-11-29	Release 29-Nov-2026 (2): #716 delivery options fix + UX audit docs
+721	2026-11-29	Release: shop staff On/Off duty switch (#720) + partner setup wording (#718)
+724	2026-11-30	Release 30-Nov-2026: Made in India search filter (#722) + country of origin for shop owners (#723)
+732	2026-11-30	Release 30-Nov-2026 (2): My products origin + same price (#727), shop software import phase 1 (#725), Regional Admin areas (#726)
+733	2026-11-30	Release: franchise fee in full or 25% advance + 3/6 EMIs (#728)
+735	2026-11-30	Hotfix: fee page asks for agreements first (Ekta Foods can't pay)
+739	2026-11-30	Release 30-Nov evening: Ekta Foods go-live fix, one-factor sign-in, Puja Samagri category, eVitalRx, shop import fixes
+741	2026-11-30	Release 30-Nov-2026 (evening 2): e-mail from no_replay@ — code1–10 for one-time codes only (#740)
+748	2026-11-30	Release 30-Nov/1-Dec-2026: next-day pickup (#742), cash for pickup (#743), #744, registration upload fixes (#745 + #751)
+752	2026-11-30	Release: free-trial registration coupon (#746)
+757	2026-12-01	Release 01-Dec-2026: dealer commission statements, referral-move fix, shops list default
+761	2026-12-01	Release 01-Dec-2026: Tally connector download (#758) + Shoper 9 (#759)
+762	2026-12-01	Release 01-Dec-2026: purchase prices only with the shop owner's ticket approval (#760)
+764	2026-12-01	Release: riders — police verification and character certificate optional (#763)
+768	2026-12-02	Release 01-Dec-2026 (late): Shadowfax courier (#766) + rider release tracker docs (#765)
+771	2026-12-02	Release 02-Dec-2026: "Pay cash at the shop" for pickup orders (#769)
+778	2026-12-02	Release 02-Dec-2026: food pack sizes (#772) + staging code copy (#770)
+780	2026-12-02	Release 02-Dec-2026: ceo@gokesari.com (#773) + bulk photos by SKU (#775) + test-site codes by e-mail (#779)
+785	2026-12-02	Release 02-Dec-2026: skip product upload for now and keep the shop live (#783)
+789	2026-12-03	Release 02-Dec-2026: photo listing gallery + barcode (#781), shop order board (#784, #787), product delete/restore (#786)
+791	2026-12-03	Release 03-Dec-2026: phone layout fixes (#790)
+794	2026-12-05	Release 04-Dec-2026: Next.js 16.4.5 (#792)
+795	2026-12-05	Release 04-Dec-2026: Shadowfax Hyperlocal setup (#774)
+796	2026-12-05	Release 05-Dec-2026: dealer payout details (#793)
+800	2026-12-07	Release 06-Dec-2026: grocery & supermarket sections (#797, #799)
+805	2026-12-07	Release 06-Dec-2026: shop agreements tick box (no SMS), dealer CEO reports, fast-xml-parser (#804, #802, #801)
+808	2026-12-07	Release 07-Dec-2026: rider sign-up 12 items, police verification off (#807)
+818	2026-12-08	Release 08-Dec-2026: shop delivery hours separate from shop time (#816)

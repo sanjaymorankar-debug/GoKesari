@@ -37,6 +37,8 @@ function party(p: QuoteRequest["pickup"]) {
     phone: p.phone,
     phone10: phone10(p.phone),
     address: p.address,
+    /** The address cut to 255 characters, for partners with that limit (Shadowfax Hyperlocal). */
+    address255: p.address.slice(0, 255),
     pincode: p.pincode ?? "",
     city: p.city ?? "",
     state: p.state ?? "",
@@ -78,6 +80,8 @@ export function buildContext(
       weightGrams: s.weightGrams,
       weightKg: Math.round(weightKg * 1000) / 1000,
       itemCount: s.itemCount,
+      /** Parcel kind (Electronics, Clothes, Medicines, Food, Documents, Groceries, Others). */
+      category: s.parcelCategory || "Others",
       fragile: s.fragile,
       refrigeration: s.requiresRefrigeration,
       distanceKm: Math.round(req.distanceM / 100) / 10,
@@ -425,6 +429,18 @@ export function connectorVerifyWebhook(config: ConnectorConfig, rawBody: string,
   return x.length === y.length && timingSafeEqual(x, y);
 }
 
+/**
+ * A webhook field path, or several joined by "??" (e.g. "cancel_reason_text ?? reason_text"): the first that is
+ * present and not empty. Partners sometimes name one field differently in different events.
+ */
+function pickPath(value: unknown, path: string): unknown {
+  for (const alt of path.split("??")) {
+    const v = getPath(value, alt.trim());
+    if (v !== undefined && v !== null && v !== "") return v;
+  }
+  return undefined;
+}
+
 /** Partner webhook body → normalised events. Events with an unknown status are dropped (and reported). */
 export function connectorParseWebhook(config: ConnectorConfig, rawBody: string): { events: ProviderEvent[]; unknownStatuses: string[] } {
   const w = config.webhook;
@@ -439,24 +455,24 @@ export function connectorParseWebhook(config: ConnectorConfig, rawBody: string):
   const events: ProviderEvent[] = [];
   const unknownStatuses: string[] = [];
   for (const e of Array.isArray(list) ? list : []) {
-    const ref = getPath(e, w.ref);
-    const rawStatus = getPath(e, w.status);
+    const ref = pickPath(e, w.ref);
+    const rawStatus = pickPath(e, w.status);
     if (ref == null || ref === "" || rawStatus == null) continue;
     const status: BookingStatus | null = mapStatus(rawStatus, config.statusMap);
     if (!status) {
       unknownStatuses.push(String(rawStatus).slice(0, 60));
       continue;
     }
-    const rawTime = w.time ? getPath(e, w.time) : null;
+    const rawTime = w.time ? pickPath(e, w.time) : null;
     const at = parseTime(rawTime, w.timeFormat) ?? new Date();
-    const given = w.eventId ? getPath(e, w.eventId) : null;
+    const given = w.eventId ? pickPath(e, w.eventId) : null;
     const eventId =
       given != null && given !== ""
         ? String(given).slice(0, 120)
         : `h:${createHash("sha256").update(`${String(ref)}|${String(rawStatus)}|${String(rawTime ?? "")}`).digest("hex").slice(0, 32)}`;
-    const num = (p?: string) => (p ? toNumber(getPath(e, p)) : null);
+    const num = (p?: string) => (p ? toNumber(pickPath(e, p)) : null);
     const str = (p?: string) => {
-      const v = p ? getPath(e, p) : null;
+      const v = p ? pickPath(e, p) : null;
       return v == null || v === "" ? null : String(v).slice(0, 120);
     };
     const lat = num(w.lat);
@@ -469,7 +485,7 @@ export function connectorParseWebhook(config: ConnectorConfig, rawBody: string):
       riderName: str(w.riderName),
       riderPhone: str(w.riderPhone),
       riderLocation: lat != null && lng != null ? { lat, lng } : null,
-      etaMinutes: w.eta ? etaToMinutes(getPath(e, w.eta), w.etaUnit) : null,
+      etaMinutes: w.eta ? etaToMinutes(pickPath(e, w.eta), w.etaUnit) : null,
       reason: str(w.reason),
     });
   }

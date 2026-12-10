@@ -112,6 +112,7 @@ export interface SetupValue {
     excludedPincodePrefixes?: string[];
     codAllowed?: boolean;
     maxOrderValuePaise?: number | null;
+    maxCodValuePaise?: number | null;
     openFrom?: string | null;
     openTo?: string | null;
     days?: number[];
@@ -339,6 +340,7 @@ function Coverage({ view }: { view: SetupValue }) {
     excluded: (c.excludedPincodePrefixes ?? []).join(", "),
     cod: c.codAllowed !== false,
     maxValue: c.maxOrderValuePaise != null ? String(c.maxOrderValuePaise / 100) : "",
+    maxCod: c.maxCodValuePaise != null ? String(c.maxCodValuePaise / 100) : "",
     from: c.openFrom ?? "",
     to: c.openTo ?? "",
     days: c.days ?? [],
@@ -370,6 +372,9 @@ function Coverage({ view }: { view: SetupValue }) {
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={v.cod} onChange={(e) => setV({ ...v, cod: e.target.checked })} /> Carries cash on delivery
         </label>
+        <Field label="Max cash-on-delivery order (₹, empty = any)">
+          <input className={inputClass} type="number" min={0} value={v.maxCod} onChange={(e) => setV({ ...v, maxCod: e.target.value })} />
+        </Field>
         <Field label="Works from (IST, HH:MM)">
           <input className={inputClass} value={v.from} onChange={(e) => setV({ ...v, from: e.target.value })} placeholder="08:00" />
         </Field>
@@ -396,6 +401,7 @@ function Coverage({ view }: { view: SetupValue }) {
               excludedPincodePrefixes: list(v.excluded),
               codAllowed: v.cod,
               maxOrderValuePaise: v.maxValue ? Math.round(Number(v.maxValue) * 100) : null,
+              maxCodValuePaise: v.maxCod ? Math.round(Number(v.maxCod) * 100) : null,
               openFrom: v.from || null,
               openTo: v.to || null,
               days: v.days,

@@ -160,7 +160,7 @@ describe("Shadowfax Hyperlocal through the universal connector", () => {
     expect(seen[0].url).toBe("https://hlbackend.staging.shadowfax.in/api/v2/orders/");
     expect(seen[0].body).toEqual({
       client_code: "GKMERCH01",
-      order_details: { client_order_id: "GK-2001", order_value: 540, paid: "false", lm_distance: 4.3 },
+      order_details: { client_order_id: "GK-2001", order_value: 540, paid: "false", lm_distance: 4.3, allow_undelivered: true, rts_required: true },
       pickup_details: { name: "Kesari Store", contact_number: "9822012345", address: "12 Baner Road, Pune", city: "Pune", latitude: 18.56, longitude: 73.78 },
       // The customer's address had no city: the shop's city is used (Shadowfax requires one).
       drop_details: { name: "Asha", contact_number: "9822054321", address: "5 Aundh Road, Pune", city: "Pune", latitude: 18.558, longitude: 73.807 },
@@ -171,6 +171,15 @@ describe("Shadowfax Hyperlocal through the universal connector", () => {
     });
     // No documented duplicate-order protection: a booking is never blindly repeated.
     expect(adapter.bookRetrySafe).toBe(false);
+  });
+
+  it("cuts addresses to Shadowfax's 255-character limit", async () => {
+    const { seen, fetchFn } = fakeShadowfax();
+    const long = "Flat 4, ".repeat(40); // 320 characters
+    await adapterWith(fetchFn).book(ctx, { ...req, drop: { ...req.drop, address: long } });
+    const drop = seen[0].body!.drop_details as Record<string, unknown>;
+    expect(drop.address).toBe(long.slice(0, 255));
+    expect((seen[0].body!.pickup_details as Record<string, unknown>).address).toBe("12 Baner Road, Pune");
   });
 
   it("a refused order (HTTP 400) is a refusal, so the next option is tried", async () => {
@@ -255,6 +264,11 @@ describe("Shadowfax Hyperlocal callbacks", () => {
     });
   });
 
+  it("keep the reason of a refusal at the door (sent as reason_text, not cancel_reason_text)", () => {
+    const e = connectorParseWebhook(hl, body("CANCELLED_BY_CUSTOMER", { reason: 5, reason_text: "Damaged products" })).events[0];
+    expect(e).toMatchObject({ status: "RETURNING", reason: "Damaged products" });
+  });
+
   it("a repeated callback (same order, same status) has the same event id, so it is applied once", () => {
     const a = connectorParseWebhook(hl, body("ALLOTTED")).events[0];
     const b = connectorParseWebhook(hl, body("ALLOTTED", { pickup_eta: 5 })).events[0];
@@ -265,5 +279,58 @@ describe("Shadowfax Hyperlocal callbacks", () => {
     const r = connectorParseWebhook(hl, body("TELEPORTED"));
     expect(r.events).toEqual([]);
     expect(r.unknownStatuses).toEqual(["TELEPORTED"]);
+  });
+});
+
+describe("Shadowfax Hyperlocal with OAuth sign-in (client credentials → 24-hour Bearer token)", () => {
+  beforeEach(() => resetConnectorCaches());
+  const oauthCfg = config("shadowfax-hyperlocal-oauth-staging");
+  const oauthCtx: ProviderContext = { ...ctx, credentials: { clientId: "gk-client", clientSecret: "gk-secret", clientCode: "GKMERCH01" } };
+
+  it("both OAuth setups pass the setup checks and ask for client ID, secret and client code", () => {
+    expect(config("shadowfax-hyperlocal-oauth").baseUrl).toBe("https://api.shadowfax.in");
+    expect(oauthCfg.baseUrl).toBe("https://hlbackend.staging.shadowfax.in");
+    expect(oauthCfg.credentialFields.map((f) => f.key)).toEqual(["clientId", "clientSecret", "clientCode"]);
+    expect(presetByKey("shadowfax-hyperlocal-oauth-staging")!.code).toBe("SHADOWFAX_HL_TEST");
+    // Same calls as the token setup; only the sign-in differs.
+    expect(oauthCfg.operations).toEqual(hl.operations);
+  });
+
+  it("signs in once (form-encoded) and sends the Bearer token on every call", async () => {
+    let signIns = 0;
+    const { seen, fetchFn } = fakeShadowfax();
+    // The fake parses JSON bodies; the token call is a form, so read it raw.
+    const raw: string[] = [];
+    const spy = (async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).endsWith("/oauth/token/")) {
+        raw.push(String(init?.body ?? ""));
+        expect((init?.headers as Record<string, string>)["Content-Type"]).toBe("application/x-www-form-urlencoded");
+        signIns++;
+        return new Response(JSON.stringify({ access_token: `tok-${signIns}`, expires_in: 86400, token_type: "Bearer" }), { status: 200 });
+      }
+      return fetchFn(input, init);
+    }) as typeof fetch;
+    const adapter = connectorAdapter("SHADOWFAX_HL_TEST", 1, oauthCfg, { fetchFn: spy, checkUrl: async () => undefined });
+    await adapter.quote(oauthCtx, req);
+    await adapter.book(oauthCtx, req);
+    expect(signIns).toBe(1);
+    expect(new URLSearchParams(raw[0]).get("grant_type")).toBe("client_credentials");
+    expect(new URLSearchParams(raw[0]).get("client_id")).toBe("gk-client");
+    expect(new URLSearchParams(raw[0]).get("client_secret")).toBe("gk-secret");
+    expect(seen.map((s) => s.headers.Authorization)).toEqual(["Bearer tok-1", "Bearer tok-1"]);
+  });
+
+  it("a wrong client ID or secret is a setup problem, not an outage", async () => {
+    const { seen, fetchFn } = fakeShadowfax();
+    const spy = (async (input: string | URL | Request, init?: RequestInit) =>
+      String(input).endsWith("/oauth/token/") ? new Response(JSON.stringify({ error: "invalid_client" }), { status: 401 }) : fetchFn(input, init)) as typeof fetch;
+    const adapter = connectorAdapter("SHADOWFAX_HL_TEST", 1, oauthCfg, { fetchFn: spy, checkUrl: async () => undefined });
+    const err = await adapter.book(oauthCtx, req).then(
+      () => null,
+      (e: unknown) => e as { code?: string; message?: string },
+    );
+    expect(err).not.toBeNull();
+    // No order is sent without a token.
+    expect(seen).toHaveLength(0);
   });
 });

@@ -49,6 +49,7 @@ const T = {
     fields: { brand: "Brand", name: "Product name", variant: "Variant / flavour", packSize: "Pack size", packUnit: "Pack unit", mrpRupees: "MRP (₹)", category: "Category", subCategory: "Sub-category", barcode: "Barcode / EAN", fssaiNumber: "FSSAI number", ingredients: "Ingredients / key specs", vegMark: "Veg mark", manufacturer: "Manufacturer", expiry: "Expiry / best before" },
     descEn: "Description (English)", descLocal: "Description (local language)", specsEn: "Specs (English), one per line", specsLocal: "Specs (local language), one per line",
     pending: "Waiting for review", inShop: "Now in your shop",
+    orType: "Or type the product name, price and stock below and publish with this photo.", preparing: "Preparing the photo…",
   },
   hi: {
     capture: "1. उत्पाद की फ़ोटो", sides: { FRONT: "सामने", BACK: "पीछे", LABEL: "लेबल", BARCODE: "बारकोड" },
@@ -65,6 +66,7 @@ const T = {
     fields: { brand: "ब्रांड", name: "उत्पाद का नाम", variant: "वैरिएंट / स्वाद", packSize: "पैक साइज़", packUnit: "पैक यूनिट", mrpRupees: "MRP (₹)", category: "श्रेणी", subCategory: "उप-श्रेणी", barcode: "बारकोड / EAN", fssaiNumber: "FSSAI नंबर", ingredients: "सामग्री / मुख्य जानकारी", vegMark: "शाकाहारी चिह्न", manufacturer: "निर्माता", expiry: "एक्सपायरी" },
     descEn: "विवरण (अंग्रेज़ी)", descLocal: "विवरण (स्थानीय भाषा)", specsEn: "जानकारी (अंग्रेज़ी), हर लाइन में एक", specsLocal: "जानकारी (स्थानीय भाषा), हर लाइन में एक",
     pending: "जाँच बाकी", inShop: "अब आपकी दुकान में",
+    orType: "या नीचे उत्पाद का नाम, कीमत और स्टॉक लिखें और इसी फ़ोटो के साथ प्रकाशित करें।", preparing: "फ़ोटो तैयार हो रही है…",
   },
   mr: {
     capture: "1. उत्पादनाचे फोटो", sides: { FRONT: "पुढची बाजू", BACK: "मागची बाजू", LABEL: "लेबल", BARCODE: "बारकोड" },
@@ -81,6 +83,7 @@ const T = {
     fields: { brand: "ब्रँड", name: "उत्पादनाचे नाव", variant: "प्रकार / चव", packSize: "पॅक आकार", packUnit: "पॅक युनिट", mrpRupees: "MRP (₹)", category: "वर्ग", subCategory: "उप-वर्ग", barcode: "बारकोड / EAN", fssaiNumber: "FSSAI क्रमांक", ingredients: "घटक / मुख्य माहिती", vegMark: "शाकाहारी खूण", manufacturer: "उत्पादक", expiry: "एक्सपायरी" },
     descEn: "वर्णन (इंग्रजी)", descLocal: "वर्णन (स्थानिक भाषा)", specsEn: "माहिती (इंग्रजी), ओळीत एक", specsLocal: "माहिती (स्थानिक भाषा), ओळीत एक",
     pending: "तपासणी बाकी", inShop: "आता तुमच्या दुकानात",
+    orType: "किंवा खाली उत्पादनाचे नाव, किंमत आणि साठा लिहा आणि याच फोटोसह प्रसिद्ध करा.", preparing: "फोटो तयार करत आहोत…",
   },
 } as const;
 
@@ -132,6 +135,38 @@ function formFrom(d: PhotoListingDraftView): FormFields {
   };
 }
 
+/**
+ * Shrinks a phone photo in the browser to a JPEG of at most 2000 px on the longest side (upright, no EXIF) before
+ * upload. Falls back to the original file when the browser cannot decode it (the server then says so).
+ */
+async function shrinkPhoto(file: File): Promise<File> {
+  const MAX = 2000;
+  try {
+    if (typeof createImageBitmap !== "function") return file;
+    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+    const scale = Math.min(1, MAX / Math.max(bitmap.width, bitmap.height));
+    if (scale === 1 && file.size <= 1.5 * 1024 * 1024 && file.type === "image/jpeg") {
+      bitmap.close();
+      return file;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      bitmap.close();
+      return file;
+    }
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
+    if (!blob || blob.size === 0 || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" });
+  } catch {
+    return file;
+  }
+}
+
 const EMPTY_PRICE: PriceForm = { text: "", price: "", priceUnit: "piece", stock: "", stockUnit: "piece", customUnit: "" };
 const noSubscribe = () => () => undefined;
 const num = (v: string) => (v.trim() === "" || !Number.isFinite(Number(v)) ? null : Number(v));
@@ -163,8 +198,14 @@ export function ShopPhotoListing({ shopId, lang, localLang, categories, limits }
     };
   }, [base]);
 
-  function addShot(file: File | undefined, side: Side) {
-    if (!file) return;
+  async function addShot(picked: File | undefined, side: Side) {
+    if (!picked) return;
+    setError(null);
+    setBusy("prep");
+    // Phone camera photos are often 4–12 MB; four of them went past the 10 MB the server takes in one request,
+    // and they upload slowly on mobile data. The server keeps at most 2000 px anyway (normalisePhoto).
+    const file = await shrinkPhoto(picked);
+    setBusy(null);
     if (file.size > limits.maxUploadMb * 1024 * 1024) {
       setError(`${limits.maxUploadMb} MB max.`);
       return;
@@ -232,7 +273,7 @@ export function ShopPhotoListing({ shopId, lang, localLang, categories, limits }
                   <span className="flex-1 text-sm">
                     {[d.fields.brand.value, d.fields.name.value].filter(Boolean).join(" ") || (d.status === "UNREADABLE" ? d.retakeMessage : "—")}
                   </span>
-                  {d.status === "DRAFT" ? (
+                  {d.status === "DRAFT" || d.status === "UNREADABLE" ? (
                     <Button size="sm" onClick={() => setCurrent(d)}>{t.reviewAll}</Button>
                   ) : null}
                   <Button size="sm" variant="ghost" onClick={() => void discard(d.id)}>{t.discard}</Button>
@@ -302,11 +343,11 @@ export function ShopPhotoListing({ shopId, lang, localLang, categories, limits }
                     <div className="flex h-24 flex-col gap-1">
                       <label className="flex flex-1 cursor-pointer items-center justify-center rounded bg-cream-100 text-xs text-ink-600">
                         {t.camera}
-                        <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="sr-only" onChange={(e) => { addShot(e.target.files?.[0], side); e.target.value = ""; }} />
+                        <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="sr-only" onChange={(e) => { void addShot(e.target.files?.[0], side); e.target.value = ""; }} />
                       </label>
                       <label className="flex flex-1 cursor-pointer items-center justify-center rounded bg-cream-100 text-xs text-ink-600">
                         {t.gallery}
-                        <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={(e) => { addShot(e.target.files?.[0], side); e.target.value = ""; }} />
+                        <input type="file" accept="image/*" className="sr-only" onChange={(e) => { void addShot(e.target.files?.[0], side); e.target.value = ""; }} />
                       </label>
                     </div>
                   )}
@@ -316,7 +357,7 @@ export function ShopPhotoListing({ shopId, lang, localLang, categories, limits }
           </div>
           <div className="mt-3">
             <Button disabled={shots.length === 0 || busy !== null} onClick={() => void readPhotos()}>
-              {busy === "read" ? t.reading : t.read}
+              {busy === "read" ? t.reading : busy === "prep" ? t.preparing : t.read}
             </Button>
           </div>
         </Card>
@@ -472,19 +513,24 @@ function DraftReview({
     </div>
   );
 
-  if (draft.status === "UNREADABLE") {
-    return (
-      <Card>
-        <Alert tone="warning" title={t.retake}>{draft.retakeMessage}</Alert>
-        <div className="mt-3 flex gap-2">
-          <Button onClick={onDiscard}>{t.retake}</Button>
-        </div>
-      </Card>
-    );
-  }
-
   return (
     <Card>
+      {/* 09-Dec-2026: an unreadable photo or a missing AI read no longer blocks the upload — retake, or type the details. */}
+      {draft.status === "UNREADABLE" ? (
+        <div className="mb-3" data-testid="photo-listing-unreadable">
+          <Alert tone="warning" title={t.retake}>
+            {draft.retakeMessage} {t.orType}
+          </Alert>
+          <div className="mt-2">
+            <Button size="sm" variant="secondary" onClick={onDiscard}>{t.retake}</Button>
+          </div>
+        </div>
+      ) : null}
+      {draft.typeDetailsMessage ? (
+        <div className="mb-3" data-testid="photo-listing-type-details">
+          <Alert tone="info">{draft.typeDetailsMessage}</Alert>
+        </div>
+      ) : null}
       <div className="mb-3 flex flex-wrap gap-2">
         {draft.photos.map((p) => (
           <label key={p.id} className="text-center text-xs">

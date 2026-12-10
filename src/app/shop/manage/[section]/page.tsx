@@ -1,4 +1,5 @@
 import { SectionTabs } from "@/components/board/section-tabs";
+import { getBoardLang } from "@/server/board-lang";
 import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { RegistrationCard } from "@/components/seller/registration-status";
 import { ownerRegistrationStatus } from "@/server/services/shop-registration-subscription";
@@ -499,7 +500,7 @@ export default async function ShopManagePage({
             />
           </div>
           <div className="mb-8">
-            <ShopSettingsForm shopId={shop.id} initialHours={shop.openingHours} />
+            <ShopSettingsForm shopId={shop.id} initialHours={shop.openingHours} initialDeliveryHours={shop.deliveryHours} lang={await getBoardLang()} />
           </div>
           <div className="mb-8">
             <ShopCustomerContactForm shopId={shop.id} initial={{ contactPhone: shop.contactPhone, whatsappNumber: shop.whatsappNumber }} />
