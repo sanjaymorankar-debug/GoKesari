@@ -1463,6 +1463,23 @@ export async function dispatchReadyOrder(
   if (!shop?.deliveryAvailable) return null; // pickup-only / shop hands over itself
   // Fulfilment options: pickup / own delivery never need a rider; a later GoKesari slot waits.
   if (await holdsRiderDispatch(orderId, trigger)) return null;
+  // Partner-first delivery (owner, 11-Dec-2026; rule deliveryAllocation.channelOrder without GOKESARI_RIDER):
+  // a ready order goes to the delivery partners (Shiprocket Quick…), never to a GoKesari rider; the shop delivers
+  // its own-delivery, pickup and slot orders, and any order no partner can take.
+  {
+    const alloc = await import("@/server/delivery/allocation");
+    if (await alloc.partnerFirstMode()) {
+      const held = await suspensionRecordFor(db, order.shopId, order.id);
+      if (held.record?.outcome === "AWAITING_REVIEW") return null;
+      if (alloc.partnerFirstStep(shop.deliveryChoice, await alloc.isScheduledOrder(order)) === "SHOP_DELIVERS") return null;
+      const active = await db.query.deliveryOrders.findFirst({ where: eq(deliveryOrders.orderId, orderId) });
+      if (active && (ACTIVE_ASSIGNMENT_STATUSES as readonly string[]).includes(active.status)) return null;
+      if (await (await import("@/server/delivery/bookings")).hasLiveExternalBooking(orderId)) return null;
+      const partnerTrigger = trigger === "SWEEP" ? "SWEEP" : trigger === "SHOP_MANUAL" ? "MANUAL_SHOP" : "AUTO_READY";
+      await alloc.bookPartnerFirst(orderId, partnerTrigger, actor.id ?? null);
+      return null;
+    }
+  }
   // docs/delivery-partner-hub-2026-11: with the options comparison on, no automatic rider offer until the shop
   // (or the automatic pick after rule deliveryChoice.autoPickMinutes) has chosen how to deliver.
   if (await (await import("@/server/delivery/options")).holdDispatchForChoice(orderId, trigger)) return null;

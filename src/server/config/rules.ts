@@ -2575,7 +2575,7 @@ export const RULES = {
   /* >>> hdms-2026-11 (delivery management) — add entries below this line only */
   deliveryAllocation: {
     description:
-      "Delivery allocation engine (docs/hdms-2026-11; needs flag hdms_enabled). Order of preference between the shop's own riders, GoKesari riders and external delivery partners; when to fall back to a partner; how quotes are compared (fee, ETA, reliability — never price alone); and the promised ETA by distance shown to customers. Partners are tried only if enabled in Admin → Delivery → Providers and their zone is active.",
+      "Delivery allocation engine (docs/hdms-2026-11; needs flag hdms_enabled). Order of preference between the shop's own riders, GoKesari riders and external delivery partners (default since 11-Dec-2026: shop's own delivery if chosen, else partners such as Shiprocket Quick, no GoKesari riders — the shop delivers when no partner can take the order); when to fall back to a partner; how quotes are compared (fee, ETA, reliability — never price alone); and the promised ETA by distance shown to customers. Partners are tried only if enabled in Admin → Delivery → Providers and their zone is active.",
     schema: z.object({
       /** Channels in order of preference. EXTERNAL means every enabled partner, ranked by score. */
       channelOrder: z.array(z.enum(["SHOP_RIDER", "GOKESARI_RIDER", "EXTERNAL"])).min(1).max(3),
@@ -2598,7 +2598,9 @@ export const RULES = {
       pickupBufferMinutes: int(0, 60),
     }),
     defaults: {
-      channelOrder: ["SHOP_RIDER", "GOKESARI_RIDER", "EXTERNAL"],
+      // Owner 11-Dec-2026: partner first (Shiprocket Quick…), no GoKesari riders; the shop delivers when it chose its
+      // own delivery or no partner can take the order. Add GOKESARI_RIDER back to use GoKesari riders again.
+      channelOrder: ["SHOP_RIDER", "EXTERNAL"],
       externalAfterRiderAttempts: 3,
       weightFee: 40,
       weightEta: 40,
