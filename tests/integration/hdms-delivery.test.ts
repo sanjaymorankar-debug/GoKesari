@@ -22,7 +22,7 @@ import {
   deliveryZones,
   productDeliveryAttributes,
 } from "@/server/db/hdms-schema";
-import { featureFlags, orderItems, orders, platformSettings, shopDeliveryStaff, shops } from "@/server/db/schema";
+import { deliveryOrders, featureFlags, notifications, orderItems, orders, platformSettings, shopDeliveryStaff, shops } from "@/server/db/schema";
 import { allocateOrder } from "@/server/delivery/allocation";
 import { cancelBooking, pollActiveBookings } from "@/server/delivery/bookings";
 import { listProviderViews, updateProvider, updateShopRiderProfile } from "@/server/delivery/admin";
@@ -79,7 +79,7 @@ async function seedDeliveryMasters(opts: { flag?: boolean } = {}) {
   }
   clearFeatureFlagCache();
   // GoKesari riders first, then partners after 1 failed rider attempt; fast circuit for tests.
-  await setRule("deliveryAllocation", { externalAfterRiderAttempts: 1, circuitFailureThreshold: 2, quoteTimeoutMs: 800 });
+  await setRule("deliveryAllocation", { channelOrder: ["SHOP_RIDER", "GOKESARI_RIDER", "EXTERNAL"], externalAfterRiderAttempts: 1, circuitFailureThreshold: 2, quoteTimeoutMs: 800 });
   resetMock();
   return zone;
 }
@@ -423,5 +423,57 @@ describe("HDMS settlements and credential security", () => {
     await updateOrderStatus(order.id, "DELIVERED", { id: owner.id, role: "SHOP_OWNER" });
     expect(await orderStatus(order.id)).toBe("DELIVERED");
     expect((await walletCollectionFor(order.id)).shopDeliveryChargePaise).toBe(0);
+  });
+});
+
+describe("Partner-first delivery (default since 11-Dec-2026: partners, never GoKesari riders)", () => {
+  async function partnerFirst() {
+    await seedDeliveryMasters();
+    // The rule's default channelOrder: SHOP_RIDER, EXTERNAL (no GOKESARI_RIDER).
+    await setRule("deliveryAllocation", { circuitFailureThreshold: 2, quoteTimeoutMs: 800 });
+    await openRiderAvailabilityGate();
+    await turnRiderZoningOff();
+    const riderUser = await createUser({ role: "DELIVERY_PARTNER" });
+    await createDeliveryPartner(riderUser.id, { isOnline: true, latitude: BANER.lat + 0.001, longitude: BANER.lng });
+  }
+  const shopNotices = (ownerId: string) =>
+    db.select().from(notifications).where(and(eq(notifications.userId, ownerId), eq(notifications.title, "Please deliver this order yourself")));
+
+  it("books a partner at once, even with a GoKesari rider free nearby", async () => {
+    await partnerFirst();
+    const { order } = await readyOrder();
+    expect(await dispatchReadyOrder(order.id, { id: null, role: null }, "AUTO_READY")).toBeNull();
+    const [b] = await db.select().from(deliveryBookings).where(eq(deliveryBookings.orderId, order.id));
+    expect(b?.providerCode).toBe("MOCK");
+    expect(await db.select().from(deliveryOrders).where(eq(deliveryOrders.orderId, order.id))).toHaveLength(0);
+  });
+
+  it("leaves own-delivery shops and slot orders to the shop", async () => {
+    await partnerFirst();
+    const own = await readyOrder({ choice: "OWN_STAFF" });
+    const slot = await readyOrder({ window: "SCHEDULED" });
+    for (const o of [own.order, slot.order]) {
+      expect(await dispatchReadyOrder(o.id, { id: null, role: null }, "AUTO_READY")).toBeNull();
+      expect(await db.select().from(deliveryBookings).where(eq(deliveryBookings.orderId, o.id))).toHaveLength(0);
+      expect(await db.select().from(deliveryOrders).where(eq(deliveryOrders.orderId, o.id))).toHaveLength(0);
+    }
+  });
+
+  it("tells the shop to deliver itself when no partner can take the order, and sweeps wait 5 minutes", async () => {
+    await partnerFirst();
+    await db.execute(sql`UPDATE delivery_providers SET enabled = false`);
+    const { order, owner } = await readyOrder();
+    await dispatchReadyOrder(order.id, { id: null, role: null }, "AUTO_READY");
+    expect(await db.select().from(deliveryBookings).where(eq(deliveryBookings.orderId, order.id))).toHaveLength(0);
+    expect(await db.select().from(deliveryOrders).where(eq(deliveryOrders.orderId, order.id))).toHaveLength(0);
+    expect(await shopNotices(owner.id)).toHaveLength(1);
+    const runs = () => db.select().from(deliveryAllocationRuns).where(eq(deliveryAllocationRuns.orderId, order.id));
+    expect(await runs()).toHaveLength(1);
+    await dispatchReadyOrder(order.id, { id: null, role: null }, "SWEEP");
+    expect(await runs()).toHaveLength(1);
+    // The shop's "Find rider now" asks the partners again at once.
+    await dispatchReadyOrder(order.id, { id: null, role: null }, "SHOP_MANUAL");
+    expect(await runs()).toHaveLength(2);
+    expect(await shopNotices(owner.id)).toHaveLength(1);
   });
 });

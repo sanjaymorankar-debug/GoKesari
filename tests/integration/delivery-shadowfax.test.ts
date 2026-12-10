@@ -51,7 +51,7 @@ async function seed() {
   await db.insert(deliveryPricingRules).values({ name: "Pune default", priority: 1000, commercialModel: "SHARED", shopSharePercent: 50, peakWindows: [] });
   await db.insert(featureFlags).values({ key: "hdms_enabled", enabled: true }).onConflictDoUpdate({ target: featureFlags.key, set: { enabled: true } });
   clearFeatureFlagCache();
-  const value = { externalAfterRiderAttempts: 1, circuitFailureThreshold: 3, quoteTimeoutMs: 2000 };
+  const value = { channelOrder: ["SHOP_RIDER", "GOKESARI_RIDER", "EXTERNAL"], externalAfterRiderAttempts: 1, circuitFailureThreshold: 3, quoteTimeoutMs: 2000 };
   await db.insert(platformSettings).values({ key: "deliveryAllocation", value }).onConflictDoUpdate({ target: platformSettings.key, set: { value } });
   clearRuleCache();
   resetMock();
