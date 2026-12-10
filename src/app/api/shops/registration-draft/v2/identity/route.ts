@@ -4,6 +4,7 @@
  *   { action: "email-code", email? } / { action: "email-verify", email?, code }   confirm (or add) the e-mail
  *   { action: "mobile-code", mobile } / { action: "mobile-verify", mobile, code } the mobile code by SMS; with no SMS
  *     and rule onboardingV2.mobileOtpFallbackWhenNoSms on, "mobile-code" saves the mobile unverified (DEFAULT #8).
+ *   { action: "mobile-skip" }  test site only (rule testSiteAuthRelax): Skip on the optional mobile field.
  * Answers with the whole wizard (plus `sent` for the code requests).
  */
 import type { NextRequest } from "next/server";
@@ -18,6 +19,7 @@ import {
   confirmV2MobileCode,
   requestV2EmailCode,
   requestV2MobileCode,
+  skipV2Mobile,
 } from "@/server/onboarding-v2/shop-flow";
 import { getWizardDraft } from "@/server/services/shop-registration-wizard";
 
@@ -30,6 +32,7 @@ const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("email-verify"), email: z.string().trim().email().max(254).nullish(), code }),
   z.object({ action: z.literal("mobile-code"), mobile: z.string().trim().min(10).max(16) }),
   z.object({ action: z.literal("mobile-verify"), mobile: z.string().trim().min(10).max(16), code }),
+  z.object({ action: z.literal("mobile-skip") }),
 ]);
 
 export const POST = route(async (request: NextRequest) => {
@@ -52,5 +55,7 @@ export const POST = route(async (request: NextRequest) => {
     }
     case "mobile-verify":
       return ok(await confirmV2MobileCode(user, { mobile: body.mobile, code: body.code, ip }));
+    case "mobile-skip":
+      return ok(await skipV2Mobile(user, { ip }));
   }
 });

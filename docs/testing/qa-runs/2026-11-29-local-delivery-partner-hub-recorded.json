@@ -1,0 +1,105 @@
+{
+ "run": {
+  "target": "local",
+  "host": "localhost (vitest)",
+  "label": "delivery-partner-hub-recorded",
+  "note": "Recorded local run: delivery partner hub unit + integration tests, 29-Nov-2026.",
+  "suiteCommit": "5397d787",
+  "startedAt": "2026-11-29T11:00:00.000Z",
+  "finishedAt": "2026-11-29T15:25:00.000Z",
+  "cases": 6,
+  "rows": 6,
+  "totals": {
+   "pass": 6,
+   "fail": 0,
+   "blocked": 0,
+   "skipped": 0
+  }
+ },
+ "results": [
+  {
+   "tier": "signed",
+   "project": "desktop",
+   "target": "local",
+   "host": "localhost (vitest)",
+   "spec": "recorded: DELIVERY_PARTNER_HUB_TEST_RESULTS_2026-11-29.xlsx, sheet Local tests",
+   "durationMs": 0,
+   "id": "TC-DHUB-020",
+   "title": "Unit tests (all)",
+   "status": "pass",
+   "detail": "2,013 / 2,013 pass (incl. 25 delivery-partner-hub) (29-Nov-2026 (before #713))",
+   "test": "recorded: Unit tests (all)",
+   "at": "2026-11-29T15:25:00.000Z"
+  },
+  {
+   "tier": "signed",
+   "project": "desktop",
+   "target": "local",
+   "host": "localhost (vitest)",
+   "spec": "recorded: DELIVERY_PARTNER_HUB_TEST_RESULTS_2026-11-29.xlsx, sheet Local tests",
+   "durationMs": 0,
+   "id": "TC-DHUB-021",
+   "title": "Integration (all)",
+   "status": "pass",
+   "detail": "3,549 / 3,553; the 4 others are stale local pdf-lib / a timeout that passes on re-run (29-Nov-2026 (before #713))",
+   "test": "recorded: Integration (all)",
+   "at": "2026-11-29T15:25:00.000Z"
+  },
+  {
+   "tier": "signed",
+   "project": "desktop",
+   "target": "local",
+   "host": "localhost (vitest)",
+   "spec": "recorded: DELIVERY_PARTNER_HUB_TEST_RESULTS_2026-11-29.xlsx, sheet Local tests",
+   "durationMs": 0,
+   "id": "TC-DHUB-022",
+   "title": "CI on #713 + #712",
+   "status": "pass",
+   "detail": "All green (29-Nov-2026 16.42–17.33)",
+   "test": "recorded: CI on #713 + #712",
+   "at": "2026-11-29T15:25:00.000Z"
+  },
+  {
+   "tier": "signed",
+   "project": "desktop",
+   "target": "local",
+   "host": "localhost (vitest)",
+   "spec": "recorded: DELIVERY_PARTNER_HUB_TEST_RESULTS_2026-11-29.xlsx, sheet Local tests",
+   "durationMs": 0,
+   "id": "TC-DHUB-023",
+   "title": "Rider-search guard (new test)",
+   "status": "pass",
+   "detail": "Fails without the fix, passes with it (29-Nov-2026 20.54)",
+   "test": "recorded: Rider-search guard (new test)",
+   "at": "2026-11-29T15:25:00.000Z"
+  },
+  {
+   "tier": "signed",
+   "project": "desktop",
+   "target": "local",
+   "host": "localhost (vitest)",
+   "spec": "recorded: DELIVERY_PARTNER_HUB_TEST_RESULTS_2026-11-29.xlsx, sheet Local tests",
+   "durationMs": 0,
+   "id": "TC-DHUB-024",
+   "title": "Delivery + dispatch integration",
+   "status": "pass",
+   "detail": "106 / 106 pass (29-Nov-2026 20.55)",
+   "test": "recorded: Delivery + dispatch integration",
+   "at": "2026-11-29T15:25:00.000Z"
+  },
+  {
+   "tier": "signed",
+   "project": "desktop",
+   "target": "local",
+   "host": "localhost (vitest)",
+   "spec": "recorded: DELIVERY_PARTNER_HUB_TEST_RESULTS_2026-11-29.xlsx, sheet Local tests",
+   "durationMs": 0,
+   "id": "TC-DHUB-025",
+   "title": "Typecheck + lint",
+   "status": "pass",
+   "detail": "Clean (29-Nov-2026 20.55)",
+   "test": "recorded: Typecheck + lint",
+   "at": "2026-11-29T15:25:00.000Z"
+  }
+ ]
+}

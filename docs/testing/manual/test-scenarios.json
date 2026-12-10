@@ -2475,7 +2475,14 @@
   "description": "Agent 20%, team lead 4% and main dealer 3% of the fee before GST (after coupons), all earned when the shop is activated, on the Rs 999, 4,999 and 9,999 slabs (DT-13 to DT-16, DT-23); STANDARD dealers keep their own rate; members are held until the agreement is accepted.",
   "caseIds": [
    "TC-TIER-002",
-   "TC-TIER-010"
+   "TC-TIER-010",
+   "TC-DLR-001",
+   "TC-DLR-002",
+   "TC-DLR-003",
+   "TC-DLR-004",
+   "TC-DLR-005",
+   "TC-DPAY-006",
+   "TC-DPAY-007"
   ]
  },
  {
@@ -3815,7 +3822,27 @@
    "TC-WKIT-015",
    "TC-WKIT-016",
    "TC-WKIT-017",
-   "TC-WKIT-018"
+   "TC-WKIT-018",
+   "TC-WKIT-019",
+   "TC-WKIT-020",
+   "TC-WKIT-021",
+   "TC-WKIT-022",
+   "TC-WKIT-023",
+   "TC-WKIT-024",
+   "TC-WKIT-025",
+   "TC-WKIT-026",
+   "TC-WKIT-027",
+   "TC-WKIT-028",
+   "TC-WKIT-029",
+   "TC-WKIT-030",
+   "TC-WKIT-031",
+   "TC-WKIT-032",
+   "TC-WKIT-033",
+   "TC-WKIT-034",
+   "TC-WKIT-035",
+   "TC-WKIT-036",
+   "TC-WKIT-037",
+   "TC-WKIT-038"
   ]
  },
  {
@@ -4692,6 +4719,637 @@
    "TC-STAFF-078",
    "TC-STAFF-079",
    "TC-STAFF-080"
+  ]
+ },
+ {
+  "id": "TS-AUTH2-01",
+  "module": "Sign-in & two-factor (Nov-Dec 2026)",
+  "title": "Sign in with one box and the right channel",
+  "description": "Mobile gets SMS, e-mail gets e-mail, fallback works, second factor asked only when due.",
+  "caseIds": [
+   "TC-AUTH2-003",
+   "TC-AUTH2-005",
+   "TC-AUTH2-006",
+   "TC-AUTH2-007",
+   "TC-AUTH2-009"
+  ]
+ },
+ {
+  "id": "TS-ONB3-01",
+  "module": "Shop onboarding v3, fees & agreements",
+  "title": "Register a shop with the v3 flow",
+  "description": "Referral first, identity, agreement, fee (pay / pay later / trial), live, skip products.",
+  "caseIds": [
+   "TC-ONB3-001",
+   "TC-ONB3-002",
+   "TC-ONB3-003",
+   "TC-ONB3-004",
+   "TC-ONB3-005",
+   "TC-ONB3-006",
+   "TC-ONB3-007",
+   "TC-ONB3-011",
+   "TC-SUND-001",
+   "TC-SUND-002",
+   "TC-SUND-003",
+   "TC-SUND-004",
+   "TC-RECONSENT-001",
+   "TC-RECONSENT-002",
+   "TC-RECONSENT-003",
+   "TC-RECONSENT-004",
+   "TC-IDV-001",
+   "TC-ONB3-016"
+  ]
+ },
+ {
+  "id": "TS-CHK-01",
+  "module": "Checkout, pickup & delivery hours (Dec 2026)",
+  "title": "Pay and pick up the way the shop allows",
+  "description": "COD rules, pickup days, cash at shop, delivery hours.",
+  "caseIds": [
+   "TC-CHK-001",
+   "TC-CHK-005",
+   "TC-CHK-006",
+   "TC-GCART-001",
+   "TC-GCART-002",
+   "TC-GCART-003",
+   "TC-PCOMP-001",
+   "TC-PCOMP-002",
+   "TC-PCOMP-003"
+  ]
+ },
+ {
+  "id": "TS-SOB-01",
+  "module": "Shop order board",
+  "title": "Work orders from the board",
+  "description": "Tabs, search, next step, call customer, phone layout.",
+  "caseIds": [
+   "TC-SOB-004",
+   "TC-SOB-005",
+   "TC-SOB-006",
+   "TC-SOB-001",
+   "TC-SOB-002",
+   "TC-SOB-003"
+  ]
+ },
+ {
+  "id": "TS-RDR-01",
+  "module": "Riders (Nov-Dec 2026)",
+  "title": "Rider signs up and works jobs",
+  "description": "12-item sign-up, optional documents, job board and pay.",
+  "caseIds": [
+   "TC-RDR-001",
+   "TC-RDR-002",
+   "TC-RDR-005",
+   "TC-RDR-006",
+   "TC-RDR-007"
+  ]
+ },
+ {
+  "id": "TS-PLAT-01",
+  "module": "Platform, flows v3 & finance (Nov-Dec 2026)",
+  "title": "Platform checks and flag-gated flows",
+  "description": "Phone layout, build smoke, flows v3 waves, tax register, agreements.",
+  "caseIds": [
+   "TC-PLAT-002",
+   "TC-FLOW-001",
+   "TC-FLOW-002",
+   "TC-FLOW-003",
+   "TC-FLOW-004",
+   "TC-FLOW-005",
+   "TC-FIN-040",
+   "TC-FIN-041"
+  ]
+ },
+ {
+  "id": "TS-SUB-08",
+  "module": "Subscriptions",
+  "title": "A shop offers a product on subscription and customers near it subscribe",
+  "description": "A tiffin kitchen (or dairy, paper agent, any shop) makes a plan from one of its products; customers find it on the shop page or the plans page, subscribe within its rules and are charged the plan price on delivery days; the shop is told and sees what to prepare.",
+  "caseIds": [
+   "TC-SUB-028",
+   "TC-SUB-029",
+   "TC-SUB-030",
+   "TC-SUB-031",
+   "TC-SUB-032",
+   "TC-SUB-033",
+   "TC-SUB-034",
+   "TC-SUB-035"
+  ]
+ },
+ {
+  "id": "TS-REGSUB-01",
+  "module": "Shop registration subscription",
+  "title": "A shop's registration is paid, reminded, renewed or expires",
+  "description": "An unpaid shop is reminded and pays by link; a paid shop is reminded before expiry, renews or goes into grace and then is hidden; staff change the expiry or record an offline payment, all audited.",
+  "caseIds": [
+   "TC-REGSUB-001",
+   "TC-REGSUB-002",
+   "TC-REGSUB-003",
+   "TC-REGSUB-004",
+   "TC-REGSUB-005",
+   "TC-REGSUB-006",
+   "TC-REGSUB-007",
+   "TC-REGSUB-008",
+   "TC-REGSUB-009",
+   "TC-REGSUB-010",
+   "TC-REGSUB-011",
+   "TC-REGSUB-012",
+   "TC-REGSUB-013",
+   "TC-REGSUB-014",
+   "TC-REGSUB-015",
+   "TC-REGSUB-016",
+   "TC-REGSUB-017",
+   "TC-REGSUB-018",
+   "TC-REGSUB-019"
+  ]
+ },
+ {
+  "id": "TS-WKIT-03",
+  "module": "Shop welcome kit",
+  "title": "A new shop gets one e-mail: banners and signed agreements together",
+  "description": "With seller agreements on, a new shop's welcome kit carries its signed agreements; a separate signed copy is sent only when the kit had already gone out.",
+  "caseIds": [
+   "TC-WKIT-039",
+   "TC-WKIT-040",
+   "TC-WKIT-041",
+   "TC-WKIT-042",
+   "TC-WKIT-043"
+  ]
+ },
+ {
+  "id": "TS-OV2-01",
+  "module": "Onboarding v2 – customer",
+  "title": "Customer: guest to first order",
+  "description": "Guest browse → sheet → pay → location → tracking",
+  "caseIds": [
+   "TC-OV2-001",
+   "TC-OV2-002",
+   "TC-OV2-003",
+   "TC-OV2-010",
+   "TC-OV2-011",
+   "TC-OV2-012",
+   "TC-OV2-013",
+   "TC-OV2-014",
+   "TC-OV2-015",
+   "TC-OV2-016",
+   "TC-OV2-017",
+   "TC-OV2-018",
+   "TC-OV2-019",
+   "TC-OV2-020"
+  ]
+ },
+ {
+  "id": "TS-OV2-02",
+  "module": "Onboarding v2 – shop",
+  "title": "Shop onboarding v2",
+  "description": "Identity → referral → GST/PAN → fee → type → licences → address/pin → SLA → live",
+  "caseIds": [
+   "TC-OV2-030",
+   "TC-OV2-031",
+   "TC-OV2-032",
+   "TC-OV2-033",
+   "TC-OV2-034",
+   "TC-OV2-035",
+   "TC-OV2-036"
+  ]
+ },
+ {
+  "id": "TS-OV2-04",
+  "module": "Onboarding v2 – team",
+  "title": "My team",
+  "description": "Dealer builds and changes his team",
+  "caseIds": [
+   "TC-OV2-060",
+   "TC-OV2-061",
+   "TC-OV2-062",
+   "TC-OV2-063",
+   "TC-OV2-064",
+   "TC-OV2-065",
+   "TC-OV2-066",
+   "TC-OV2-067"
+  ]
+ },
+ {
+  "id": "TS-OV2-03",
+  "module": "Onboarding v2 – franchise",
+  "title": "Become a franchisee",
+  "description": "Free dealer or paid franchise",
+  "caseIds": [
+   "TC-OV2-070",
+   "TC-OV2-071",
+   "TC-OV2-072",
+   "TC-OV2-073",
+   "TC-OV2-074"
+  ]
+ },
+ {
+  "id": "TS-OV2-05",
+  "module": "Onboarding v2 – phone",
+  "title": "Phone size",
+  "description": "Key v2 screens at 375×812",
+  "caseIds": [
+   "TC-OV2-080",
+   "TC-OV2-081",
+   "TC-OV2-082",
+   "TC-OV2-083",
+   "TC-OV2-084",
+   "TC-OV2-085",
+   "TC-OV2-086",
+   "TC-OV2-087",
+   "TC-OV2-088"
+  ]
+ },
+ {
+  "id": "TS-UXA-01",
+  "module": "UX audit fixes (29-Nov-2026)",
+  "title": "UX audit must-pass checks",
+  "description": "Owner brief 29-Nov-2026 12.16 PM: search, tiles, shops, timed flows, icons",
+  "caseIds": [
+   "TC-UXA-001",
+   "TC-UXA-002",
+   "TC-UXA-003",
+   "TC-UXA-004",
+   "TC-UXA-005",
+   "TC-UXA-006",
+   "TC-UXA-007",
+   "TC-UXA-008",
+   "TC-UXA-009",
+   "TC-UXA-010",
+   "TC-UXA-011",
+   "TC-UXA-012",
+   "TC-UXA-013",
+   "TC-UXA-014"
+  ]
+ },
+ {
+  "id": "TS-DHUB-01",
+  "module": "Delivery partner hub (29-Nov-2026)",
+  "title": "Partner set-up and shop delivery options",
+  "description": "Admin adds a partner from a preset; shop picks a delivery option on a Ready order",
+  "caseIds": [
+   "TC-DHUB-001",
+   "TC-DHUB-002",
+   "TC-DHUB-003",
+   "TC-DHUB-004",
+   "TC-DHUB-005",
+   "TC-DHUB-006",
+   "TC-DHUB-007",
+   "TC-DHUB-008",
+   "TC-DHUB-009",
+   "TC-DHUB-010",
+   "TC-DHUB-011",
+   "TC-DHUB-012",
+   "TC-DHUB-013",
+   "TC-DHUB-014",
+   "TC-DHUB-015",
+   "TC-DHUB-016",
+   "TC-DHUB-017",
+   "TC-DHUB-018",
+   "TC-DHUB-019",
+   "TC-DHUB-020",
+   "TC-DHUB-021",
+   "TC-DHUB-022",
+   "TC-DHUB-023",
+   "TC-DHUB-024",
+   "TC-DHUB-025"
+  ]
+ },
+ {
+  "id": "TS-DUTY-01",
+  "module": "Shop staff On duty switch (30-Nov-2026)",
+  "title": "Staff duty switch",
+  "description": "Owner adds a delivery person; staff toggles duty; stale location → auto off",
+  "caseIds": [
+   "TC-DUTY-001",
+   "TC-DUTY-002",
+   "TC-DUTY-003",
+   "TC-DUTY-004",
+   "TC-DUTY-005",
+   "TC-DUTY-006",
+   "TC-DUTY-007",
+   "TC-DUTY-008",
+   "TC-DUTY-009",
+   "TC-DUTY-010",
+   "TC-DUTY-011",
+   "TC-DUTY-012",
+   "TC-DUTY-013",
+   "TC-DUTY-014",
+   "TC-DUTY-015",
+   "TC-DUTY-016",
+   "TC-DUTY-017",
+   "TC-DUTY-018",
+   "TC-DUTY-019"
+  ]
+ },
+ {
+  "id": "TS-SSI-01",
+  "module": "Shop software import (30-Nov-2026)",
+  "title": "Shop software import",
+  "description": "Connect, map, import new and existing items, cost privacy, deleted items",
+  "caseIds": [
+   "TC-SSI-001",
+   "TC-SSI-002",
+   "TC-SSI-003",
+   "TC-SSI-004",
+   "TC-SSI-005",
+   "TC-SSI-006",
+   "TC-SSI-007",
+   "TC-SSI-008",
+   "TC-SSI-009",
+   "TC-SSI-010",
+   "TC-SSI-011",
+   "TC-SSI-012",
+   "TC-SSI-013",
+   "TC-SSI-014",
+   "TC-SSI-015",
+   "TC-SSI-016",
+   "TC-SSI-017",
+   "TC-SSI-018",
+   "TC-SSI-019",
+   "TC-SSI-020",
+   "TC-SSI-021",
+   "TC-SSI-022",
+   "TC-SSI-023",
+   "TC-SSI-024",
+   "TC-SSI-025",
+   "TC-SSI-026",
+   "TC-SSI-027",
+   "TC-SSI-028"
+  ]
+ },
+ {
+  "id": "TS-DPR-01",
+  "module": "Dealership & franchise platform (brief §17)",
+  "title": "Dealer platform mandatory scenarios",
+  "description": "Brief §17: 25 scenarios, integration tests on a fresh PostgreSQL",
+  "caseIds": [
+   "TC-DPR-001",
+   "TC-DPR-002",
+   "TC-DPR-003",
+   "TC-DPR-004",
+   "TC-DPR-005",
+   "TC-DPR-006",
+   "TC-DPR-007",
+   "TC-DPR-008",
+   "TC-DPR-009",
+   "TC-DPR-010",
+   "TC-DPR-011",
+   "TC-DPR-012",
+   "TC-DPR-013",
+   "TC-DPR-014",
+   "TC-DPR-015",
+   "TC-DPR-016",
+   "TC-DPR-017",
+   "TC-DPR-018",
+   "TC-DPR-019",
+   "TC-DPR-020",
+   "TC-DPR-021",
+   "TC-DPR-022",
+   "TC-DPR-023",
+   "TC-DPR-024",
+   "TC-DPR-025"
+  ]
+ },
+ {
+  "id": "TS-SFX-01",
+  "module": "Shadowfax courier (01-Dec-2026)",
+  "title": "Shadowfax courier",
+  "description": "Price, book, track, cancel, callbacks, returns",
+  "caseIds": [
+   "TC-SFX-001",
+   "TC-SFX-002",
+   "TC-SFX-003",
+   "TC-SFX-004",
+   "TC-SFX-005",
+   "TC-SFX-006",
+   "TC-SFX-007",
+   "TC-SFX-008",
+   "TC-SFX-009",
+   "TC-SFX-010",
+   "TC-SFX-011",
+   "TC-SFX-012",
+   "TC-SFX-013",
+   "TC-SFX-014",
+   "TC-SFX-015",
+   "TC-SFX-016",
+   "TC-SFX-017",
+   "TC-SFX-018",
+   "TC-SFX-019",
+   "TC-SFX-020",
+   "TC-SFX-021",
+   "TC-SFX-022",
+   "TC-SFX-023",
+   "TC-SFX-024",
+   "TC-SFX-025",
+   "TC-SFX-026",
+   "TC-SFX-027",
+   "TC-SFX-028",
+   "TC-SFX-029",
+   "TC-SFX-030",
+   "TC-SFX-031",
+   "TC-SFX-032",
+   "TC-SFX-033",
+   "TC-SFX-034",
+   "TC-SFX-035",
+   "TC-SFX-036",
+   "TC-SFX-037",
+   "TC-SFX-038",
+   "TC-SFX-039",
+   "TC-SFX-040",
+   "TC-SFX-041",
+   "TC-SFX-042",
+   "TC-SFX-043",
+   "TC-SFX-044",
+   "TC-SFX-045"
+  ]
+ },
+ {
+  "id": "TS-RELAX-01",
+  "module": "Test site: relaxed sign-in (07-Dec-2026)",
+  "title": "Relaxed sign-in on the test site",
+  "description": "E-mail sign-in, optional mobile at order and shop registration, shared mobile",
+  "caseIds": [
+   "TC-RELAX-001",
+   "TC-RELAX-002",
+   "TC-RELAX-003",
+   "TC-RELAX-004",
+   "TC-RELAX-005",
+   "TC-RELAX-006",
+   "TC-RELAX-007",
+   "TC-RELAX-008",
+   "TC-RELAX-009",
+   "TC-RELAX-010",
+   "TC-RELAX-011"
+  ]
+ },
+ {
+  "id": "TS-PICK-01",
+  "module": "Checkout: pickup and pay at shop (Dec-2026)",
+  "title": "Pickup checkout",
+  "description": "QA register update 07-Dec-2026: Pickup-only shops: pickup times, pay cash at the shop, wallet shortfall (PRs #792/#798)",
+  "caseIds": [
+   "TC-PICK-001",
+   "TC-PICK-002",
+   "TC-PICK-003",
+   "TC-PICK-004",
+   "TC-PICK-005",
+   "TC-PICK-006",
+   "TC-PICK-007",
+   "TC-PICK-008",
+   "TC-PICK-009",
+   "TC-PICK-010"
+  ]
+ },
+ {
+  "id": "TS-LGN-01",
+  "module": "Sign-in: e-mail first, one factor (Dec-2026)",
+  "title": "Sign-in and step-up",
+  "description": "QA register update 07-Dec-2026: /signin opens on e-mail; periodic second code; big-order checkout code (rules dualAuth, checkoutOtp)",
+  "caseIds": [
+   "TC-LGN-001",
+   "TC-LGN-002",
+   "TC-LGN-003",
+   "TC-LGN-004",
+   "TC-LGN-005",
+   "TC-LGN-006",
+   "TC-LGN-007"
+  ]
+ },
+ {
+  "id": "TS-REG3-01",
+  "module": "Registration: free trial, agreements tick, skip products (Dec-2026)",
+  "title": "Registration v3 additions",
+  "description": "QA register update 07-Dec-2026: Free-trial fee coupons, tick-box agreements (#804), skip product upload, GST PDF read",
+  "caseIds": [
+   "TC-REG3-001",
+   "TC-REG3-002",
+   "TC-REG3-003",
+   "TC-REG3-004",
+   "TC-REG3-005",
+   "TC-REG3-006",
+   "TC-REG3-007",
+   "TC-REG3-008",
+   "TC-REG3-009",
+   "TC-REG3-010",
+   "TC-REG3-011",
+   "TC-REG3-012",
+   "TC-REG3-013",
+   "TC-REG3-014",
+   "TC-REG3-015"
+  ]
+ },
+ {
+  "id": "TS-FEMI-01",
+  "module": "Franchise EMI (30-Nov-2026)",
+  "title": "Franchise EMI",
+  "description": "QA register update 07-Dec-2026: Franchise pay in full or 25% + 3/6 EMIs (PR #728, 0239)",
+  "caseIds": [
+   "TC-FEMI-001",
+   "TC-FEMI-002",
+   "TC-FEMI-003",
+   "TC-FEMI-004",
+   "TC-FEMI-005",
+   "TC-FEMI-006",
+   "TC-FEMI-007",
+   "TC-FEMI-008"
+  ]
+ },
+ {
+  "id": "TS-DSTM-01",
+  "module": "Dealer statements and earnings (01-Dec-2026)",
+  "title": "Dealer statements",
+  "description": "QA register update 07-Dec-2026: Weekly / FY-to-date dealer statements, CEO copies, earnings report, payout card (#757, #793)",
+  "caseIds": [
+   "TC-DSTM-001",
+   "TC-DSTM-002",
+   "TC-DSTM-003",
+   "TC-DSTM-004",
+   "TC-DSTM-005",
+   "TC-DSTM-006",
+   "TC-DSTM-007",
+   "TC-DSTM-008",
+   "TC-DSTM-009",
+   "TC-DSTM-010",
+   "TC-DSTM-011"
+  ]
+ },
+ {
+  "id": "TS-GROC-01",
+  "module": "Grocery sections (05-Dec-2026)",
+  "title": "Grocery browse",
+  "description": "QA register update 07-Dec-2026: 33 grocery sections and /grocery (PR #797, 0247)",
+  "caseIds": [
+   "TC-GROC-001",
+   "TC-GROC-002",
+   "TC-GROC-003",
+   "TC-GROC-004",
+   "TC-GROC-005",
+   "TC-GROC-006",
+   "TC-GROC-007"
+  ]
+ },
+ {
+  "id": "TS-PRD-01",
+  "module": "Products: origin, packs, delete/restore (Dec-2026)",
+  "title": "Product management",
+  "description": "QA register update 07-Dec-2026: Country of origin, food pack sizes (#778), delete/restore (#786), photo/Excel uploads",
+  "caseIds": [
+   "TC-PRD-001",
+   "TC-PRD-002",
+   "TC-PRD-003",
+   "TC-PRD-004",
+   "TC-PRD-005",
+   "TC-PRD-006",
+   "TC-PRD-007",
+   "TC-PRD-008",
+   "TC-PRD-009",
+   "TC-PRD-010"
+  ]
+ },
+ {
+  "id": "TS-MII-01",
+  "module": "Made in India filter",
+  "title": "Made in India",
+  "description": "QA register update 07-Dec-2026: Made in India search filter",
+  "caseIds": [
+   "TC-MII-001",
+   "TC-MII-002",
+   "TC-MII-003"
+  ]
+ },
+ {
+  "id": "TS-SWI-01",
+  "module": "Shop software: Tally / Shoper / purchase prices (Dec-2026)",
+  "title": "Shop software tools",
+  "description": "QA register update 07-Dec-2026: Tally connector, Shoper 9, cost hidden for staff",
+  "caseIds": [
+   "TC-SWI-001",
+   "TC-SWI-002",
+   "TC-SWI-003",
+   "TC-SWI-004"
+  ]
+ },
+ {
+  "id": "TS-RDR9-01",
+  "module": "Riders and Hyperlocal (Dec-2026)",
+  "title": "Riders and Hyperlocal",
+  "description": "QA register update 07-Dec-2026: Rider verification optional; Shadowfax Hyperlocal presets (#774)",
+  "caseIds": [
+   "TC-RDR9-001",
+   "TC-RDR9-002",
+   "TC-RDR9-003",
+   "TC-RDR9-004"
+  ]
+ },
+ {
+  "id": "TS-ADM10-01",
+  "module": "Admin fixes (Dec-2026)",
+  "title": "Admin fixes",
+  "description": "QA register update 07-Dec-2026: Admin shops default filter, 375 px layout (#790), e-mail senders (#740)",
+  "caseIds": [
+   "TC-ADM10-001",
+   "TC-ADM10-002",
+   "TC-ADM10-003"
   ]
  }
 ]

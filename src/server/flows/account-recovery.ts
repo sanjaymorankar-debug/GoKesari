@@ -73,6 +73,9 @@ async function accountForWorkingContact(lost: LostFactor, contact: string): Prom
     return { user: ok ? user : undefined, key: email, phoneE164: null };
   }
   const { e164 } = parseMobileOrRefuse(contact);
+  // Test site only (rule testSiteAuthRelax): a mobile shared by several accounts never picks one of them.
+  const { assertMobileNotShared } = await import("@/server/otp/test-auth-relax");
+  await assertMobileNotShared(e164);
   const [user] = await db.select().from(users).where(and(eq(users.phoneE164, e164), isNull(users.deletedAt)));
   const ok = isLive(user) && Boolean(user.phoneVerifiedAt);
   return { user: ok ? user : undefined, key: ok ? user!.email : `recovery:${e164}`, phoneE164: e164 };
@@ -239,6 +242,9 @@ export async function verifyRecovery(input: { lost: LostFactor; contact: string;
 /* ------------------------------------------------------------- step 3 */
 
 async function assertNewMobileFree(e164: string, userId: string): Promise<void> {
+  // Test site only (rule testSiteAuthRelax): several accounts may share one mobile number.
+  const { testAuthRelaxed } = await import("@/server/otp/test-auth-relax");
+  if (await testAuthRelaxed()) return;
   const [taken] = await db.select({ id: users.id }).from(users).where(and(eq(users.phoneE164, e164), isNull(users.deletedAt), ne(users.id, userId)));
   if (taken) throw conflict(MOBILE_IN_USE, { fields: { value: MOBILE_IN_USE } });
 }

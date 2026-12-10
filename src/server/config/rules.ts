@@ -2865,6 +2865,17 @@ export const RULES = {
     },
   },
   /* <<< docs/ux-audit-2026-11 */
+  /**
+   * Owner, 06-Dec-2026 ("for test.gokesari.com disable 2FA and make mobile number optional, let one mobile number be
+   * used for multiple shops; only for test, not production"). docs/test-site-auth-relax-2026-12. Read through
+   * testAuthRelaxed() (src/server/otp/test-auth-relax.ts), which ignores it on gokesari.com whatever its value.
+   */
+  testSiteAuthRelax: {
+    description:
+      "TEST SITE ONLY (test.gokesari.com; ignored on gokesari.com whatever its value). On: the mobile number is optional (orders and shop registration need no mobile and no mobile code), and several accounts may share one mobile number (signing in with a shared number is refused: use the e-mail). Needs the test database's unique index on users.phone_e164 replaced (docs/test-site-auth-relax-2026-12).",
+    schema: z.object({ enabled: z.boolean() }),
+    defaults: { enabled: false },
+  },
 } as const satisfies Record<string, { description: string; schema: z.ZodType; defaults: unknown }>;
 
 export type RuleKey = keyof typeof RULES;

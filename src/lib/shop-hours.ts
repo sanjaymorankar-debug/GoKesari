@@ -50,15 +50,18 @@ const pastMidnight = (h: DayHours) => toMinutes(h.close) < toMinutes(h.open);
  */
 function openHoursNow(hours: DayHours[], now: Date): DayHours | null {
   const clock = istClock(now);
-  const today = hours.find((h) => h.day === clock.day);
-  if (today && !today.closed) {
+  // A day may carry two entries (split shift, e.g. 11:30–15:30 and 17:30–04:00): any of them counts.
+  for (const today of hours) {
+    if (today.day !== clock.day || today.closed) continue;
     const opensAt = toMinutes(today.open);
     if (pastMidnight(today) ? clock.minutes >= opensAt : clock.minutes >= opensAt && clock.minutes <= toMinutes(today.close)) {
       return today;
     }
   }
-  const yesterday = hours.find((h) => h.day === (clock.day + 6) % 7);
-  if (yesterday && !yesterday.closed && pastMidnight(yesterday) && clock.minutes <= toMinutes(yesterday.close)) return yesterday;
+  for (const yesterday of hours) {
+    if (yesterday.day !== (clock.day + 6) % 7 || yesterday.closed) continue;
+    if (pastMidnight(yesterday) && clock.minutes <= toMinutes(yesterday.close)) return yesterday;
+  }
   return null;
 }
 
@@ -83,11 +86,14 @@ export function nextOpeningAt(shop: Pick<Shop, "openingHours">, now: Date = new 
 function nextStartIn(hours: DayHours[], now: Date): Date | null {
   const clock = istClock(now);
   for (let offset = 0; offset <= 7; offset++) {
-    const entry = hours.find((h) => h.day === (clock.day + offset) % 7);
-    if (!entry || entry.closed) continue;
-    const openMinutes = toMinutes(entry.open);
-    if (offset === 0 && openMinutes <= clock.minutes) continue; // already past today's opening
-    return new Date(clock.midnightMs + offset * DAY_MS + openMinutes * 60_000);
+    // The earliest of the day's windows that has not started yet (a day may have two).
+    const starts = hours
+      .filter((h) => h.day === (clock.day + offset) % 7 && !h.closed)
+      .map((h) => toMinutes(h.open))
+      .filter((openMinutes) => offset > 0 || openMinutes > clock.minutes) // today: skip openings already past
+      .sort((a, b) => a - b);
+    if (starts.length === 0) continue;
+    return new Date(clock.midnightMs + offset * DAY_MS + starts[0] * 60_000);
   }
   return null;
 }
@@ -123,9 +129,9 @@ export function deliveryHoursSummary(shop: DeliveryHoursShop, now: Date = new Da
   if (open.length === 7 && open.every((h) => h.open === open[0].open && h.close === open[0].close)) {
     return `${formatClock(open[0].open)}–${formatClock(open[0].close)}`;
   }
-  const today = hours.find((h) => h.day === istClock(now).day);
-  if (!today || today.closed) return "No delivery today";
-  return `Today ${formatClock(today.open)}–${formatClock(today.close)}`;
+  const today = hours.filter((h) => h.day === istClock(now).day && !h.closed);
+  if (today.length === 0) return "No delivery today";
+  return `Today ${today.map((h) => `${formatClock(h.open)}–${formatClock(h.close)}`).join(", ")}`;
 }
 
 /**

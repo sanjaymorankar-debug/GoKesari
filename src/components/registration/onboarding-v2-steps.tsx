@@ -60,6 +60,9 @@ export interface V2State {
     fallbackWhenNoSms: boolean;
     skipped: boolean;
     done: boolean;
+    /** Test site only (rule testSiteAuthRelax): the mobile field shows a Skip button. */
+    mobileOptional?: boolean;
+    mobileSkipped?: boolean;
   };
   names: { shopName: string | null; ownerName: string | null };
   fee: {
@@ -202,10 +205,13 @@ export function V2IdentityStep({ v2, busy, fields, send }: { v2: V2State; busy: 
 
       <div className="rounded-lg border border-[var(--gk-line)] bg-white p-3" data-testid="v2-mobile">
         <p className="text-sm font-semibold text-ink-900">
-          Mobile number {id.mobileVerified ? <Badge tone="success">Verified</Badge> : id.mobileSavedUnverified ? <Badge tone="warning">Saved</Badge> : null}
+          Mobile number {id.mobileOptional ? <span className="font-normal text-ink-500">(optional)</span> : null}{" "}
+          {id.mobileVerified ? <Badge tone="success">Verified</Badge> : id.mobileSavedUnverified ? <Badge tone="warning">Saved</Badge> : id.mobileSkipped ? <Badge tone="neutral">Skipped</Badge> : null}
         </p>
         {id.mobileVerified || id.mobileSavedUnverified ? (
           <p className="text-sm text-ink-700">+91 {id.mobile}</p>
+        ) : id.mobileSkipped ? (
+          <p className="text-sm text-ink-500">No mobile number given. You can add one later in your profile.</p>
         ) : (
           <div className="space-y-2">
             <Field label="10-digit mobile number" error={fields.mobile}>
@@ -222,6 +228,17 @@ export function V2IdentityStep({ v2, busy, fields, send }: { v2: V2State; busy: 
             >
               {id.smsAvailable ? (mobileSent ? "Send the code again" : "Send me a code by SMS") : "Save my number"}
             </Button>
+            {id.mobileOptional ? (
+              <Button
+                variant="ghost"
+                className="ml-2"
+                disabled={busy || !id.emailVerified}
+                onClick={() => void send(`${API}/identity`, { action: "mobile-skip" })}
+                data-testid="v2-mobile-skip"
+              >
+                Skip
+              </Button>
+            ) : null}
             {mobileSent ? (
               <div className="flex flex-wrap items-end gap-2">
                 <Field label="Code from the SMS" error={fields.code}>

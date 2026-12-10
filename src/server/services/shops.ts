@@ -271,7 +271,9 @@ export async function registerShop(
   if (!/^[1-9]\d{5}$/.test(input.pincode)) {
     throw validationFailed("PIN code must be 6 digits and not start with 0.");
   }
-  if (!/^[6-9]\d{9}$/.test(input.phone)) {
+  // Test site only (rule testSiteAuthRelax): "" = no phone (the owner skipped the optional mobile).
+  const noPhoneAllowed = input.phone === "" && (await (await import("@/server/otp/test-auth-relax")).testAuthRelaxed());
+  if (!noPhoneAllowed && !/^[6-9]\d{9}$/.test(input.phone)) {
     throw validationFailed("Enter a valid 10-digit Indian mobile number.");
   }
 

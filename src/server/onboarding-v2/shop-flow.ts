@@ -199,12 +199,31 @@ export async function requestV2MobileCode(actor: Actor, input: { mobile: string;
     return { sent: true, view: await toWizardView(await openV2Draft(actor.id)) };
   }
   const { mobileOtpFallbackWhenNoSms } = await getRule("onboardingV2");
-  if (!mobileOtpFallbackWhenNoSms) {
+  // Test site only (rule testSiteAuthRelax): the number is saved without a code.
+  const relaxed = await (await import("@/server/otp/test-auth-relax")).testAuthRelaxed();
+  if (!mobileOtpFallbackWhenNoSms && !relaxed) {
     throw conflict("We can't send an SMS code right now. Please try again later.", { reason: "SMS_UNAVAILABLE" });
   }
   await otp.linkPhone(actor.id, actor.role, { mobile: parsed.national });
   const draft = await patchDraft(actor.id, { v2MobileUnverified: true });
   return { sent: false, view: await toWizardView(draft) };
+}
+
+/** Test site only (rule testSiteAuthRelax): Skip on the identity step's optional mobile field. */
+export async function skipV2Mobile(actor: Actor, input: { ip?: string | null }): Promise<WizardView> {
+  const { MOBILE_NOT_OPTIONAL, testAuthRelaxed } = await import("@/server/otp/test-auth-relax");
+  if (!(await testAuthRelaxed())) throw validationFailed(MOBILE_NOT_OPTIONAL, { fields: { mobile: MOBILE_NOT_OPTIONAL } });
+  const draft = await patchDraft(actor.id, { v2MobileSkipped: true });
+  await recordAudit({
+    actorId: actor.id,
+    actorRole: actor.role,
+    action: AUDIT_ACTIONS.MOBILE_SKIPPED,
+    entityType: "user",
+    entityId: actor.id,
+    newValue: { where: "shop_identity", draftId: draft.id },
+    ipAddress: input.ip ?? null,
+  });
+  return toWizardView(draft);
 }
 
 export async function confirmV2MobileCode(actor: Actor, input: { mobile: string; code: string; ip?: string | null }): Promise<WizardView> {

@@ -1751,6 +1751,13 @@
       "when": 1794230400000,
       "tag": "0249_shop_delivery_hours",
       "breakpoints": true
+    },
+    {
+      "idx": 250,
+      "version": "7",
+      "when": 1794316800000,
+      "tag": "0250_petpooja_connector",
+      "breakpoints": true
     }
   ]
 }

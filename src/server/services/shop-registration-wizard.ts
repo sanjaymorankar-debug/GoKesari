@@ -1706,12 +1706,14 @@ async function v2ShopDetails(open: ShopRegistrationDraft, view: WizardView): Pro
   const address = view.address;
   const name = v2?.names.shopName ?? view.prefill.shopName;
   const ownerName = view.ownerName;
-  const phone = view.account.mobile;
+  // Test site only (rule testSiteAuthRelax): an owner without a mobile registers the shop with no phone.
+  const { testAuthRelaxed } = await import("@/server/otp/test-auth-relax");
+  const phone = view.account.mobile ?? ((await testAuthRelaxed()) ? "" : null);
   const shopType = view.shopType;
   if (!address || !name || !ownerName || !shopType) {
     throw conflict("Please finish every step first.", { reason: "STEP_OPEN", nextStep: view.nextStep });
   }
-  if (!phone) throw conflict("Please add your mobile number first.", { reason: "STEP_OPEN", nextStep: "V2_IDENTITY" });
+  if (phone === null) throw conflict("Please add your mobile number first.", { reason: "STEP_OPEN", nextStep: "V2_IDENTITY" });
   return {
     name,
     ownerName,
