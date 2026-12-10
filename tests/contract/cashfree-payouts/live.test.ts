@@ -54,7 +54,7 @@ describe.skipIf(!live)("Cashfree Payouts sandbox (live)", () => {
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const response = await realFetch(input, init);
       const text = await response.clone().text();
-      records.push({ method: init?.method ?? "GET", url: String(input), request: init?.body ? JSON.parse(String(init.body)) : null, status: response.status, response: text });
+      records.push({ method: init?.method ?? "GET", url: String(input), headerNames: Object.keys((init?.headers ?? {}) as Record<string, string>).map((h) => h.toLowerCase()).sort(), request: init?.body ? JSON.parse(String(init.body)) : null, status: response.status, response: text });
       return response;
     }) as typeof fetch;
   });
