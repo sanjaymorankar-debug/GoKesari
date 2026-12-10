@@ -8,6 +8,7 @@
 #   CF_PAYOUT_SANDBOX_CLIENT_ID   Cashfree Payouts sandbox client id
 #   CF_PAYOUT_SANDBOX_SECRET      Cashfree Payouts sandbox client secret
 #   CF_PAYOUT_SANDBOX_PUBLIC_KEY  the sandbox 2FA public key (PEM; GitHub's runners have no fixed IP to allow-list)
+#   Kept as secrets of the "test" environment (Settings → Environments → test).
 #
 #   Actions → "Cashfree Payouts sandbox" → Run workflow; also every Monday 06:30 IST.
 name: Cashfree Payouts sandbox
@@ -30,6 +31,7 @@ concurrency:
 jobs:
   contract:
     if: github.event_name != 'push'
+    environment: test
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -51,6 +53,11 @@ jobs:
           if [ -z "$CF_PAYOUT_SANDBOX_PUBLIC_KEY" ]; then
             echo "::warning::CF_PAYOUT_SANDBOX_PUBLIC_KEY is not set: Cashfree will refuse requests unless the runner's IP is allow-listed."
           fi
+
+      - name: Public key fingerprint (to compare with the downloaded .pem)
+        if: env.CF_PAYOUT_SANDBOX_PUBLIC_KEY != ''
+        run: |
+          printf '%s' "$CF_PAYOUT_SANDBOX_PUBLIC_KEY" | sed 's/\\n/\n/g' | grep -v -- '-----' | tr -d ' \r\n' | sha256sum | cut -c1-16
 
       - uses: actions/checkout@v5
 
