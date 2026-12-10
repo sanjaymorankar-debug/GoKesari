@@ -245,6 +245,30 @@ describe("webhook signature", () => {
   });
 });
 
+describe("handlePayoutWebhook: Cashfree's unsigned dashboard test", () => {
+  it("an unsigned LOW_BALANCE_ALERT (no signature, no timestamp) gets 200 and applies nothing; a bad signature is still 401", async () => {
+    const { handlePayoutWebhook } = await import("@/server/payouts/batches");
+    const ping = JSON.stringify({ type: "LOW_BALANCE_ALERT", data: { current_balance: "0.00" }, event_time: "2026-12-07T20:13:19" });
+    const unsigned = await handlePayoutWebhook("cashfree", ping, new Headers({ "content-type": "application/json" }));
+    expect(unsigned).toEqual({ status: 200, body: { ok: true, ignored: "Unsigned call: nothing was applied." } });
+
+    const ts = String(Date.now());
+    const forged = await handlePayoutWebhook("cashfree", ping, new Headers({ "x-webhook-timestamp": ts, "x-webhook-signature": cashfreePayoutSignature(ts, ping, "other") }));
+    expect(forged.status).toBe(401);
+    const timestampOnly = await handlePayoutWebhook("cashfree", ping, new Headers({ "x-webhook-timestamp": ts }));
+    expect(timestampOnly.status).toBe(401);
+
+    // Any other unsigned call is refused (guest QA TC-PAY-005).
+    for (const other of [
+      JSON.stringify({ type: "TRANSFER_SUCCESS", data: { transfer_id: "x", cf_transfer_id: "1", status: "SUCCESS" } }),
+      JSON.stringify({ type: "PAYMENT_SUCCESS_WEBHOOK", data: {} }),
+      "not json",
+    ]) {
+      expect((await handlePayoutWebhook("cashfree", other, new Headers({ "content-type": "application/json" }))).status).toBe(401);
+    }
+  });
+});
+
 describe("parseWebhook", () => {
   const parse = (body: unknown) => cashfreePayoutProvider.parseWebhook(JSON.stringify(body), new Headers());
 
