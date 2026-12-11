@@ -19,7 +19,8 @@ vi.setConfig({ testTimeout: 150_000, hookTimeout: 90_000 });
 
 import { GET as deliveryWindowsGet } from "@/app/api/checkout/delivery-windows/route";
 import { db } from "@/server/db";
-import { deliveryEarningsConfig, deliveryOrders, orders, type Order } from "@/server/db/schema";
+import { deliveryEarningsConfig, deliveryOrders, deliveryProviders, deliveryZones, featureFlags, orders, type Order } from "@/server/db/schema";
+import { clearFeatureFlagCache } from "@/server/services/feature-flags";
 import {
   acceptDeliveryOffer,
   assignNearestPartner,
@@ -115,6 +116,7 @@ async function setupReadyOrder(options: {
 
 describe("getFeasibleDeliveryWindows", () => {
   it("offers only SCHEDULED when nobody is online", async () => {
+    await db.update(deliveryProviders).set({ enabled: false });
     const owner = await createUser({ role: "SHOP_OWNER" });
     const shop = await createShop(owner.id, { latitude: SHOP_LAT, longitude: SHOP_LNG });
 
@@ -126,6 +128,31 @@ describe("getFeasibleDeliveryWindows", () => {
       nearestPartnerDistanceKm: null,
       estimatedMinutes: null,
     });
+  });
+
+  it("offers STANDARD_60 through an enabled delivery partner when no rider is online", async () => {
+    // 11-Dec-2026: with no GoKesari rider online the order became SCHEDULED and Shiprocket Quick was never asked.
+    await db.update(deliveryProviders).set({ enabled: false });
+    const mock = { name: "Sandbox simulator", enabled: true, environment: "SANDBOX" as const, capabilities: { integrated: true, sandboxOnly: true } };
+    await db.insert(deliveryProviders).values({ code: "MOCK", ...mock }).onConflictDoUpdate({ target: deliveryProviders.code, set: mock });
+    await db.delete(deliveryZones).where(eq(deliveryZones.code, "PUN-FEASIBILITY-TEST"));
+    await db.insert(deliveryZones).values({ code: "PUN-FEASIBILITY-TEST", name: "Feasibility test", city: "Pune", centerLat: String(SHOP_LAT), centerLng: String(SHOP_LNG), radiusM: 3000 });
+    const [hdmsBefore] = await db.select().from(featureFlags).where(eq(featureFlags.key, "hdms_enabled"));
+    await db.insert(featureFlags).values({ key: "hdms_enabled", enabled: true }).onConflictDoUpdate({ target: featureFlags.key, set: { enabled: true } });
+    clearFeatureFlagCache();
+    try {
+      const owner = await createUser({ role: "SHOP_OWNER" });
+      const shop = await createShop(owner.id, { latitude: SHOP_LAT, longitude: SHOP_LNG });
+      const result = await getFeasibleDeliveryWindows(shop.id);
+      expect(result.EXPRESS_30).toBe(false);
+      expect(result.STANDARD_60).toBe(true);
+      expect(result.SCHEDULED).toBe(true);
+    } finally {
+      await db.update(deliveryProviders).set({ enabled: false }).where(eq(deliveryProviders.code, "MOCK"));
+      await db.delete(deliveryZones).where(eq(deliveryZones.code, "PUN-FEASIBILITY-TEST"));
+      await db.update(featureFlags).set({ enabled: hdmsBefore?.enabled ?? false }).where(eq(featureFlags.key, "hdms_enabled"));
+      clearFeatureFlagCache();
+    }
   });
 
   it("offers EXPRESS_30 when an online partner is right next to the shop", async () => {
