@@ -15,6 +15,11 @@ export interface OpeningHour {
   closed?: boolean;
 }
 
+/** One weekday in the editor: its first opening time and an optional second one. */
+interface DayRow extends OpeningHour {
+  second: { open: string; close: string } | null;
+}
+
 /**
  * Shop owner "shop time" editor (§9). Lets an owner set opening/closing time
  * per weekday, or mark a day closed — the same shape the storefront already
@@ -33,17 +38,21 @@ export function ShopSettingsForm({
   lang?: Lang;
 }) {
   const router = useRouter();
-  const [hours, setHours] = useState<OpeningHour[]>(() => {
-    const byDay = new Map(initialHours.map((h) => [h.day, h]));
-    return Array.from({ length: 7 }, (_, day) =>
-      byDay.get(day) ?? { day, open: "06:00", close: "22:00", closed: false },
-    );
-  });
+  // One row per weekday; a day may carry a second opening time (split shift, e.g. 11:30–15:30 and 17:30–04:00).
+  const [hours, setHours] = useState<DayRow[]>(() =>
+    Array.from({ length: 7 }, (_, day) => {
+      const entries = initialHours.filter((h) => h.day === day).sort((a, b) => a.open.localeCompare(b.open));
+      const [first, second] = entries;
+      return first
+        ? { ...first, second: second ? { open: second.open, close: second.close } : null }
+        : { day, open: "06:00", close: "22:00", closed: false, second: null };
+    }),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
-  function update(day: number, patch: Partial<OpeningHour>) {
+  function update(day: number, patch: Partial<DayRow>) {
     setHours((prev) =>
       prev.map((h) => (h.day === day ? { ...h, ...patch } : h)),
     );
@@ -52,9 +61,18 @@ export function ShopSettingsForm({
 
   async function save() {
     // Same rule as the server (TC-FLD-052): an open day needs a time to open and a different time to close.
-    const bad = hours.find((h) => !h.closed && (!h.open || !h.close || h.open === h.close));
+    const bad = hours.find(
+      (h) =>
+        !h.closed &&
+        (!h.open || !h.close || h.open === h.close || (h.second && (!h.second.open || !h.second.close || h.second.open === h.second.close))),
+    );
     if (bad) {
       setError(`${DAY_NAMES[bad.day]}: set different opening and closing times, or mark the day closed.`);
+      return;
+    }
+    const overlap = hours.find((h) => !h.closed && h.second && (h.close < h.open || h.close > h.second.open));
+    if (overlap) {
+      setError(`${DAY_NAMES[overlap.day]}: the first time must end before the second one starts (the second may run past midnight).`);
       return;
     }
     setBusy(true);
@@ -63,7 +81,12 @@ export function ShopSettingsForm({
     const response = await fetch(`/api/shops/${shopId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ openingHours: hours }),
+      body: JSON.stringify({
+        openingHours: hours.flatMap((h) => [
+          { day: h.day, open: h.open, close: h.close, closed: Boolean(h.closed) },
+          ...(h.second && !h.closed ? [{ day: h.day, open: h.second.open, close: h.second.close, closed: false }] : []),
+        ]),
+      }),
     });
     setBusy(false);
 
@@ -82,7 +105,7 @@ export function ShopSettingsForm({
     <Card className="p-4">
       <h2 className="mb-1 text-lg font-semibold text-ink-900">Shop time</h2>
       <p className="mb-3 text-sm text-ink-500">
-        Set your opening and closing time for each day, or mark a day closed.
+        Set your opening and closing time for each day, or mark a day closed. Open twice a day (for example 11:30 am–3:30 pm and 5:30 pm–4:00 am)? Add a second opening time. A closing time earlier than the opening time runs past midnight.
       </p>
 
       <div className="space-y-2">
@@ -119,6 +142,39 @@ export function ShopSettingsForm({
               />
               Closed
             </label>
+            {h.second ? (
+              <div className="flex w-full flex-wrap items-center gap-2 pl-12">
+                <input
+                  type="time"
+                  value={h.second.open}
+                  disabled={h.closed}
+                  onChange={(e) => update(h.day, { second: { ...h.second!, open: e.target.value } })}
+                  className="rounded-lg border border-cream-200 px-2 py-1 text-sm disabled:opacity-50"
+                  aria-label={`${DAY_NAMES[h.day]} second opening time`}
+                />
+                <span className="text-ink-500">–</span>
+                <input
+                  type="time"
+                  value={h.second.close}
+                  disabled={h.closed}
+                  onChange={(e) => update(h.day, { second: { ...h.second!, close: e.target.value } })}
+                  className="rounded-lg border border-cream-200 px-2 py-1 text-sm disabled:opacity-50"
+                  aria-label={`${DAY_NAMES[h.day]} second closing time`}
+                />
+                <button type="button" className="text-xs font-medium text-kesari-700 hover:underline" onClick={() => update(h.day, { second: null })}>
+                  Remove
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={h.closed}
+                className="w-full pl-12 text-left text-xs font-medium text-kesari-700 hover:underline disabled:opacity-50"
+                onClick={() => update(h.day, { second: { open: "17:30", close: "22:00" } })}
+              >
+                + Add a second opening time
+              </button>
+            )}
           </div>
         ))}
       </div>

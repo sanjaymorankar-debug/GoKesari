@@ -45,4 +45,25 @@ describe("opening hours", () => {
     expect(isShopOpenNow(shop, ist("2026-10-23T20:00:00"))).toBe(false);
     expect(isShopOpenNow(shop, ist("2026-10-24T01:00:00"))).toBe(false);
   });
+
+  it("a shop open twice a day (11:30–15:30 and 17:30–04:00) is closed in the afternoon gap", () => {
+    const shop = {
+      openingHours: [0, 1, 2, 3, 4, 5, 6].flatMap((day) => [
+        { day, open: "11:30", close: "15:30" },
+        { day, open: "17:30", close: "04:00" },
+      ]),
+    };
+    expect(isShopOpenNow(shop, ist("2026-10-23T11:29:00"))).toBe(false);
+    expect(isShopOpenNow(shop, ist("2026-10-23T11:30:00"))).toBe(true);
+    expect(isShopOpenNow(shop, ist("2026-10-23T15:30:00"))).toBe(true);
+    expect(isShopOpenNow(shop, ist("2026-10-23T16:30:00"))).toBe(false);
+    expect(isShopOpenNow(shop, ist("2026-10-23T17:30:00"))).toBe(true);
+    expect(isShopOpenNow(shop, ist("2026-10-24T03:59:00"))).toBe(true);
+    // 04:00–11:30 is closed.
+    expect(isShopOpenNow(shop, ist("2026-10-24T05:00:00"))).toBe(false);
+    // In the gap the next opening is today's second window; after 04:00 it is 11:30.
+    expect(nextOpeningAt(shop, ist("2026-10-23T16:30:00"))).toEqual(ist("2026-10-23T17:30:00"));
+    expect(nextOpeningAt(shop, ist("2026-10-24T05:00:00"))).toEqual(ist("2026-10-24T11:30:00"));
+    expect(shopHoursLabel(shop, ist("2026-10-23T12:00:00"))).toBe("Open till 3:30 PM");
+  });
 });
