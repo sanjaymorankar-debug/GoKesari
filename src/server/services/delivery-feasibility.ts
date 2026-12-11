@@ -89,7 +89,7 @@ async function liveFeasibility(shopId: string): Promise<DeliveryWindowFeasibilit
     // No GoKesari rider free: an enabled delivery partner (e.g. Shiprocket
     // Quick, which uses its own riders) can still carry the order now.
     // Without this the order became SCHEDULED and never reached the partner.
-    if (await hyperlocalPartnerServesShop(shopCoords)) {
+    if (await hyperlocalPartnerServesShop({ lat: shopCoords.latitude, lng: shopCoords.longitude })) {
       const totalMinutes = shop.preparationTimeMinutes + PARTNER_ASSUMED_TRAVEL_MINUTES;
       return {
         EXPRESS_30: totalMinutes <= 30,
