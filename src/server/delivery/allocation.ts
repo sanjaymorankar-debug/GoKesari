@@ -81,6 +81,11 @@ export interface Candidate {
   reliabilityX100: number | null;
   reason: string | null;
   score: number | null;
+  /**
+   * The partner's priority from Admin → Delivery providers (lower is tried first; owner 11-Dec-2026: Shiprocket
+   * Quick first, every other partner a fallback). Null for GoKesari / shop riders.
+   */
+  priority?: number | null;
 }
 
 export interface AllocationResult {
@@ -92,7 +97,15 @@ export interface AllocationResult {
   candidates: Candidate[];
 }
 
-/** Ranks serviceable candidates by weighted fee / ETA / reliability (higher is better). Pure. */
+/** Sort key for a partner priority: a missing priority goes after every set one. */
+export function priorityKey(priority: number | null | undefined): number {
+  return priority ?? Number.MAX_SAFE_INTEGER;
+}
+
+/**
+ * Ranks serviceable candidates: partner priority first (lower is tried first, the rest are fallbacks, owner
+ * 11-Dec-2026), then weighted fee / ETA / reliability (higher is better) among equal priorities. Pure.
+ */
 export function rankCandidates(
   candidates: Candidate[],
   weights: { fee: number; eta: number; reliability: number },
@@ -110,7 +123,7 @@ export function rankCandidates(
       const score = (weights.fee * feeN + weights.eta * etaN + weights.reliability * relN) / total;
       return { ...c, score: Math.round(score * 10000) / 10000 };
     })
-    .sort((a, b) => b.score! - a.score! || a.feePaise! - b.feePaise!);
+    .sort((a, b) => priorityKey(a.priority) - priorityKey(b.priority) || b.score! - a.score! || a.feePaise! - b.feePaise!);
 }
 
 /** Why a partner quote cannot be used for this order, or null. Pure. */
@@ -468,6 +481,7 @@ export async function gatherPartnerQuotes(
           reliabilityX100: p.reliabilityX100,
           reason,
           score: null,
+          priority: p.priority,
         });
       }
     } else {
@@ -483,6 +497,7 @@ export async function gatherPartnerQuotes(
         reliabilityX100: p.reliabilityX100,
         reason,
         score: null,
+        priority: p.priority,
       });
     }
   }

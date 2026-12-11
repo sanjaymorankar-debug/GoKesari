@@ -378,6 +378,8 @@ export interface DeliveryOptionLine {
   score: number | null;
   best: boolean;
   liveMap: boolean;
+  /** Partner lines: the partner's priority (lower first); Best is the top-priority partner. */
+  partnerPriority?: number | null;
 }
 
 /** The options shown for one ready order, and the choice made (docs/delivery-partner-hub-2026-11). */

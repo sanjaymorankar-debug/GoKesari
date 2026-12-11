@@ -81,6 +81,17 @@ describe("allocation scoring", () => {
     const ranked = rankCandidates([c("CHEAP_SLOW", 3000, 60, 7000), c("FAST", 3300, 20, 9500)], { fee: 1, eta: 0, reliability: 0 });
     expect(ranked[0].providerCode).toBe("CHEAP_SLOW");
   });
+  it("partner priority comes first: the lowest number is tried first, the rest are fallbacks (owner 11-Dec-2026)", () => {
+    const quick = { ...c("SHIPROCKET_QUICK", 9000, 40, 8000), priority: 10 };
+    const cheap = { ...c("SHIPROCKET", 4000, 20, 9500), priority: 40 };
+    const none = c("NO_PRIORITY", 1000, 10, 9900);
+    const ranked = rankCandidates([none, cheap, quick], { fee: 40, eta: 40, reliability: 20 });
+    expect(ranked.map((r) => r.providerCode)).toEqual(["SHIPROCKET_QUICK", "SHIPROCKET", "NO_PRIORITY"]);
+  });
+  it("equal priorities fall back to the score", () => {
+    const ranked = rankCandidates([{ ...c("CHEAP_SLOW", 3000, 60, 7000), priority: 30 }, { ...c("FAST", 3300, 20, 9500), priority: 30 }], { fee: 40, eta: 40, reliability: 20 });
+    expect(ranked[0].providerCode).toBe("FAST");
+  });
   it("drops unserviceable candidates", () => {
     expect(rankCandidates([{ ...c("X", 1, 1, 1), serviceable: false }], { fee: 1, eta: 1, reliability: 1 })).toEqual([]);
   });

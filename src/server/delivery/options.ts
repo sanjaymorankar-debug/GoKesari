@@ -26,7 +26,7 @@ import { orderFulfilmentArrangements, orders, shopDeliveryStaff, shops, type Use
 import { isFeatureEnabled } from "@/server/services/feature-flags";
 import { getRule } from "@/server/services/settings";
 
-import { allocateOrder, candidateKey, etaBandMinutes, gatherPartnerQuotes, isScheduledOrder, requirementsForOrder } from "./allocation";
+import { allocateOrder, candidateKey, etaBandMinutes, gatherPartnerQuotes, isScheduledOrder, priorityKey, requirementsForOrder } from "./allocation";
 import { liveBookingForOrder } from "./bookings";
 import { haversineMeters, parsePoint, ROAD_FACTOR } from "./geo";
 import { availableStaffWhere, getStaffDutyRule } from "./staff-duty";
@@ -50,7 +50,8 @@ const OWN_RIDER_RELIABILITY = 95;
  * Scores every available line and marks one Best. Pure.
  *  - the shop's own rider is Best when the shop delivers with its own staff and preferShopRiders;
  *  - else a free GoKesari rider is Best unless a priced partner is cheaper by more than BOTH margins;
- *  - else the top line by mode (BALANCED uses the fee / ETA / reliability weights).
+ *  - else the top line by mode (BALANCED uses the fee / ETA / reliability weights); when that is a partner, the
+ *    partner with the lowest priority number is Best instead (owner 11-Dec-2026: Shiprocket Quick first).
  * Lines with no price (shop rider, Pico) are never Best by price; they can still be chosen.
  */
 export function rankOptions(
@@ -72,6 +73,10 @@ export function rankOptions(
     }
   }
   const byScore = [...priced].sort((a, b) => b.score! - a.score! || a.costPaise! - b.costPaise!);
+  // Owner 11-Dec-2026: among partners, the lowest priority number is Best (Shiprocket Quick); the rest are fallbacks.
+  const byPriority = (ls: DeliveryOptionLine[]) =>
+    [...ls].sort((a, b) => priorityKey(a.partnerPriority) - priorityKey(b.partnerPriority) || b.score! - a.score! || a.costPaise! - b.costPaise!);
+  const topByMode = byScore[0]?.kind === "PARTNER" ? byPriority(byScore.filter((l) => l.kind === "PARTNER"))[0] : byScore[0];
   let best: DeliveryOptionLine | undefined;
   const shopRider = out.find((l) => l.kind === "SHOP_RIDER" && l.available);
   if (policy.preferShopRiders && shopPrefersOwnStaff && shopRider) best = shopRider;
@@ -82,11 +87,14 @@ export function rankOptions(
     const beats = partnerCheapest && saving > policy.ownRiderMarginPaise && saving * 100 > own.costPaise! * policy.ownRiderMarginPercent;
     if (!beats) best = own;
   }
-  best ??= byScore[0] ?? out.find((l) => l.available);
+  best ??= topByMode ?? out.find((l) => l.available);
   if (best) best.best = true;
   // Best first, then priced by score, then the rest available, then the unavailable.
   const rank = (l: DeliveryOptionLine) => (l.best ? 0 : !l.available ? 3 : l.score != null ? 1 : 2);
-  return out.sort((a, b) => rank(a) - rank(b) || (b.score ?? 0) - (a.score ?? 0) || (a.costPaise ?? Infinity) - (b.costPaise ?? Infinity));
+  const prio = (l: DeliveryOptionLine) => (l.kind === "PARTNER" ? priorityKey(l.partnerPriority) : 0);
+  return out.sort(
+    (a, b) => rank(a) - rank(b) || prio(a) - prio(b) || (b.score ?? 0) - (a.score ?? 0) || (a.costPaise ?? Infinity) - (b.costPaise ?? Infinity),
+  );
 }
 
 export interface DeliveryOptionsView {
@@ -321,6 +329,7 @@ async function computeOptions(orderId: string, policy: DeliveryChoicePolicy, exi
           reliabilityPercent: c.reliabilityX100 != null ? Math.round(c.reliabilityX100 / 100) : null,
           // Courier companies share scans, not van GPS: a timeline instead of a map.
           liveMap: !courier,
+          partnerPriority: p?.priority ?? null,
         }),
       );
     }
