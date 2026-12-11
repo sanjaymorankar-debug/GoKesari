@@ -2577,7 +2577,7 @@ export const RULES = {
     description:
       "Delivery allocation engine (docs/hdms-2026-11; needs flag hdms_enabled). Order of preference between the shop's own riders, GoKesari riders and external delivery partners (default since 11-Dec-2026: shop's own delivery if chosen, else partners such as Shiprocket Quick, no GoKesari riders — the shop delivers when no partner can take the order); when to fall back to a partner; how quotes are compared (fee, ETA, reliability — never price alone); and the promised ETA by distance shown to customers. Partners are tried only if enabled in Admin → Delivery → Providers and their zone is active.",
     schema: z.object({
-      /** Channels in order of preference. EXTERNAL means every enabled partner, ranked by score. */
+      /** Channels in order of preference. EXTERNAL means every enabled partner, by priority (lower first), then score. */
       channelOrder: z.array(z.enum(["SHOP_RIDER", "GOKESARI_RIDER", "EXTERNAL"])).min(1).max(3),
       /** Book a partner after this many failed GoKesari rider attempts (0 = as soon as nobody is free). */
       externalAfterRiderAttempts: int(0, 50),
