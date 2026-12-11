@@ -232,6 +232,20 @@ const serverEnvSchema = z.object({
   PICO_CLIENT_KEY: z.string().optional(),
   PICO_API_KEY: z.string().optional(),
   PICO_WEBHOOK_TOKEN: z.string().optional(),
+  /**
+   * Petpooja POS (docs/petpooja-2026-12). The aggregator keys Petpooja issues to GoKesari (one set per site; a
+   * restaurant's connection may carry its own), the secret Petpooja sends in our webhook URLs (?token=), and the
+   * production API addresses Petpooja gives with the live keys (sandbox connections use the DEV addresses from
+   * Petpooja's document). Never logged.
+   */
+  PETPOOJA_APP_KEY: z.string().optional(),
+  PETPOOJA_APP_SECRET: z.string().optional(),
+  PETPOOJA_ACCESS_TOKEN: z.string().optional(),
+  PETPOOJA_WEBHOOK_SECRET: z.string().optional(),
+  PETPOOJA_SAVE_ORDER_URL: z.string().url().optional(),
+  PETPOOJA_FETCH_MENU_URL: z.string().url().optional(),
+  PETPOOJA_UPDATE_ORDER_STATUS_URL: z.string().url().optional(),
+  PETPOOJA_RIDER_STATUS_URL: z.string().url().optional(),
   /** "off" stops running sync jobs straight after commit (tests run the dispatcher themselves). */
   INTEGRATION_AUTODISPATCH: z.enum(["on", "off"]).default("on"),
   /** Module 2: GoKesari's Zoho API client (api-console.zoho.in, server-based), redirect URI <AUTH_URL>/api/integrations/zoho/callback. */

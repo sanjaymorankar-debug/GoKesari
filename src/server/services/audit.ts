@@ -501,6 +501,8 @@ export const AUDIT_ACTIONS = {
   OTP_FAILED: "auth.otp_failed",
   OTP_BLOCKED: "auth.otp_blocked",
   PHONE_LINKED: "auth.phone_linked",
+  /** Test site only (rule testSiteAuthRelax): the owner of the account chose Skip on the optional mobile field. */
+  MOBILE_SKIPPED: "auth.mobile_skipped",
   PHONE_RELEASED: "auth.phone_released",
   EMAIL_CHANGED: "auth.email_changed",
   // docs/account-deletion-2026-11 (0191): self-service account deletion.

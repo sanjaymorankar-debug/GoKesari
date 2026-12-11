@@ -322,7 +322,9 @@ export async function checkout(input: CheckoutInput): Promise<CheckoutResult> {
   // The delivery partner (or the shop, for a pickup) must be able to call the buyer.
   const [buyer] = unwrap(await buyerRead);
   lap("checks");
-  if (!buyer?.phoneE164) {
+  // docs/test-site-auth-relax-2026-12: on the test site (rule testSiteAuthRelax) the mobile is optional, so an
+  // account without one may order; never on gokesari.com (testAuthRelaxed() is false there).
+  if (!buyer?.phoneE164 && !(await import("@/server/otp/test-auth-relax").then((m) => m.testAuthRelaxed()))) {
     throw validationFailed(
       "Add your mobile number in My Profile before placing an order — the delivery partner needs it to reach you.",
       { missing: "mobile" },

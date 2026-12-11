@@ -564,5 +564,45 @@
   "expected": "One personalised e-mail per shop with both banners; the shop QR opens the shop (app when installed), the UPI QR opens a UPI app with the shop as payee and no amount; resend gives one updated-banner e-mail; bulk counts sent and skipped.",
   "preconditions": "test.gokesari.com, PAYMENT_GATEWAY=SANDBOX, mail redirected to the testing inbox, flag shop_welcome_kit_admin_send_enabled on.",
   "origin": "Added 26-Nov-2026"
+ },
+ {
+  "id": "SC-65",
+  "title": "New shop on the v3 flow with a free-trial coupon → agreements by tick box → skip products → live",
+  "features": "ONB3-01, REG3-01",
+  "priority": "P0",
+  "journey": "1. Admin creates a 30-day trial coupon\n2. Owner registers: referral, GST/PAN, agreements (one tick, no SMS), fee step with the coupon\n3. Shop type, licences (FSSAI to follow), address\n4. Shop goes live; choose 'Skip product upload for now'\n5. Read the welcome e-mail",
+  "expected": "Nothing to pay; TRIAL period of 30 days from go-live; shop live with the skip notice; one welcome e-mail with banners and signed agreements.",
+  "preconditions": "test.gokesari.com; sandbox payments",
+  "origin": "Added 08-Dec-2026"
+ },
+ {
+  "id": "SC-66",
+  "title": "Pickup-only shop: order for tomorrow, pay cash at the shop, shop works it on the order board",
+  "features": "PICK-01, SOB-01",
+  "priority": "P0",
+  "journey": "1. Customer adds items from a pickup-only shop\n2. Picks 'Tomorrow, around 10 AM' and 'Pay cash at the shop'\n3. Shop owner sees it under New, accepts → Scheduled\n4. Next day it moves to Preparing → Ready\n5. Customer collects; shop marks it delivered",
+  "expected": "Order placed as pickup with cash; board tabs follow each step; Completed at the end; no delivery fee.",
+  "preconditions": "shop_order_board_enabled on",
+  "origin": "Added 08-Dec-2026"
+ },
+ {
+  "id": "SC-67",
+  "title": "Delivery order inside the shop's delivery hours → options list → shop staff on duty delivers",
+  "features": "CHK-04, DHUB-01, DUTY-01",
+  "priority": "P1",
+  "journey": "1. Shop sets delivery 9 AM-9 PM\n2. Staff goes On duty with location\n3. Customer orders for delivery at 11 AM\n4. Shop marks Ready, picks 'Shop rider' from the options list\n5. Rider delivers with the OTP",
+  "expected": "Order accepted inside hours; options list shows the on-duty staff with price 0 and partners' quotes; order delivered; an order at 10 PM is refused for delivery.",
+  "preconditions": "delivery_options_compare_enabled, hdms_enabled, shopStaffDuty on (staging)",
+  "origin": "Added 08-Dec-2026"
+ },
+ {
+  "id": "SC-68",
+  "title": "Shop owner → dealer → super dealer → earnings report and weekly statement with CEO copy",
+  "features": "DLR-01, DSTM-01",
+  "priority": "P1",
+  "journey": "1. Admin promotes a live shop's owner to dealer; operator confirms\n2. Dealer registers two shops with his code; they pay\n3. Dealer requests super dealer; another operator approves\n4. Admin runs the earnings report for this month\n5. Run the Monday statement job",
+  "expected": "Dealer and super dealer earnings appear in the report with GST and TDS; dealer gets the weekly statement; ceo@gokesari.com gets the CEO copy and summary.",
+  "preconditions": "test.gokesari.com",
+  "origin": "Added 08-Dec-2026"
  }
 ]
