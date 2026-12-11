@@ -227,7 +227,7 @@ export function ProviderForm({ p, canEdit }: { p: ProviderFormValue; canEdit: bo
           <option value="PRODUCTION">Production</option>
         </select>
       </Field>
-      <Field label="Priority (lower first on ties)">
+      <Field label="Priority (lower is tried first; higher ones are fallbacks)">
         <input className={inputClass} type="number" min={1} max={1000} value={v.priority} onChange={(e) => set("priority", e.target.value)} />
       </Field>
       <Field label="API base URL (https)">

@@ -487,6 +487,16 @@ describe("Best option policy", () => {
     expect(best([own, px, fast], { ...p2, mode: "CHEAPEST" })).toBe("GOKESARI_RIDER");
     expect(best([own, px, fast], { ...p2, mode: "FASTEST" })).toBe("PARTNER:F");
   });
+  it("the top-priority partner is Best even when another partner scores higher (owner 11-Dec-2026)", () => {
+    const quick = opt({ key: "PARTNER:SHIPROCKET_QUICK", kind: "PARTNER", costPaise: 9000, etaMinutes: 40, reliabilityPercent: 80, partnerPriority: 10 });
+    const courier = opt({ key: "PARTNER:SHIPROCKET:DELHIVERY", kind: "PARTNER", costPaise: 4000, etaMinutes: 20, reliabilityPercent: 95, partnerPriority: 40 });
+    const p2 = { ...policy, preferOwnRiders: false };
+    const ranked = rankOptions([courier, quick], p2, w, false);
+    expect(ranked.map((l) => l.key)).toEqual(["PARTNER:SHIPROCKET_QUICK", "PARTNER:SHIPROCKET:DELHIVERY"]);
+    expect(ranked[0].best).toBe(true);
+    // A partner that cannot take the order is skipped: the fallback becomes Best.
+    expect(best([courier, { ...quick, available: false }], p2)).toBe("PARTNER:SHIPROCKET:DELHIVERY");
+  });
   it("unavailable lines are never Best and sort last", () => {
     const ranked = rankOptions([{ ...own, available: false }, px], policy, w, false);
     expect(ranked[0].key).toBe("PARTNER:X");
