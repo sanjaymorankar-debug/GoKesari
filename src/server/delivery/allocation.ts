@@ -364,6 +364,19 @@ export function coverageRejection(
 /** Fallback ETA for a courier service that gave none (3 days). */
 const COURIER_DEFAULT_ETA_MIN = 3 * 24 * 60;
 
+/**
+ * Fallback ETA for a hyperlocal partner that gave none: the rule's promised time for the distance (upper end,
+ * plus the pickup buffer); past the last band, the last band's. Pure.
+ */
+export function hyperlocalFallbackEta(
+  distanceM: number,
+  rules: { etaBands: { upToKm: number; minMinutes: number; maxMinutes: number }[]; pickupBufferMinutes: number },
+): number | null {
+  const sorted = [...rules.etaBands].sort((a, b) => a.upToKm - b.upToKm);
+  const band = etaBandMinutes(distanceM, sorted) ?? (sorted.length ? { min: sorted.at(-1)!.minMinutes, max: sorted.at(-1)!.maxMinutes } : null);
+  return band ? band.max + rules.pickupBufferMinutes : null;
+}
+
 export const candidateKey = (c: Pick<Candidate, "providerCode" | "serviceId">) => `${c.providerCode}${c.serviceId ? `#${c.serviceId}` : ""}`;
 
 /** Asks every usable partner for a price, in parallel, and ranks the answers. Never books anything. */
@@ -462,9 +475,12 @@ export async function gatherPartnerQuotes(
       }
     }),
   );
+  // A hyperlocal partner that prices the order but gives no ETA (Shiprocket Quick, 12-Dec-2026) gets the
+  // promised time for this distance; without one rankCandidates drops it and nothing is ever booked.
+  const hyperlocalEta = hyperlocalFallbackEta(distanceM, rules);
   const candidates: Candidate[] = [];
   for (const { p, quote } of quoted) {
-    const etaFallback = p.kind === "COURIER" ? COURIER_DEFAULT_ETA_MIN : null;
+    const etaFallback = p.kind === "COURIER" ? COURIER_DEFAULT_ETA_MIN : hyperlocalEta;
     const services = quote.serviceable && quote.services?.length ? quote.services : null;
     if (services) {
       for (const s of services) {
