@@ -6883,7 +6883,7 @@ export type ExcelUploadItem = typeof excelUploadItems.$inferSelect;
  * most one live connection. Credentials are stored encrypted (AES-256-GCM,
  * INTEGRATION_ENCRYPTION_KEY) and never returned by the API.
  */
-export const INTEGRATION_PROVIDERS = ["TALLY", "ODOO", "ZOHO_BOOKS", "MYBILLBOOK", "VYAPAR", "BUSY", "MARG", "SHOPER", "EVITAL", "GENERIC_FILE"] as const;
+export const INTEGRATION_PROVIDERS = ["TALLY", "ODOO", "ZOHO_BOOKS", "MYBILLBOOK", "VYAPAR", "BUSY", "MARG", "SHOPER", "EVITAL", "PETPOOJA", "GENERIC_FILE"] as const;
 export type IntegrationProvider = (typeof INTEGRATION_PROVIDERS)[number];
 
 export const shopIntegrations = pgTable(
@@ -11262,6 +11262,8 @@ export const FEATURE_FLAG_KEYS = [
   "odoo_connector",
   // docs/shop-software-integration-2026-11/EVITAL.md (0240): eVitalRx pharmacy software, item sync over its API.
   "evital_connector",
+  // docs/petpooja-2026-12 (0250): restaurants on the Petpooja POS — menu in, orders out, status / stock / store on-off back.
+  "petpooja_connector",
   "ondc_mode",
   // docs/delta CF-006: riders ask to join a society's rider list; the society admin approves. Off: no page, API answers 404.
   "society_rider_join_requests_enabled",
@@ -13987,6 +13989,7 @@ export * from "./rbac-schema"; // docs/rbac (0170)
 export * from "./tax-register-schema"; // docs/tax-register (0187)
 export * from "./hdms-schema"; // docs/hdms-2026-11 (0189)
 export * from "./pico-schema"; // docs/pico-xpress-2026-11 (0228)
+export * from "./petpooja-schema"; // docs/petpooja-2026-12 (0250)
 export * from "./shop-gst-registrations-schema"; // many GSTINs per shop (0202)
 export * from "./referral-link-schema"; // docs/referral-sharing-2026-11 (0211)
 export * from "./rider-v2-schema"; // docs/rider-app-v2-2026-11 (0212)

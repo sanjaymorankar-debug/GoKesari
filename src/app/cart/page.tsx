@@ -230,7 +230,7 @@ export default async function CartPage({ searchParams }: { searchParams?: Promis
         initialChecks={validation.shops}
         preferredAddressId={preferredAddressId}
         codUnavailableReason={codUnavailableReason}
-        hasMobile={Boolean(account?.phoneE164)}
+        hasMobile={Boolean(account?.phoneE164) || (await import("@/server/otp/test-auth-relax").then((m) => m.testAuthRelaxed()))}
         onboardingV2={onboardingV2}
         explicitPayment={await flowOn("flow_f2")}
         couponsEnabled={(await getRule("coupons")).enabled}

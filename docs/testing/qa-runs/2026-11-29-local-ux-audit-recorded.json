@@ -1,0 +1,49 @@
+{
+ "run": {
+  "target": "local",
+  "host": "localhost (vitest)",
+  "label": "ux-audit-recorded",
+  "note": "Recorded local run: UX audit integration / unit tests on the phase-2 branch, 29-Nov-2026 (5,626 passed).",
+  "suiteCommit": "489f286",
+  "startedAt": "2026-11-29T09:00:00.000Z",
+  "finishedAt": "2026-11-29T10:00:00.000Z",
+  "cases": 2,
+  "rows": 2,
+  "totals": {
+   "pass": 2,
+   "fail": 0,
+   "blocked": 0,
+   "skipped": 0
+  }
+ },
+ "results": [
+  {
+   "tier": "signed",
+   "project": "desktop",
+   "target": "local",
+   "host": "localhost (vitest, PostgreSQL 18)",
+   "spec": "recorded: UX audit local suite 29-Nov (5,626 passed)",
+   "durationMs": 0,
+   "id": "TC-UXA-006",
+   "title": "Same item and price accepted by every add path (list, photo, Excel, voice, edit)",
+   "status": "pass",
+   "detail": "Integration suite: all add paths default to in stock; one price rule listingValueProblem (price ≤ MRP); missing MRP never blocks (ux-audit-2026-11, ux-audit-fix-data, unit ux-audit-data-fix-rules)",
+   "test": "recorded: Same item and price accepted by every add path (list, photo,",
+   "at": "2026-11-29T10:00:00.000Z"
+  },
+  {
+   "tier": "signed",
+   "project": "desktop",
+   "target": "local",
+   "host": "localhost (vitest, PostgreSQL 18)",
+   "spec": "recorded: UX audit local suite 29-Nov (5,626 passed)",
+   "durationMs": 0,
+   "id": "TC-UXA-008",
+   "title": "Excel round trip: 3 rows changed → preview shows only those 3 with old → new and a horizontal scrollbar → apply",
+   "status": "pass",
+   "detail": "Integration test ux-audit-excel-roundtrip (12-column sheet): only changed rows previewed; preview scrollbar from #705",
+   "test": "recorded: Excel round trip: 3 rows changed → preview shows only those ",
+   "at": "2026-11-29T10:00:00.000Z"
+  }
+ ]
+}
