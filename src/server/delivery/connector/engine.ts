@@ -26,6 +26,7 @@ import {
   type ServiceQuote,
   type TrackResult,
 } from "../providers/types";
+import { makeTraceEntry, type TraceEntry } from "../providers/trace";
 import type { ConnectorConfig, RequestSpec } from "./config";
 import { etaToMinutes, feeToPaise, getPath, istStamp, mapStatus, parseTime, phone10, render, renderText, toNumber, type Context } from "./template";
 
@@ -135,6 +136,8 @@ export interface ConnectorRuntime {
   fetchFn?: typeof fetch;
   /** Replaced in tests (DNS check of the partner's host). */
   checkUrl?: (url: string) => Promise<void>;
+  /** Receives one redacted record per HTTP exchange (delivery_api_logs.trace). */
+  trace?: (entry: TraceEntry) => void;
 }
 
 export interface BuiltRequest {
@@ -231,13 +234,16 @@ async function send(rt: ConnectorRuntime, spec: RequestSpec, ctx: Context, opts:
   const headers = { ...built.headers, ...(opts.auth === false ? {} : await authHeaders(rt, ctx)) };
   const label = spec.name ?? opts.op;
   let response: Response;
+  const sentAt = Date.now();
   try {
     response = await (rt.fetchFn ?? testHooks.fetchFn ?? fetch)(built.url, { method: built.method, headers, body: built.body, signal: AbortSignal.timeout(rt.timeoutMs), redirect: "error" });
   } catch (error) {
     const timeout = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+    rt.trace?.(makeTraceEntry({ method: built.method, url: built.url, status: null, ms: Date.now() - sentAt, requestBody: built.body, error: timeout ? "timeout" : "could not reach the partner" }));
     throw new ProviderError(`${label}: ${timeout ? `no answer within ${rt.timeoutMs} ms` : "could not reach the partner"}.`, timeout ? "TIMEOUT" : "UNAVAILABLE", true);
   }
   const text = (await response.text().catch(() => "")).slice(0, 200_000);
+  rt.trace?.(makeTraceEntry({ method: built.method, url: built.url, status: response.status, ms: Date.now() - sentAt, requestBody: built.body, responseBody: text }));
   let json: unknown = null;
   try {
     json = text ? JSON.parse(text) : null;
@@ -512,7 +518,7 @@ export function reverseView(config: ConnectorConfig): ConnectorConfig | null {
 
 /** The adapter for one partner's approved setup. */
 export function connectorAdapter(code: string, version: number, config: ConnectorConfig, overrides: Partial<Pick<ConnectorRuntime, "fetchFn" | "checkUrl">> = {}): DeliveryProviderAdapter {
-  const rt = (ctx: ProviderContext): ConnectorRuntime => ({ code, version, config, credentials: ctx.credentials, timeoutMs: ctx.timeoutMs, ...overrides });
+  const rt = (ctx: ProviderContext): ConnectorRuntime => ({ code, version, config, credentials: ctx.credentials, timeoutMs: ctx.timeoutMs, trace: ctx.trace, ...overrides });
   const rev = reverseView(config);
   const rrt = (ctx: ProviderContext): ConnectorRuntime => ({ ...rt(ctx), config: rev! });
   return {
