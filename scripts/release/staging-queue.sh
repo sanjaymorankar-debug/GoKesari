@@ -1,6 +1,22 @@
 #!/usr/bin/env bash
 # Staging queue — test.gokesari.com (docs/staging-queue/README.md).
 #
+# ONE PR FROM CI TO PRODUCTION (owner, 12-Dec-2026). A change keeps one PR
+# number end to end: the PR is opened into `main` and stays open. When it is
+# labelled ready-for-staging, this queue merges the PR's head into `staging`
+# itself (a push of a merge commit; no second PR), tests it on
+# test.gokesari.com exactly as below, and labels the SAME PR staging-verified,
+# with the commit status staging-queue/verified on the commit it tested (or
+# staging-blocked / staging-failed with a comment). Production is that same PR
+# merged into main later: the "Production database" check (prod-db.yml,
+# scripts/prod-db/staging-gate.sh) only lets a staging-verified PR, not
+# labelled not-for-production, migrate production. Nothing of staging is ever
+# merged into a PR branch (staging holds work that may never be released):
+# a PR's migrations are renumbered past staging's on its own branch instead.
+# PRs into `staging` (the old flow below) are still handled the old way
+# until none is left. Main-based PRs are taken only once main has
+# scripts/prod-db/staging-gate.sh (the switch-over; README).
+#
 # Several Claude sessions (chat windows) finish work at different times. Each
 # one opens a PR into `staging` and adds the label `ready-for-staging`; it
 # does NOT merge it. This script, run by .github/workflows/staging-queue.yml,
@@ -63,11 +79,16 @@ CI_WORKFLOW="${QUEUE_CI_WORKFLOW:-CI}"   # staging's CI, which option A needs to
 GIT_URL="${QUEUE_GIT_URL:-https://github.com/$REPO.git}" # where renumber_migrations clones from and pushes to
 BATCH_SIZE="${QUEUE_BATCH_SIZE:-1}"     # batch mode (README, "Batches"): up to this many PRs tested together; 1 = off
 CONTINUE_ON_FAIL="${QUEUE_CONTINUE_ON_FAIL:-0}" # 1 = a failure does not stop the queue (README, "Known failures")
+MAIN="${QUEUE_MAIN:-main}"               # one-PR flow: PRs into main, tested on $BASE
+STATUS_CONTEXT="${QUEUE_STATUS_CONTEXT:-staging-queue/verified}" # what prod-db's gate reads
+PROD_CHECK="${QUEUE_PROD_CHECK:-prod-db}" # red until verified: not a CI result to wait for
+ONE_PR="${QUEUE_ONE_PR:-auto}"           # auto = once main has the gate; 1 = always; 0 = never
 
 READY=ready-for-staging FIX=staging-fix HOLD=staging-hold SOLO=staging-solo
 TESTING=staging-testing VERIFIED=staging-verified
 BLOCKED=staging-blocked FAILED=staging-failed
 PAUSED=staging-queue-paused TRACKER=staging-queue-tracker
+NFP=not-for-production LIVE=live-on-production
 
 summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
 ist() { TZ=Asia/Kolkata date "+%d %b %Y %I:%M %p IST"; }
@@ -129,7 +150,7 @@ check_write_access() {
 ensure_labels() {
   local spec name color
   for spec in "$READY:0e8a16" "$FIX:5319e7" "$HOLD:bfdadc" "$SOLO:bfdadc" "$TESTING:fbca04" "$VERIFIED:1d76db" \
-              "$BLOCKED:d93f0b" "$FAILED:b60205" "$PAUSED:b60205" "$TRACKER:c5def5"; do
+              "$BLOCKED:d93f0b" "$FAILED:b60205" "$PAUSED:b60205" "$TRACKER:c5def5" "$NFP:e4e669" "$LIVE:0e8a16"; do
     name="${spec%%:*}" color="${spec##*:}"
     api "repos/$REPO/labels/$name" >/dev/null 2>&1 && continue
     # 422: it exists after all
@@ -178,12 +199,32 @@ pause_issue() { # number of the open pause issue, or empty
   fi
   printf '%s' "$p"
 }
-candidates() { # $1 = label to require; oldest first
-  api "repos/$REPO/pulls?state=open&base=$BASE&per_page=100" --jq "
-    [ .[] | select(.draft | not)
+candidates() { # $1 = label to require; oldest first. PRs into $BASE (old flow) and into $MAIN (one PR).
+  # A PR into $MAIN labelled staging-failed is still open: a fix pushed to it
+  # and labelled again is taken (PRs into $BASE that failed are merged, closed).
+  local q="[ .[] | select(.draft | not)
           | select(any(.labels[]; .name == \"$1\"))
-          | select(all(.labels[]; .name != \"$HOLD\" and .name != \"$FAILED\")) ]
-    | sort_by(.number) | .[].number"
+          | select(all(.labels[]; .name != \"$HOLD\"))
+          | select(.base.ref == \"$MAIN\" or all(.labels[]; .name != \"$FAILED\")) ]
+    | .[].number"
+  {
+    api "repos/$REPO/pulls?state=open&base=$BASE&per_page=100" --jq "$q"
+    [ "$(one_pr_live)" = 1 ] && api "repos/$REPO/pulls?state=open&base=$MAIN&per_page=100" --jq "$q"
+  } | grep . | sort -n | uniq || true
+}
+# The one-PR flow is live once main has the production gate (staging-gate.sh):
+# before that, main's "Production database" check would migrate production as
+# soon as a PR into main is opened. Asked once per run.
+ONE_PR_LIVE=""
+one_pr_live() {
+  if [ -z "$ONE_PR_LIVE" ]; then
+    case "$ONE_PR" in
+      1) ONE_PR_LIVE=1 ;;
+      0) ONE_PR_LIVE=0 ;;
+      *) if api "repos/$REPO/contents/scripts/prod-db/staging-gate.sh?ref=$MAIN" --jq .sha >/dev/null 2>&1; then ONE_PR_LIVE=1; else ONE_PR_LIVE=0; fi ;;
+    esac
+  fi
+  echo "$ONE_PR_LIVE"
 }
 
 # Checks on a commit, GitHub Actions only (Hostinger's preview statuses are
@@ -191,7 +232,7 @@ candidates() { # $1 = label to require; oldest first
 # Prints: success | failure:<names> | pending | none
 checks_state() {
   api "repos/$REPO/commits/$1/check-runs?per_page=100" --jq "
-    [ .check_runs[] | select(.app.slug == \"github-actions\") | select(.name != \"$SELF_JOB\") ]
+    [ .check_runs[] | select(.app.slug == \"github-actions\") | select(.name != \"$SELF_JOB\" and .name != \"$PROD_CHECK\") ]
     | group_by(.name) | map(max_by(.id))
     | if length == 0 then \"none\"
       elif any(.[]; .status != \"completed\") then \"pending\"
@@ -389,43 +430,289 @@ tracker_issue() { # its number, opened if missing (empty in a dry run); fails on
   echo "$n"
 }
 update_tracker() { # $1 = state line
-  local n body rows
+  local n body rows done_rows live_rows defs q
   n="$(tracker_issue)" || { write_failed "could not find or open the issue labelled $TRACKER (gh error above)"; return 0; }
   [ -z "$n" ] && return 0
-  rows="$(api "repos/$REPO/pulls?state=open&base=$BASE&per_page=100" --jq "
+  # One row per open PR the queue knows: the PR number is the same from CI to
+  # production, so the row shows where it is on staging AND on production.
+  defs="
     def ist: (sub(\"\\\\.[0-9]+Z$\"; \"Z\") | fromdateiso8601 + 19800 | strftime(\"%d %b %I:%M %p\"));
     def st: [ .labels[].name ] as \$l
-      | if (\$l | index(\"$TESTING\")) then \"🧪 merged, testing on staging\"
-        elif (\$l | index(\"$FAILED\")) then \"❌ failed on staging\"
+      | if (\$l | index(\"$TESTING\")) then \"🧪 merged, testing\"
+        elif (\$l | index(\"$FAILED\")) and ((\$l | index(\"$FIX\")) or (\$l | index(\"$READY\"))) then \"🛠 fix queued (first)\"
+        elif (\$l | index(\"$FAILED\")) then \"❌ failed\"
         elif (\$l | index(\"$BLOCKED\")) then \"⛔ blocked (CI / conflict)\"
         elif (\$l | index(\"$HOLD\")) then \"⏸ on hold\"
         elif (\$l | index(\"$FIX\")) then \"🛠 fix, queued first\"
         elif (\$l | index(\"$READY\")) then \"⏳ queued\"
+        elif (\$l | index(\"$VERIFIED\")) then \"✅ verified\"
         else \"🚧 in progress (not labelled ready)\" end;
-    sort_by(.number) | .[] | \"| #\(.number) | \(.title | gsub(\"\\\\|\"; \"/\")) | \(.head.ref) | \(st) | \(.updated_at | ist) |\"")"
-  local done_rows
+    def prod: [ .labels[].name ] as \$l
+      | if .base.ref != \"$MAIN\" then \"old flow: via a release PR\"
+        elif .head.ref == \"$BASE\" or (.head.ref | startswith(\"release/\")) then \"old-flow release PR\"
+        elif (\$l | index(\"$NFP\")) then \"🚫 testing only — not for production\"
+        elif (\$l | index(\"$VERIFIED\")) and ((\$l | index(\"$TESTING\")) | not) then \"🚀 ready: merge this PR (release window)\"
+        else \"– waits for staging\" end;"
+  q=".[] | \"| #\(.number) | \(.title | gsub(\"\\\\|\"; \"/\")) | \(.base.ref) | \(st) | \(prod) | \(.updated_at | ist) |\""
+  rows="$( {
+    api "repos/$REPO/pulls?state=open&base=$MAIN&per_page=100" --jq "$defs [ .[] | select(.draft | not) ] | sort_by(.number) | $q"
+    api "repos/$REPO/pulls?state=open&base=$BASE&per_page=100" --jq "$defs sort_by(.number) | $q"
+  } | grep . || true)"
+  # Released: PRs merged into main lately (the post-deploy check comments the live time on each).
+  live_rows="$(api "repos/$REPO/pulls?state=closed&base=$MAIN&sort=updated&direction=desc&per_page=30" --jq "
+    def ist: (fromdateiso8601 + 19800 | strftime(\"%d %b %I:%M %p\"));
+    [ .[] | select(.merged_at != null) ] | sort_by(.merged_at) | reverse | .[:10] | .[]
+    | \"| #\(.number) | \(.title | gsub(\"\\\\|\"; \"/\")) | merged \(.merged_at | ist) IST |\"")" || live_rows=""
   done_rows="$(api "repos/$REPO/issues?state=closed&labels=$VERIFIED&sort=updated&direction=desc&per_page=10" --jq "
     def ist: (fromdateiso8601 + 19800 | strftime(\"%d %b %I:%M %p\"));
     .[] | \"| #\(.number) | \(.title | gsub(\"\\\\|\"; \"/\")) | ✅ verified on staging | \(.updated_at | ist) |\"")"
-  body="## Staging queue — test.gokesari.com
+  body="## Staging queue — test.gokesari.com → gokesari.com
 
 **State:** $1
 **Updated:** $(ist)${RUN_URL:+ · [run]($RUN_URL)}
 
-Sessions: open the PR into \`staging\`, add **\`$READY\`**, don't merge it yourself. A fix for a paused queue gets **\`$FIX\`**. Rules: docs/staging-queue/README.md.
+**One PR from CI to production** (since 12-Dec-2026): open the PR into \`$MAIN\` and add **\`$READY\`**; the queue merges it into \`$BASE\`, tests it on test.gokesari.com and labels the same PR \`$VERIFIED\`. Production = merging that same PR into \`$MAIN\` (\"Production database\" check green, one release at a time). Testing only? Label \`$NFP\`. A fix after \`$FAILED\`: push to the same branch, add **\`$FIX\`**. Rules: docs/staging-queue/README.md.
 
-### Open PRs into staging (merge order = PR number)
-| PR | Title | Branch | Status | Last change (IST) |
-|---|---|---|---|---|
-${rows:-| – | nothing open | | | |}
+### Open PRs (merge order on staging = PR number)
+| PR | Title | Into | Staging (test.gokesari.com) | Production (gokesari.com) | Last change (IST) |
+|---|---|---|---|---|---|
+${rows:-| – | nothing open | | | | |}
 
-### Recently verified on staging
+### Recently released to production (merged into \`$MAIN\`)
+| PR | Title | Released |
+|---|---|---|
+${live_rows:-| – | none yet | |}
+
+### Old flow: recently verified PRs into staging
 | PR | Title | Status | When (IST) |
 |---|---|---|---|
-${done_rows:-| – | none yet | | |}
-
-Production (\`main\`) is not part of this queue: staging → main stays the owner's approval."
+${done_rows:-| – | none yet | | |}"
   write -X PATCH "repos/$REPO/issues/$n" -f body="$body" >/dev/null
+}
+
+# ---------------------------------------------------------------- one PR into main
+# (owner, 12-Dec-2026; README, "One PR from CI to production")
+# Git work happens in a fresh partial clone; qg runs git there with the token.
+QG_DIR="" QG_AUTH=""
+qg() { git -C "$QG_DIR" -c http.extraheader="$QG_AUTH" -c user.name="GoKesari staging queue" \
+         -c user.email="staging-queue@users.noreply.github.com" "$@"; }
+qg_clone() { # → QG_DIR with origin/$BASE and origin/$MAIN; fails = could not
+  QG_DIR="$(mktemp -d)"
+  QG_AUTH="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+  git -c http.extraheader="$QG_AUTH" clone -q --filter=blob:none --no-checkout "$GIT_URL" "$QG_DIR" 2>/dev/null &&
+    qg fetch -q origin "$BASE" "$MAIN"
+}
+qg_done() { [ -z "$QG_DIR" ] || rm -rf "$QG_DIR"; QG_DIR=""; }
+renumber_tool() { # the workflow copies it next to this script; in the repo it is in scripts/db
+  local t="$QUEUE_DIR/renumber-migrations.mjs"
+  [ -f "$t" ] || t="$QUEUE_DIR/../db/renumber-migrations.mjs"
+  echo "$t"
+}
+
+# bring_in <PR> <its branch> <target branch checked out in QG_DIR>: merges the
+# PR's head into the target (staging, or a batch). The PR's own migrations must
+# come after the target's: if not, they are renumbered ON THE PR'S BRANCH
+# (renumber-migrations.mjs --past; nothing of staging goes into it), that
+# commit is pushed there, and then merged. A conflict in the journal alone is
+# the two lists of migrations meeting: joined (renumber-migrations.mjs in the
+# merge). Sets BROUGHT_SHA (the PR commit merged), RENUMBERED (1 = pushed a
+# renumbering; RENUMBER_OUT says what), CONFLICTS.
+# Returns 0 merged (committed in QG_DIR), 4 conflict (nothing merged), 2 could not.
+bring_in() {
+  local n="$1" ref="$2" into="$3" tool out rc
+  tool="$(renumber_tool)"; RENUMBERED=0 RENUMBER_OUT="" CONFLICTS="" BROUGHT_SHA=""
+  qg fetch -q origin "$ref" || { log "#$n: could not fetch $ref"; return 2; }
+  BROUGHT_SHA="$(qg rev-parse FETCH_HEAD)"
+  out="$(cd "$QG_DIR" && node "$tool" --past HEAD --branch "$BROUGHT_SHA" --since "origin/$MAIN" --check 2>&1)"; rc=$?
+  if [ "$rc" = 3 ]; then
+    if ! qg checkout -q -B "pr-$n" "$BROUGHT_SHA" ||
+       ! out="$(cd "$QG_DIR" && node "$tool" --past "$into" --since "origin/$MAIN" 2>&1)" ||
+       ! qg commit -q -m "Renumber migrations past $BASE's (staging queue)" -m "$out"; then
+      log "#$n: renumbering its migrations failed: $out"; qg checkout -q -f "$into"; CONFLICTS="drizzle/ (renumbering failed)"; return 4
+    fi
+    if [ "$DRY_RUN" = 1 ]; then log "DRY RUN: would push #$n's renumbered migrations to $ref: $out"
+    elif ! qg push -q origin "HEAD:refs/heads/$ref"; then
+      log "#$n: could not push the renumbering (its branch moved?)"; qg checkout -q -f "$into"; return 2
+    fi
+    BROUGHT_SHA="$(qg rev-parse HEAD)" RENUMBERED=1 RENUMBER_OUT="$out"
+    qg checkout -q "$into"
+  elif [ "$rc" != 0 ]; then
+    log "#$n: could not check its migrations: $out"; return 2
+  fi
+  if qg merge -q --no-ff -m "Merge pull request #$n from $ref into $BASE (staging queue; the PR stays open for $MAIN)" \
+       "$BROUGHT_SHA" >/dev/null 2>&1; then
+    return 0
+  fi
+  CONFLICTS="$(qg diff --name-only --diff-filter=U | paste -sd ' ' -)"
+  if [ "$CONFLICTS" = drizzle/meta/_journal.json ] &&
+     (cd "$QG_DIR" && node "$tool" HEAD --branch MERGE_HEAD >/dev/null 2>&1) &&
+     [ -z "$(qg diff --name-only --diff-filter=U)" ] && qg commit -q --no-edit; then
+    return 0
+  fi
+  qg merge --abort 2>/dev/null || true
+  [ -n "$CONFLICTS" ] || CONFLICTS="(git could not merge it)"
+  return 4
+}
+
+# The test after a merge reached staging, as for the old flow: staging's own
+# runs, the server's deploy, the post-deploy check, the guest QA tier.
+# $1 merged sha, $2 version before, $3 merge epoch, $4 PR (QA results name),
+# $5 1 = nothing new was pushed (the PR was already on staging): no deploy to wait for.
+# Sets TEST_FAIL (empty = passed) and TEST_FAILED (failing check lines).
+test_on_site() {
+  local merged_sha="$1" before="$2" merged_at="$3" n="$4" same="${5:-0}" runs qa_log
+  TEST_FAIL="" TEST_FAILED=""
+  runs="$(wait_merge_runs "$merged_sha")"
+  [ "$runs" = success ] || TEST_FAIL="staging runs: ${runs#failure:}"
+  if [ -z "$TEST_FAIL" ] && [ "$same" != 1 ] && ! wait_deploy "$before" "$merged_at"; then
+    TEST_FAIL="$SITE did not show a new build within $((DEPLOY_WAIT / 60)) min (server deploy: gk-deploy status on gk-db-1)"
+  fi
+  if [ -z "$TEST_FAIL" ] && ! bash "$QUEUE_DIR/post-deploy-check.sh" "$SITE" --rounds 3 --every 45 --deadline 600 >&2; then
+    TEST_FAIL="$SITE did not keep answering after the deploy (post-deploy check)"
+  fi
+  if [ -z "$TEST_FAIL" ] && [ -n "$QA_SCRIPT" ]; then
+    qa_log="$(mktemp)"
+    if ! bash "$QA_SCRIPT" "$merged_sha" "$SITE" "$n" 2>&1 | tee "$qa_log" >&2; then
+      TEST_FAILED="$(grep -E '✘|^\s+[0-9]+\) ' "$qa_log" | sed 's/^[[:space:]]*//' | sort -u | head -15)"
+      TEST_FAIL="guest QA tier failed on $SITE ($(grep -oE '[0-9]+ failed' "$qa_log" | tail -1))"
+      if [ "$CONTINUE_ON_FAIL" = 1 ] && only_known <<<"$TEST_FAILED"; then
+        note "#$n: guest QA failed only on checks already failing on $BASE (known failures) — counted as passed"
+        TEST_FAIL="" IGNORED_KNOWN=1
+      fi
+    fi
+  fi
+  [ -z "$FAILS_OUT" ] || printf '%s\n' "$TEST_FAILED" > "$FAILS_OUT"
+}
+
+# What a verified PR into main is told, and the commit status prod-db's gate reads.
+mark_verified() { # $1 PR, $2 the commit tested, $3 extra line for the comment
+  local n="$1" sha="$2" extra="${3:-}" nfp=""
+  # The commit status needs "Commit statuses: read and write" on the token
+  # (README, one-time setup). Without it the gate reads the marker that ends
+  # the comment below instead, so a refusal here is only a warning.
+  if ! try_write "repos/$REPO/statuses/$sha" -f state=success -f context="$STATUS_CONTEXT" \
+       -f description="Verified on test.gokesari.com $(TZ=Asia/Kolkata date '+%d %b %H:%M IST')" ${RUN_URL:+-f target_url="$RUN_URL"} >/dev/null; then
+    echo "::warning::#$n: could not set the commit status $STATUS_CONTEXT (HTTP $WRITE_STATUS: $WRITE_ERROR); the production gate uses the comment marker. Give STAGING_QUEUE_TOKEN Commit statuses: read and write." >&2
+  fi
+  add_label "$n" "$VERIFIED"
+  api "repos/$REPO/issues/$n/labels" --jq '.[].name' 2>/dev/null | grep -qxF "$NFP" && nfp=1
+  if [ -n "$nfp" ]; then
+    comment "$n" "✅ **Staging queue** ($(ist)): verified on $SITE (\`${sha:0:7}\`) — staging CI and migrations passed, the deploy is live, the site kept answering and the guest QA tier passed.${extra:+ $extra}
+
+🧪 **Testing only — not for production.** This PR is labelled \`$NFP\`: it stays on test.gokesari.com and must **not** be merged into \`$MAIN\`. If the owner later approves it, remove the label (the \"Production database\" check then runs) and release it like any other PR.
+<!-- staging-queue:verified sha=$sha -->"
+  else
+    comment "$n" "✅ **Staging queue** ($(ist)): verified on $SITE (\`${sha:0:7}\`) — staging CI and migrations passed, the deploy is live, the site kept answering and the guest QA tier passed.${extra:+ $extra}
+
+**This same PR is the one that goes to production.** Next: the \"Production database\" check (\`$PROD_CHECK\`) runs now and applies this PR's migrations to production, if it has any. Merge this PR into \`$MAIN\` only when that check is green, one release at a time, in the 23.00 IST window unless the owner says release now (CLAUDE.md, \"Production releases\"). Not approved for production? Add the label \`$NFP\` and say so in a comment. New commits on this branch go through staging again (add \`$READY\`).
+<!-- staging-queue:verified sha=$sha -->"
+  fi
+}
+
+# One PR into main. Same returns as process_pr: 0 verified, 1 failed on staging, 2 skipped.
+process_main_pr() {
+  local n="$1" pr="$2" sha ref labels state rc_b merged_sha merged_at before same=0 fix=0
+  sha="$(jq -r .head.sha <<<"$pr")"; ref="$(jq -r .head.ref <<<"$pr")"
+  labels=" $(jq -r '[.labels[].name] | join(" ")' <<<"$pr") "
+  note "#$n ($ref → $MAIN): checking — one PR: tested on $BASE now, released later by merging this same PR"
+  remove_label "$n" "$BLOCKED"
+  [[ "$labels" == *" $FIX "* ]] && fix=1
+  if [ "$(jq -r .head.repo.full_name <<<"$pr")" != "$REPO" ]; then
+    add_label "$n" "$BLOCKED"; remove_label "$n" "$READY"; remove_label "$n" "$FIX"
+    comment "$n" "⛔ **Staging queue** ($(ist)): this PR's branch is in another repository; the queue can only test branches of \`$REPO\`. Push the branch here and open the PR from it."
+    return 2
+  fi
+
+  state="$(wait_checks "$sha")"
+  if [ "$state" != success ]; then
+    add_label "$n" "$BLOCKED"; remove_label "$n" "$READY"; remove_label "$n" "$FIX"
+    comment "$n" "⛔ **Staging queue** ($(ist)): not merged into \`$BASE\` — checks on \`${sha:0:7}\`: ${state#failure:}. **Session that owns this PR:** fix it on this branch, push, and add \`$READY\` again — no need to ask the owner."
+    note "#$n blocked: ${state#failure:}"; return 2
+  fi
+
+  wait_staging_idle
+  if ! qg_clone || ! qg checkout -q -b queue-merge "origin/$BASE"; then
+    qg_done; note "#$n left queued: could not clone the repository"; return 2
+  fi
+  if qg merge-base --is-ancestor "$sha" "origin/$BASE" 2>/dev/null; then
+    same=1 BROUGHT_SHA="$sha" RENUMBERED=0; rc_b=0
+    note "#$n: ${sha:0:7} is already on $BASE (nothing new to merge) — testing $BASE as it is"
+  else
+    bring_in "$n" "$ref" queue-merge; rc_b=$?
+  fi
+  case "$rc_b" in
+    0) ;;
+    4)
+      qg_done
+      add_label "$n" "$BLOCKED"; remove_label "$n" "$READY"; remove_label "$n" "$FIX"
+      comment "$n" "⛔ **Staging queue** ($(ist)): could not merge this PR into \`$BASE\` (conflict in: $CONFLICTS). Nothing was merged.
+
+**Session that owns this PR:** do **not** merge \`$BASE\` into this branch (it holds work that is not released, which would then go to production with this PR). Instead:
+- if the conflicting change is already on \`$MAIN\`: merge \`origin/$MAIN\` into this branch and resolve it there;
+- if it is only on \`$BASE\` (another PR still in testing): wait until that PR reaches \`$MAIN\`, or build on that PR's branch (merge it into yours and say so here — this PR then carries it to production too);
+- a conflict only in \`drizzle/meta/_journal.json\`: \`node scripts/db/renumber-migrations.mjs --past origin/$BASE --since origin/$MAIN\`.
+Then run the tests, push, and add \`$READY\` again — no need to ask the owner."
+      note "#$n blocked: conflict with $BASE ($CONFLICTS)"; return 2 ;;
+    *) qg_done; note "#$n left queued: could not merge it into $BASE this time"; return 2 ;;
+  esac
+  if [ "$RENUMBERED" = 1 ]; then
+    qg_done
+    if [ "$DRY_RUN" = 1 ]; then note "DRY RUN: #$n would get its migrations renumbered past $BASE's (pushed to $ref) and wait for its CI"; return 2; fi
+    comment "$n" "🔢 **Staging queue** ($(ist)): this PR's migrations took numbers \`$BASE\` already has, so the queue renumbered them past \`$BASE\`'s **on this branch** (\`${BROUGHT_SHA:0:7}\`; nothing of \`$BASE\` was merged into it):
+\`\`\`
+$RENUMBER_OUT
+\`\`\`
+It stays queued; its CI runs again and the next queue run merges it into \`$BASE\`. **Session that owns this PR:** pull before pushing again."
+    note "#$n: migrations renumbered past $BASE's and pushed as ${BROUGHT_SHA:0:7}; left queued for its CI"
+    return 2
+  fi
+  if [ "$BROUGHT_SHA" != "$sha" ]; then
+    qg_done; note "#$n left queued: its branch moved after its checks were read"; return 2
+  fi
+  if [ "$DRY_RUN" = 1 ]; then
+    qg_done; note "DRY RUN: #$n (${sha:0:7}) $([ "$same" = 1 ] && echo "is already on $BASE" || echo "merges cleanly into $BASE") — would push to $BASE, test $SITE and label it $VERIFIED (it stays open for $MAIN)"
+    return 2
+  fi
+  [ "$write_errors" = 0 ] || { qg_done; return 2; }
+
+  before="$(site_version || true)"; merged_at=$(date +%s)
+  if [ "$same" = 1 ]; then
+    merged_sha="$(qg rev-parse "origin/$BASE")"
+  elif ! qg push -q origin "HEAD:refs/heads/$BASE"; then
+    qg_done; note "#$n left queued: $BASE moved while it was merged; the next run looks again"; return 2
+  else
+    merged_sha="$(qg rev-parse HEAD)"
+  fi
+  qg_done
+  # Not queued any more (it stays open, so the labels must say so).
+  remove_label "$n" "$READY"; remove_label "$n" "$FIX"; remove_label "$n" "$VERIFIED"; remove_label "$n" "$FAILED"
+  add_label "$n" "$TESTING"
+  note "#$n merged into $BASE as ${merged_sha:0:7} (the PR stays open for $MAIN)"
+  update_tracker "🧪 testing #$n on $SITE"
+  comment "$n" "🧪 **Staging queue** ($(ist)): $([ "$same" = 1 ] && echo "\`${sha:0:7}\` is already on \`$BASE\`; testing \`$BASE\` (\`${merged_sha:0:7}\`) again" || echo "merged \`${sha:0:7}\` into \`$BASE\` as \`${merged_sha:0:7}\` (a merge commit pushed by the queue)"). **This PR stays open** — it is the one that later goes to production. Testing on $SITE now${RUN_URL:+ ([run]($RUN_URL))}."
+
+  test_on_site "$merged_sha" "$before" "$merged_at" "$n" "$same"
+  remove_label "$n" "$TESTING"
+  if [ -z "$TEST_FAIL" ]; then
+    mark_verified "$n" "$sha" "$([ "$IGNORED_KNOWN" = 1 ] && echo "(Guest QA checks that were already failing on \`$BASE\` because of an earlier PR were not counted; production waits for that PR's fix.)")"
+    note "#$n verified on $SITE"; return 0
+  fi
+  add_label "$n" "$FAILED"
+  comment "$n" "❌ **Staging queue** ($(ist)): **failed on $SITE** — $TEST_FAIL
+${TEST_FAILED:+
+Failing checks:
+\`\`\`
+$TEST_FAILED
+\`\`\`
+}
+$( [ "$CONTINUE_ON_FAIL" = 1 ] && echo "The queue goes on testing the next PRs; production waits until a fix for this passes." || echo "The queue is paused; nothing else is merged into \`$BASE\` until a fix passes.")
+
+**Session that owns this PR — fix it now, no need to ask the owner:**
+1. Fix it **on this same branch** (\`$ref\`; the PR is still open — no new PR), and run the tests locally. Reproduce with the details above${RUN_URL:+ and the [run log]($RUN_URL) (artifact \`staging-queue-qa-*\`)}.
+2. Push, and add the label **\`$FIX\`** — do not merge anything. The queue merges the new commits into \`$BASE\` and tests them first, and resumes by itself when they pass.
+3. If the failure was not caused by this change (site/host down), say so here and close the \`$PAUSED\` issue instead."
+  note "#$n FAILED: $TEST_FAIL"
+  echo "$TEST_FAIL"; return 1
 }
 
 # ---------------------------------------------------------------- one PR
@@ -434,6 +721,11 @@ process_pr() {
   local n="$1" pr head sha ref state behind as_is="" merged_sha merged_at before runs qa_log renumbered rc_rn
   pr="$(api "repos/$REPO/pulls/$n")"
   [ "$(jq -r .state <<<"$pr")" = open ] || return 2
+  # One PR from CI to production: a PR into main is merged into staging by push.
+  if [ "$(jq -r '.base.ref // empty' <<<"$pr")" = "$MAIN" ]; then
+    if [ "$ONE_PR_LIVE" != 1 ]; then note "#$n is a PR into $MAIN: not yet ($MAIN has no scripts/prod-db/staging-gate.sh); left as it is"; return 2; fi
+    process_main_pr "$n" "$pr"; return
+  fi
   sha="$(jq -r .head.sha <<<"$pr")"; ref="$(jq -r .head.ref <<<"$pr")"
   note "#$n ($ref): checking"
   # ready-for-staging is removed whenever a PR is blocked, so a PR carrying
@@ -594,6 +886,7 @@ prs() { local n o=""; for n in "$@"; do [ -n "$n" ] && o="$o${o:+, }#$n"; done; 
 close_if_open() { # $1 = batch PR, then the batch's PRs
   local bpr="$1" n; shift
   for n in "$@"; do
+    [ -z "${ISMAIN[$n]:-}" ] || continue # a PR into main stays open: it is the one released later
     [ "$(api "repos/$REPO/pulls/$n" --jq .state 2>/dev/null)" = open ] || continue
     comment "$n" "Merged into \`$BASE\` as part of batch #$bpr, so this PR is closed (its commits are on \`$BASE\`)."
     write -X PATCH "repos/$REPO/pulls/$n" -f state=closed >/dev/null
@@ -625,6 +918,7 @@ close_if_open() { # $1 = batch PR, then the batch's PRs
 # could go in, or staging moved: carry on one at a time), 3 the batch's CI
 # failed (test its PRs one at a time). Writes the PRs it dealt with to
 # $BATCH_OUT on the first line (0, 1, 3), then the reason (1).
+declare -A ISMAIN=() BROUGHT=() # batch: PRs into main, and the commit of each that went in
 process_batch() {
   local cands=("$@") picked=() n pr labels dir auth base stamp branch bpr bsha state tree_tested
   local merged_sha merged_at before runs fail="" failed_tests="" qa_log list renum=() out
@@ -632,6 +926,7 @@ process_batch() {
     [ "${#picked[@]}" -ge "$BATCH_SIZE" ] && break
     pr="$(api "repos/$REPO/pulls/$n")" || continue
     [ "$(jq -r .state <<<"$pr")" = open ] || continue
+    [ "$(jq -r '.base.ref // empty' <<<"$pr")" != "$MAIN" ] || [ "$ONE_PR_LIVE" = 1 ] || continue
     labels="$(jq -r '[.labels[].name] | join(" ")' <<<"$pr")"
     case " $labels " in *" $SOLO "*|*" $FIX "*|*" $BLOCKED "*) continue ;; esac
     [ "$(jq -r .head.repo.full_name <<<"$pr")" = "$REPO" ] || continue # a fork: renumbering could not push there
@@ -653,8 +948,26 @@ process_batch() {
     log "batch: could not clone"; rm -rf "$dir"; return 2
   fi
   local inb=() ref
+  QG_DIR="$dir" QG_AUTH="$auth"; b fetch -q origin "$MAIN" || true # bring_in works in the same clone
   for n in "${picked[@]}"; do
     pr="$(api "repos/$REPO/pulls/$n")"; ref="$(jq -r .head.ref <<<"$pr")"
+    if [ "$(jq -r '.base.ref // empty' <<<"$pr")" = "$MAIN" ]; then
+      # One PR into main: merged into the batch as into staging (bring_in); it stays open.
+      bring_in "$n" "$ref" batch; case $? in
+        0) ISMAIN[$n]=1 BROUGHT[$n]="$BROUGHT_SHA"; inb+=("$n")
+           if [ "$RENUMBERED" = 1 ]; then
+             renum+=("$n")
+             [ "$DRY_RUN" = 1 ] || comment "$n" "🔢 **Staging queue** ($(ist)): to test this PR in a batch, the queue renumbered its migrations past \`$BASE\`'s **on this branch** (\`${BROUGHT_SHA:0:7}\`; nothing of \`$BASE\` was merged into it):
+\`\`\`
+$RENUMBER_OUT
+\`\`\`
+**Session that owns this PR:** pull before pushing again."
+           fi ;;
+        4) note "batch: #$n left out (conflicts: $CONFLICTS); it keeps its place" ;;
+        *) note "batch: #$n left out (could not merge it this time)" ;;
+      esac
+      continue
+    fi
     b fetch -q origin "$ref" || { log "batch: #$n: could not fetch $ref"; continue; }
     if b merge -q --no-edit -m "Batch: merge #$n ($ref)" FETCH_HEAD >/dev/null 2>&1; then inb+=("$n"); continue; fi
     if [ "$(b diff --name-only --diff-filter=U)" != drizzle/meta/_journal.json ]; then
@@ -731,7 +1044,12 @@ $out
   fi
   merged_sha="$WRITE_OUT"
   try_write -X DELETE "repos/$REPO/git/refs/heads/$branch" >/dev/null || true
-  for n in "$bpr" "${inb[@]}"; do remove_label "$n" "$READY"; add_label "$n" "$TESTING"; done
+  for n in "$bpr" "${inb[@]}"; do
+    remove_label "$n" "$READY"
+    # A PR into main stays open: no label may leave it queued or with an old verdict.
+    [ -z "${ISMAIN[$n]:-}" ] || { remove_label "$n" "$FIX"; remove_label "$n" "$VERIFIED"; remove_label "$n" "$FAILED"; }
+    add_label "$n" "$TESTING"
+  done
   note "batch #$bpr ($list) merged into $BASE as ${merged_sha:0:7}"
   update_tracker "🧪 testing batch #$bpr ($list) on $SITE"
 
@@ -762,8 +1080,10 @@ $out
 
   for n in "$bpr" "${inb[@]}"; do remove_label "$n" "$TESTING"; done
   if [ -z "$fail" ]; then
-    for n in "$bpr" "${inb[@]}"; do add_label "$n" "$VERIFIED"; done
+    add_label "$bpr" "$VERIFIED"
     for n in "${inb[@]}"; do
+      if [ -n "${ISMAIN[$n]:-}" ]; then mark_verified "$n" "${BROUGHT[$n]}" "(Tested in batch #$bpr with $list.)"; continue; fi
+      add_label "$n" "$VERIFIED"
       comment "$n" "✅ **Staging queue** ($(ist)): verified on $SITE in batch #$bpr ($list) — CI on the combination and migrations passed, the deploy is live, the site kept answering and the guest QA tier passed. Signed-in QA and production stay with the session/owner."
     done
     note "batch #$bpr ($list) verified on $SITE"
@@ -779,7 +1099,7 @@ Failing checks:
 $failed_tests
 \`\`\`
 }
-$( [ "$CONTINUE_ON_FAIL" = 1 ] && echo "The queue goes on testing the next PRs; production waits for the fix." || echo "The queue is paused.") **Session whose change the failing checks point at:** branch from \`origin/$BASE\`, fix, and open a PR into \`$BASE\` titled \`Fix #$n: …\` with the label **\`$FIX\`**. If it is not this PR's, say so here."
+$( [ "$CONTINUE_ON_FAIL" = 1 ] && echo "The queue goes on testing the next PRs; production waits for the fix." || echo "The queue is paused.") **Session whose change the failing checks point at:** $( [ -n "${ISMAIN[$n]:-}" ] && echo "fix it on this same branch (the PR is still open — no new PR), push, and add the label **\`$FIX\`**" || echo "branch from \`origin/$BASE\`, fix, and open a PR into \`$BASE\` titled \`Fix #$n: …\` with the label **\`$FIX\`**"). If it is not this PR's, say so here."
   done
   note "batch #$bpr ($list) FAILED: $fail"
   close_if_open "$bpr" "${inb[@]}"
@@ -819,7 +1139,8 @@ $(known_block "$fails")" >/dev/null
 # ---------------------------------------------------------------- main
 check_write_access
 ensure_labels
-note "queue started (base $BASE, site $SITE$([ "$DRY_RUN" = 1 ] && echo ', DRY RUN'))"
+ONE_PR_LIVE="$(one_pr_live)"
+note "queue started (base $BASE, site $SITE$([ "$DRY_RUN" = 1 ] && echo ', DRY RUN'); PRs into $MAIN (one PR to production): $([ "$ONE_PR_LIVE" = 1 ] && echo taken || echo "not yet — $MAIN has no scripts/prod-db/staging-gate.sh"))"
 processed=0 rc=0
 while [ "$processed" -lt "$MAX_PRS" ]; do
   paused="$(pause_issue)"

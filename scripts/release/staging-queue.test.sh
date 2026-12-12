@@ -460,5 +460,78 @@ check "tells #7 the queue goes on" called 'issues/7/comments body=.*The queue go
 check "does not say paused" eval '! said "PAUSED — #7"'
 end_case
 
+# One PR from CI to production (owner, 12-Dec-2026): PRs into main stay open;
+# the queue merges their head into staging by a push, never staging into them.
+# REMOTE1: main has 0000_init; staging = main + 0001_tax (not released) + app.txt "staging".
+REMOTE1="$WORK/one.git" SEED1="$WORK/seed1"
+git init -q --bare "$REMOTE1"; git init -q -b main "$SEED1"
+s1() { git -C "$SEED1" -c user.name=t -c user.email=t@t "$@"; }
+j1() { mkdir -p "$SEED1/drizzle/meta"
+  jq -n '{version:"7",dialect:"postgresql",entries:[$ARGS.positional|to_entries[]|{idx:(.value[0:4]|tonumber),version:"7",when:(1000+(.value[0:4]|tonumber)),tag:.value,breakpoints:true}]}' \
+    --args "$@" > "$SEED1/drizzle/meta/_journal.json"; }
+j1 0000_init; echo init > "$SEED1/drizzle/0000_init.sql"; echo base > "$SEED1/app.txt"; echo a > "$SEED1/a.txt"
+s1 add -A; s1 commit -qm base
+s1 switch -qc staging; j1 0000_init 0001_tax; echo tax > "$SEED1/drizzle/0001_tax.sql"; echo staging > "$SEED1/app.txt"
+s1 add -A; s1 commit -qm "not released yet"
+s1 switch -qc feature/m main; j1 0000_init 0001_topups; echo '-- 0001_topups' > "$SEED1/drizzle/0001_topups.sql"
+s1 add -A; s1 commit -qm "feature with a migration"
+s1 switch -qc feature/n main; echo n > "$SEED1/n.txt"; s1 add -A; s1 commit -qm "feature without one"
+s1 switch -qc feature/c main; echo mine > "$SEED1/app.txt"; s1 commit -qam "conflicts with staging"
+s1 push -q "$REMOTE1" main staging feature/m feature/n feature/c
+M_SHA="$(s1 rev-parse feature/m)" N_SHA="$(s1 rev-parse feature/n)" C_SHA="$(s1 rev-parse feature/c)" ST1="$(s1 rev-parse staging)"
+one_pr() { # $1 PR, $2 branch, $3 sha → routes for one PR into main
+  echo "GET repos/acme/shop/pulls?state=open* 200 [{\"number\":$1,\"draft\":false,\"title\":\"One $1\",\"base\":{\"ref\":\"main\"},\"head\":{\"sha\":\"$3\",\"ref\":\"$2\"},\"updated_at\":\"2026-12-12T12:00:00Z\",\"labels\":[{\"name\":\"ready-for-staging\"}]}]
+GET repos/acme/shop/pulls/$1 200 {\"number\":$1,\"state\":\"open\",\"base\":{\"ref\":\"main\"},\"head\":{\"sha\":\"$3\",\"ref\":\"$2\",\"repo\":{\"full_name\":\"acme/shop\"}},\"labels\":[{\"name\":\"ready-for-staging\"}],\"mergeable\":true}
+GET repos/acme/shop/commits/$3/check-runs* 200 {\"check_runs\":[{\"id\":1,\"name\":\"test\",\"status\":\"completed\",\"conclusion\":\"success\",\"app\":{\"slug\":\"github-actions\"}},{\"id\":2,\"name\":\"prod-db\",\"status\":\"completed\",\"conclusion\":\"failure\",\"app\":{\"slug\":\"github-actions\"}}]}"
+}
+
+run_case one-pr-renumbers-own-branch "$(one_pr 11 feature/m "$M_SHA")" QUEUE_GIT_URL="$REMOTE1" QUEUE_ONE_PR=1
+check "exits 0" exits 0
+check "ignores the red prod-db check" eval '! said "blocked"'
+check "pushes the renumbering to the PR's branch" eval '[ "$(git -C "$REMOTE1" rev-parse feature/m)" != "$M_SHA" ]'
+check "numbers it past staging" eval 'git -C "$REMOTE1" show feature/m:drizzle/0002_topups.sql >/dev/null 2>&1'
+check "takes nothing of staging" eval '! git -C "$REMOTE1" show feature/m:drizzle/0001_tax.sql >/dev/null 2>&1'
+check "journal has a gap, not staging's entry" eval '[ "$(git -C "$REMOTE1" show feature/m:drizzle/meta/_journal.json | jq -r "[.entries[].tag]|join(\",\")")" = 0000_init,0002_topups ]'
+check "does not touch staging" eval '[ "$(git -C "$REMOTE1" rev-parse staging)" = "$ST1" ]'
+check "tells the PR" called '^POST repos/acme/shop/issues/11/comments body=.*renumbered them past `staging`.s \*\*on this branch\*\*'
+check "leaves it queued" not_called '^DELETE repos/acme/shop/issues/11/labels/ready-for-staging'
+end_case
+
+run_case one-pr-merged-then-fails "$(one_pr 12 feature/n "$N_SHA")
+GET repos/acme/shop/actions/runs?head_sha=* 200 {\"workflow_runs\":[{\"id\":1,\"name\":\"CI\",\"event\":\"push\",\"status\":\"completed\",\"conclusion\":\"success\"}]}" QUEUE_GIT_URL="$REMOTE1" QUEUE_ONE_PR=1
+check "exits 1 (paused)" exits 1
+check "pushes a merge onto staging" eval '[ "$(git -C "$REMOTE1" rev-parse staging^1)" = "$ST1" ] && [ "$(git -C "$REMOTE1" rev-parse staging^2)" = "$N_SHA" ]'
+check "names the PR in the merge" eval 'git -C "$REMOTE1" log -1 --format=%s staging | grep -q "Merge pull request #12 from feature/n into staging"'
+check "leaves the PR branch alone" eval '[ "$(git -C "$REMOTE1" rev-parse feature/n)" = "$N_SHA" ]'
+check "never merges the PR through GitHub" not_called '^PUT repos/acme/shop/pulls/12/merge'
+check "never closes it" not_called '^PATCH repos/acme/shop/pulls/12'
+check "labels it testing" called '^POST repos/acme/shop/issues/12/labels labels\[\]=staging-testing'
+check "says it stays open" called '^POST repos/acme/shop/issues/12/comments body=.*This PR stays open'
+check "labels it failed" called '^POST repos/acme/shop/issues/12/labels labels\[\]=staging-failed'
+check "asks for the fix on the same branch" called '^POST repos/acme/shop/issues/12/comments body=.*on this same branch'
+check "sets no verified status" not_called '^POST repos/acme/shop/statuses/'
+end_case
+
+run_case one-pr-conflict "$(one_pr 13 feature/c "$C_SHA")" QUEUE_GIT_URL="$REMOTE1" QUEUE_ONE_PR=1
+check "exits 0" exits 0
+check "blocks it" called '^POST repos/acme/shop/issues/13/labels labels\[\]=staging-blocked'
+check "says not to merge staging in" called '^POST repos/acme/shop/issues/13/comments body=.*do \*\*not\*\* merge `staging` into this branch'
+check "names the file" called 'conflict in: app.txt'
+check "pushes nothing" eval '[ "$(git -C "$REMOTE1" rev-parse feature/c)" = "$C_SHA" ]'
+end_case
+
+git -C "$REMOTE1" update-ref refs/heads/staging "$ST1" # undo one-pr-merged-then-fails' push
+run_case one-pr-dry-run "$(one_pr 12 feature/n "$N_SHA")" QUEUE_GIT_URL="$REMOTE1" QUEUE_ONE_PR=1 DRY_RUN=1
+check "exits 0" exits 0
+check "writes nothing" not_called "$WRITES"
+check "reports the clean merge" said "DRY RUN: #12 (${N_SHA:0:7}) merges cleanly into staging"
+check "pushes nothing" eval '[ "$(git -C "$REMOTE1" rev-parse staging)" = "$ST1" ]'
+end_case
+
+run_case one-pr-not-live-yet "$(one_pr 12 feature/n "$N_SHA")" QUEUE_GIT_URL="$REMOTE1" DRY_RUN=1
+check "says main lacks the gate" said "not yet — main has no scripts/prod-db/staging-gate.sh"
+check "does not take the PR into main" eval '! said "DRY RUN: #12"'
+end_case
+
 echo "$passed passed, $failed failed"
 [ "$failed" = 0 ]

@@ -15,16 +15,20 @@ const journal = JSON.parse(readFileSync("drizzle/meta/_journal.json", "utf8")) a
 const entries = journal.entries;
 
 describe("migration journal", () => {
-  it("numbers the entries 0, 1, 2, … with the number at the front of each tag", () => {
+  // Since 12-Dec-2026 (one PR from CI to production, docs/staging-queue/README.md)
+  // numbers are taken past staging's, and main skips the numbers of work that
+  // stays on staging (not-for-production). So gaps are allowed; order is not.
+  it("gives each entry the number at the front of its tag, in increasing order", () => {
     entries.forEach((e, i) => {
-      expect(e.idx, e.tag).toBe(i);
-      expect(e.tag.slice(0, 4), e.tag).toBe(String(i).padStart(4, "0"));
+      expect(e.tag, e.tag).toMatch(/^\d{4}_/);
+      expect(e.idx, e.tag).toBe(Number(e.tag.slice(0, 4)));
+      if (i > 0) expect(e.idx, `${e.tag} after ${entries[i - 1].tag}`).toBeGreaterThan(entries[i - 1].idx);
     });
   });
 
   it("gives every migration a later timestamp than the one before it", () => {
     const backwards = entries.slice(1).filter((e, i) => e.when <= entries[i].when);
-    expect(backwards.map((e) => `${e.tag} (${e.when}) is not after ${entries[e.idx - 1].tag} (${entries[e.idx - 1].when})`)).toEqual([]);
+    expect(backwards.map((e) => { const p = entries[entries.indexOf(e) - 1]; return `${e.tag} (${e.when}) is not after ${p.tag} (${p.when})`; })).toEqual([]);
   });
 
   it("lists every migration file, and no file that is not there", () => {

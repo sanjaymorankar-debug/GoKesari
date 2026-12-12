@@ -12,24 +12,91 @@ one on test.gokesari.com before it merges the next. Nobody has to watch it.
 Files: `.github/workflows/staging-queue.yml`, `scripts/release/staging-queue.sh`,
 `scripts/release/staging-queue-qa.sh`.
 
+## One PR from CI to production (owner, 12-Dec-2026)
+
+> "Next work will get a new PR number, and that PR number will be used from
+> CI, staging, and production." — the owner, 12-Dec-2026.
+
+A change keeps **one pull request number** end to end. Before, it had two or
+more: a PR into `staging` (e.g. #845), then a release PR into `main` with
+cherry-picks (#846). Now:
+
+| Stage | What happens to the **same** PR |
+|---|---|
+| CI | The PR is opened **into `main`**. CI runs on it as before. |
+| Staging | Label it **`ready-for-staging`**. The queue merges the PR's head into `staging` itself (a merge commit it pushes; **no second PR**), waits for the deploy of test.gokesari.com, runs the post-deploy check and the guest QA tier, then labels the PR **`staging-verified`** — or `staging-blocked` / `staging-failed` with a comment. **The PR stays open.** |
+| Production database | `staging-verified` starts the "Production database" check (`prod-db`). It applies the PR's migrations to production, only if the PR is staging-verified on its current head commit and not labelled `not-for-production`. Until then the check is red and production is untouched. |
+| Production | In the release window, the **same PR is merged into `main`**. The server deploys gokesari.com; the Post-deploy check runs and **comments the live time on the PR** (label `live-on-production`). |
+| Not for production | Label **`not-for-production`** and say in a PR comment that it is for testing only. It can still go through staging; it must **never** be merged into `main` (its `prod-db` check stays red). Remove the label once the owner approves it for production. |
+
+Why the PR targets `main`: GitHub closes a PR when it is merged, so the one
+PR that lives from CI to production has to be the one into `main`; staging
+only receives its commits.
+
+**Never merge `staging` into a PR branch** (also not to resolve a conflict):
+`staging` holds work still in testing, some of it `not-for-production`, and
+it would reach production with your PR. The queue never does either (see
+"Migration numbers" and "Conflicts" below).
+
+### Switch-over
+
+The queue takes PRs into `main` only once `main` has
+`scripts/prod-db/staging-gate.sh`, the production gate (this change, after
+its own release). Before that, `main`'s "Production database" check would
+migrate production as soon as a PR into `main` is opened. The queue's run
+summary says which it is ("PRs into main (one PR to production): taken / not
+yet"). Until then, and for PRs already open into `staging`, the old flow
+below still works unchanged; release PRs from `staging` or `release/*`
+branches pass the gate as before.
+
 ## For every session (the only rule)
 
-1. Finish the work on a branch and open the PR into `staging`.
-2. Add the label **`ready-for-staging`**.
-3. **Do not merge it yourself.** The queue merges it, tests it and comments the
-   result on the PR (times in IST).
-
+1. Finish the work on a branch **from `origin/main`** and open the PR **into
+   `main`**. Say in the PR body whether it is meant for production.
+2. Add the label **`ready-for-staging`** (and **`not-for-production`** too if
+   it is for testing only, with a comment saying so).
+3. **Do not merge it yourself** — not into `staging`, and not into `main`
+   before it is `staging-verified`. The queue merges it into `staging`,
+   tests it and comments the result on the PR (times in IST).
 4. **Stay subscribed to the PR until it is `staging-verified`** and act on the
    queue's comments yourself, without asking the owner:
    - `staging-blocked` → fix on the same branch, push, add `ready-for-staging`
      again;
-   - `staging-failed` → new branch from `origin/staging`, fix, open a PR into
-     `staging` titled `Fix #<n>: …` labelled `staging-fix` (don't merge it),
-     and stay on that PR the same way. The failure comment lists the failing
-     checks and links the run.
+   - `staging-failed` → fix it **on the same branch** (the PR is still open;
+     no `Fix #<n>` PR), push, and add **`staging-fix`**. The queue merges the
+     new commits into `staging` and tests them before anything else. The
+     failure comment lists the failing checks and links the run.
+5. **Production**: once it is `staging-verified` and the "Production
+   database" check is green, the PR is merged into `main` in the release
+   window (23.00 IST, or when the owner says release now), one release at a
+   time (CLAUDE.md, DEPLOYMENT.md §3). Then wait for the Post-deploy check;
+   it comments the live time on the PR.
+6. **New commits after `staging-verified`** (a review fix, say) are not on
+   staging: the PR loses its green `prod-db` check. Add `ready-for-staging`
+   again; the queue tests just the new commits.
 
 A PR that is still being worked on simply has no label; the queue ignores it.
 `staging-hold` keeps a labelled PR out of the queue for now.
+
+### Old flow (PRs into `staging`, until none is left)
+
+PRs already open into `staging` are still merged and tested as before; a
+`staging-failed` one is fixed by a new PR into `staging` titled `Fix #<n>: …`
+labelled `staging-fix`, and it reaches production through a release PR
+(staging → main or a `release/*` branch). Don't open new PRs into `staging`
+once the one-PR flow is live.
+
+### Conflicts with staging
+
+A PR into `main` can conflict with work that is only on `staging`. The queue
+then labels it `staging-blocked` and says where. Don't merge `staging` in:
+- the conflicting change is already on `main` → merge `origin/main` into
+  your branch and resolve it there;
+- it is only on `staging` (another PR still in testing) → wait until that PR
+  reaches `main`, or build on that PR's branch (merge it into yours and say
+  so on your PR: yours then carries it to production too, so it can only be
+  released with or after it);
+- only `drizzle/meta/_journal.json` → see "Migration numbers".
 
 ## What the queue does with each PR
 
@@ -39,7 +106,7 @@ Oldest PR first (lowest number; `staging-fix` PRs go before everything):
 |---|---|
 | 1. Checks | the PR's CI (GitHub Actions) is green. If the branch is behind `staging`, the queue updates it and waits for CI again, so what was tested is what lands. **Except (option A, see "Speed" below):** if nothing `staging` gained since the PR branched off changes a file the PR changes, they don't both change `drizzle/`, and staging's own push runs on its head passed, the PR is merged as it is. Staging's CI on the merge (step 4) then tests the two together. |
 | 2. Staging idle | no other push-triggered workflow is still running on `staging`. |
-| 3. Merge | merge commit into `staging`; the PR gets `staging-testing`. |
+| 3. Merge | merge commit into `staging`; the PR gets `staging-testing`. A PR into `main`: the queue merges its head in a scratch clone and pushes the merge commit to `staging` (the PR stays open, no update of its branch: CI on the PR has tested it against `main`, and staging's push CI in step 4 tests it with `staging`). A PR whose head is already on `staging` is tested again without a new merge. |
 | 4. Staging runs | every **push run of the merge commit** (CI on staging, "Test database" migration, app builds) passes. Runs on the same commit that the push did not start — the CI of an open `staging` → `main` release PR, or a hand-run tool such as "Sandbox payment" — are not counted, so an open release PR no longer holds the queue (it did on 7 Nov 2026, #363). |
 | 5. Deploy | test.gokesari.com serves a build made after the merge (the build version in `/sw.js` changes). Since 17-Nov-2026 the server's `gk-deploy` agent builds it, about 5 minutes after the merge (Hostinger's auto-deploy before that). If no new build shows within 30 minutes, look at `sudo gk-deploy status` and `journalctl -u gk-deploy` on the server. |
 | 6. Site answers | `scripts/release/post-deploy-check.sh` — 3 healthy rounds, 45 s apart. |
@@ -47,7 +114,11 @@ Oldest PR first (lowest number; `staging-fix` PRs go before everything):
 
 Then:
 
-- **passed** → `staging-verified`, and the next PR starts at once. The
+- **passed** → `staging-verified`, and the next PR starts at once. A PR into
+  `main` also gets the commit status **`staging-queue/verified`** on the
+  commit that was tested (the production gate reads it; the queue's comment
+  ends with the same mark as a fallback), and a comment saying what comes
+  next for production. The
   exception is a run that has been going for **4 hours**: it starts no new
   PR and hands over. The next run carries on, started by a push to `staging`,
   a label, or the hourly schedule. GitHub stops a run at 350 minutes, and one
@@ -56,8 +127,9 @@ Then:
   (seconds) changes the 4 hours;
 - **failed** → `staging-failed`, a **"Staging queue paused"** issue is opened
   and nothing else is merged. The comment on the PR tells the owning session
-  what failed and how to fix it; the session opens the fix PR labelled
-  **`staging-fix`**, the queue merges and tests only fixes while paused, and
+  what failed and how to fix it; the session pushes the fix to the same PR
+  (old flow: opens a fix PR) labelled **`staging-fix`**, the queue merges and
+  tests only fixes while paused, and
   closes the pause issue itself when one passes — no owner step. If the owning
   session has already ended, the pause issue (GitHub e-mails it) is the cue to
   tell any GoKesari session "fix the staging queue failure". If the
@@ -81,8 +153,63 @@ Then:
 
 ## Migration numbers
 
-`tests/unit/migration-journal.test.ts` wants the Drizzle journal contiguous:
-entry *i* is `drizzle/NNNN_….sql` with NNNN = *i*. A PR cannot reserve a
+`tests/unit/migration-journal.test.ts` wants each journal entry's `idx` to be
+the number at the front of its tag (`drizzle/NNNN_….sql`), numbers and `when`
+strictly increasing. Since 12-Dec-2026 **gaps are allowed**: numbers are taken
+past **staging's** newest, and `main` skips the numbers of work that stays on
+staging (`not-for-production`, or not released yet). Staging itself has no gaps.
+
+### One-PR flow (PRs into `main`)
+
+Number a new migration after **`origin/staging`'s** newest, not `main`'s.
+If another PR took the number first, the queue fixes it **on your branch**
+without merging staging into it:
+
+1. in a scratch clone it runs
+   `scripts/db/renumber-migrations.mjs --past <staging> --since origin/main --check`;
+2. if your migrations' numbers or `when` are not past staging's, it runs the
+   same without `--check` on your branch: your `.sql` files (and your
+   snapshot / rollback scripts) get the next free numbers, your journal keeps
+   `main`'s entries plus yours (with a gap where staging has others);
+3. it commits and pushes that to your branch, comments what it renumbered
+   (🔢), and leaves the PR queued: its CI runs again and the next queue run
+   merges it. **Pull before pushing again.**
+
+When the queue then merges your PR into `staging`, the journal conflict (both
+sides appended an entry) is resolved by joining the two lists
+(`renumber-migrations.mjs HEAD --branch MERGE_HEAD`, which changes no number).
+Locally:
+
+```bash
+git fetch origin staging main
+node scripts/db/renumber-migrations.mjs --past origin/staging --since origin/main   # --check / --dry-run to preview
+git commit -m "Renumber migrations past staging"
+```
+
+### A migration that waited on staging
+
+The migrator applies only migrations **newer than the newest one a database
+has recorded** and skips older ones without an error (D-99, 24 Oct 2026).
+With one PR per change, a PR verified on staging can wait (not approved, or
+`not-for-production`) while newer migrations are released. When it is
+approved later, its migration is older than production's newest and would
+be skipped there. The "Production database" check catches this
+(`scripts/prod-db/newer-than-prod.sh`) and stops before touching production.
+The way out, on the same PR:
+
+1. keep the old migration as it is (staging has applied it);
+2. add a **new** migration, numbered past staging's newest, that does the
+   same work **idempotently** (`CREATE TABLE IF NOT EXISTS`,
+   `ADD COLUMN IF NOT EXISTS`, `DO $$ … IF NOT EXISTS … $$` for constraints);
+3. put `-- superseded-by: <new tag>` in the old migration's SQL (a comment
+   changes its hash, which staging already recorded — harmless, the migrator
+   only looks at `when`);
+4. push and add `ready-for-staging`. Staging runs the new one as a no-op;
+   production skips the old one and runs the new one.
+
+### Old flow (PRs into `staging`)
+
+A PR cannot reserve a
 number, so PRs opened at the same time all take the next free one. Whichever
 lands first keeps it; every other one then conflicts on
 `drizzle/meta/_journal.json`. On 24–25 Nov 2026, PAY-2 (#531) had to be
@@ -120,8 +247,10 @@ node scripts/db/renumber-migrations.mjs origin/staging  # add --dry-run to previ
 git commit --no-edit
 ```
 
-The live status is the issue labelled **`staging-queue-tracker`** (open PRs,
-their place and state, recently verified PRs, all times IST). It is an issue,
+The live status is the issue labelled **`staging-queue-tracker`**: one row
+per open PR with its state on staging **and** on production ("🚀 ready:
+merge this PR", "🚫 testing only", "– waits for staging"), the PRs released
+to production lately, and the old flow's verified PRs, all times IST. It is an issue,
 not a file, so updating it never triggers another deploy.
 
 ## Speed: option A (owner's choice, 20-Nov-2026)
@@ -246,8 +375,10 @@ that testing." So with `QUEUE_CONTINUE_ON_FAIL=1` (the workflow's default):
 
 ## What it does not do
 
-- **Production.** `staging` → `main` stays the owner's approval and the
-  one-release-at-a-time rule in CLAUDE.md / DEPLOYMENT.md §3.
+- **Production.** The queue never merges into `main`. Merging the verified PR
+  into `main` stays a release step: the owner's approval (release window,
+  `not-for-production`) and the one-release-at-a-time rule in CLAUDE.md /
+  DEPLOYMENT.md §3.
 - **Signed-in QA.** The signed-in tier needs the staging accounts' e-mailed
   sign-in codes, which a GitHub runner cannot read. Run it from a Claude
   session (`gokesari-qa` agent, `gokesari-qa-signin`) after a PR is verified.
@@ -265,7 +396,10 @@ therefore uses a personal token:
    - Repository access: only `sanjaymorankar-debug/gokesari`.
    - Permissions: **Contents** read and write, **Pull requests** read and
      write, **Issues** read and write, **Actions** read, **Commit statuses**
-     read (Metadata read is added automatically).
+     **read and write** (since 12-Dec-2026: the `staging-queue/verified`
+     status on a verified PR; until it has write, the run warns and the
+     production gate reads the mark at the end of the queue's comment
+     instead) (Metadata read is added automatically).
    - Expiry: up to 1 year; note the date.
 2. Repository → Settings → Secrets and variables → Actions → New repository
    secret: name **`STAGING_QUEUE_TOKEN`**, value the token.
@@ -281,15 +415,21 @@ access …": renew the token with the permissions above and update the secret.
 `gh` (403 / 422 answers, dry runs, the 7 Nov 2026 runs of `f971899` with
 the release PR's CI still running — `scripts/release/fixtures/` — and when
 option A merges a behind PR as it is or updates it, and a journal-only
-conflict renumbered against a local bare repository; nothing goes to GitHub).
+conflict renumbered against a local bare repository, and the one-PR flow: a
+PR into `main` renumbered on its own branch, merged into staging by a push
+and left open, a conflict, a dry run, and the switch-over; nothing goes to
+GitHub).
 `tests/unit/renumber-migrations.test.ts` covers the renumbering script itself.
 CI runs it in the
 `scope` job; locally it needs bash 4+ and jq (macOS: `brew install bash jq`).
 
 ## Triggers
 
-A PR labelled `ready-for-staging` / `staging-fix`, and every push to
-`staging`. Once this workflow is also on `main` (it travels with the next
+A PR into `main` or `staging` labelled `ready-for-staging` / `staging-fix`
+(for PRs into `main` once this workflow is on `main`), and every push to
+`staging`. A dry run started by hand on another branch (Actions → Staging
+queue → Run workflow → that branch, dry run ticked) runs that branch's
+queue scripts, to try a change of the queue itself. Once this workflow is also on `main` (it travels with the next
 production release): an hourly safety net, closing a pause issue, and
 Actions → Staging queue → Run workflow (with a dry-run option). Only one queue
 run works at a time; it keeps going until nothing is left.
