@@ -97,10 +97,13 @@ export async function kycRequestJson(
     clearTimeout(timer);
 
     if (response.status === 401 || response.status === 403 || response.status === 406) {
-      // 406 is Gridlines' "IP not whitelisted".
+      // 406 is Gridlines' "IP not whitelisted". The vendor's own code says which (Cashfree: ip_validation_failed,
+      // authentication_failed, …): kept, so the admin sees it next to config_auth_failed.
+      const refusal = await readRefusal(response);
       throw new KycConfigError(
         "auth_failed",
-        `Vendor refused our credentials or server address (HTTP ${response.status}).`,
+        `Vendor refused our credentials or server address (HTTP ${response.status}${refusal.text ? `, ${refusal.text}` : ""}).`,
+        refusal.code,
       );
     }
     if (isRetryableStatus(response.status) && !answerStatuses.includes(response.status)) {
@@ -152,4 +155,30 @@ export async function kycGetBytes(url: string, options: KycHttpOptions, maxBytes
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** A word with a digit in it (a number, an id) becomes "[number]", so a vendor message can be logged. */
+function maskDigits(text: string): string {
+  return text.replace(/[A-Za-z0-9-]*\d[A-Za-z0-9-]*/g, "[number]").slice(0, 160);
+}
+
+/**
+ * The vendor's `code` (or `type`) and `message` from a refusal body, numbers masked. `code` is kept only when it
+ * looks like an error code (letters, digits, "_", at most 60) — never free text that could hold personal data.
+ */
+export async function readRefusal(response: Response): Promise<{ code: string | null; text: string | null }> {
+  let body: unknown = null;
+  try {
+    body = JSON.parse(await response.text());
+  } catch {
+    return { code: null, text: null };
+  }
+  if (typeof body !== "object" || body === null || Array.isArray(body)) return { code: null, text: null };
+  const b = body as Record<string, unknown>;
+  const pick = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  const raw = pick(b.code) ?? pick(b.error_code) ?? pick(b.type);
+  const code = raw && /^[A-Za-z][A-Za-z0-9_]{0,59}$/.test(raw) ? raw.toLowerCase() : null;
+  const message = pick(b.message);
+  const text = [code ? `code ${code}` : null, message ? `"${maskDigits(message)}"` : null].filter(Boolean).join(", ");
+  return { code, text: text || null };
 }

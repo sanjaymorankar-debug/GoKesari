@@ -95,7 +95,7 @@ export function riderKycAdminReason(code: string | null | undefined, provider: s
   if (code === "config_environment_mismatch") {
     return "KYC settings refused on this site (KYC_PROVIDER / KYC_ENV / keys don't match the host). Fix the settings, then use Resend link.";
   }
-  if (code === "config_auth_failed") return "The KYC provider refused our keys (or DigiLocker is not enabled on the Sandbox account). Fix, then Resend link.";
+  if (code === "config_auth_failed" || code.startsWith("config_auth_failed:")) return "The KYC provider refused our keys (or DigiLocker is not enabled on the Sandbox account). Fix, then Resend link.";
   if (code.startsWith("config_")) return `KYC provider set-up problem (${code}). Fix the settings, then Resend link.`;
   if (code.startsWith("vendor_")) return `KYC provider not answering (${code}). The check retries when the partner opens the page; or Resend link.`;
   return riderKycReason(code);
