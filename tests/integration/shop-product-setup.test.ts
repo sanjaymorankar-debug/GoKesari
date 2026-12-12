@@ -88,7 +88,9 @@ async function xlsx(rows: (string | number | null)[][], headers: readonly string
   const sheet = workbook.addWorksheet("Products");
   sheet.addRow([...headers]);
   for (const [code, include, shopMrp, price, stock] of rows) {
-    sheet.addRow([code, "cat", "tampered name", "brand", "1 pack", "pack", 1, include, shopMrp, price, stock]);
+    // P99999 has no name or unit, so it stays an unknown-ID error; any other unknown ID is added as the shop's own product (12-Dec-2026).
+    const blank = code === "P99999";
+    sheet.addRow([code, "cat", blank ? null : "tampered name", "brand", "1 pack", blank ? null : "pack", 1, include, shopMrp, price, stock]);
   }
   return Buffer.from(await workbook.xlsx.writeBuffer());
 }
@@ -398,6 +400,18 @@ describe("Excel and CSV", () => {
     expect(await statusOf(shop.id, tea.id)).toBe("LIVE");
     await setListingPaused(shop.id, shopProductId, true, owner);
     expect(await customerSees(shop.id)).toEqual(["Biscuits"]);
+  });
+
+  it("adds an unknown Product ID with a name and unit as the shop's own new product", async () => {
+    const { owner, shop, category } = await setup();
+    await chooseCategories(shop.id, [category.id], owner);
+    const view = await imported(shop.id, owner, [["OWN-1", "Yes", null, 1, 5]]);
+    expect(view.errorCount).toBe(0);
+    const [created] = await db.select().from(products).where(eq(products.name, "tampered name 1 pack"));
+    expect(created).toBeDefined();
+    const [listing] = await db.select().from(shopProducts).where(eq(shopProducts.productId, created.id));
+    expect(listing.shopId).toBe(shop.id);
+    expect(listing.onlineStock).toBe(5);
   });
 
   it("explains unknown IDs, duplicates and bad values; imports valid rows; the error file re-uploads", async () => {
