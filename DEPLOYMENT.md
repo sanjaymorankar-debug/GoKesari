@@ -208,9 +208,33 @@ WireGuard): `gk-deploy status`, `gk-deploy now <site>` (rebuild now),
 Until 17-Nov-2026 Hostinger built and restarted each site from its branch; its
 Node.js apps stay as idle fallbacks until 1-Dec-2026 and serve no traffic.
 
-Promotion is a merge of `staging` into `main`, which is also the human approval
-gate. Give each environment its **own database** and its own Cashfree keys — use
-Cashfree sandbox keys on staging so no real money moves.
+Promotion is the merge of a change's own PR into `main`, which is also the
+human approval gate (since 12-Dec-2026; before, a merge of `staging` or of a
+`release/*` branch of cherry-picks). Give each environment its **own
+database** and its own Cashfree keys — use Cashfree sandbox keys on staging so
+no real money moves.
+
+### One PR from CI to production (12-Dec-2026)
+
+Every change keeps **one PR number** from CI through test.gokesari.com to
+gokesari.com ([docs/staging-queue/README.md](docs/staging-queue/README.md),
+"One PR from CI to production"):
+
+1. The PR is opened **into `main`** (branch from `origin/main`); CI runs on it.
+2. Label **`ready-for-staging`**: the "Staging queue" workflow merges the PR's
+   head into `staging` by a push (no second PR), tests it on
+   test.gokesari.com and labels the same PR **`staging-verified`** (or
+   `staging-blocked` / `staging-failed`). The PR stays open.
+3. `staging-verified` runs the **"Production database"** check (`prod-db`),
+   which applies the PR's migrations to production. It refuses (red) a PR
+   that is not verified on its current head commit, or that is labelled
+   **`not-for-production`** (testing only; never merged into `main`).
+4. In the release window the **same PR is merged into `main`** (below); the
+   Post-deploy check comments the live time on it.
+
+Never merge `staging` into a PR branch: it holds work that is not released.
+Old-flow PRs into `staging` and release PRs from `staging` / `release/*` still
+work until none is left.
 
 ### Into staging: the staging queue
 
@@ -230,14 +254,17 @@ The server's deploy agent runs one deploy at a time, but a release is only done
 once it is checked, so:
 
 1. Before merging into `main`, check that no other release is in flight: no
-   other staging → main PR being merged, and gokesari.com serving `main`'s
+   other PR being merged into `main`, and gokesari.com serving `main`'s
    head with no deploy running (`sudo gk-deploy status`, or `/sw.js`'s
    `VERSION` against `main`).
-2. Wait for the release PR's **"Production database"** check to be green: it
-   applied the PR's migrations to production (automatic since 25-Nov-2026,
-   after two outages that day from code going live without them). Never
-   merge while it is red, pending or missing.
-3. Merge **one** release.
+2. The PR is **`staging-verified`** and **not** labelled `not-for-production`,
+   and its **"Production database"** check is green: it applied the PR's
+   migrations to production (automatic since 25-Nov-2026, after two outages
+   that day from code going live without them; since 12-Dec-2026 only for a
+   staging-verified PR). Never merge while it is red, pending or missing.
+3. Merge **one** PR — the change's own PR (merge commit; no squash, so the
+   commits are the ones staging tested). Several verified PRs go one after
+   another, each checked below before the next.
 4. Wait for the post-deploy check below to pass before the next merge into
    `main`, even a docs-only one (it still rebuilds the site).
 
@@ -251,7 +278,9 @@ every push to `main`:
   in a row, 45 s apart;
 - it fails if that hasn't happened 10 minutes later, and GitHub e-mails the
   person who pushed;
-- it also warns when the push came less than 10 minutes after the previous one.
+- it also warns when the push came less than 10 minutes after the previous one;
+- then it comments on the merged PR: "🚀 Live on gokesari.com since …" with the
+  build (label `live-on-production`), or that the check failed.
 
 The same check runs by hand, from any machine:
 

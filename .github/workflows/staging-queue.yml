@@ -2,12 +2,17 @@
 # each one on test.gokesari.com before the next (docs/staging-queue/README.md,
 # logic in scripts/release/staging-queue.sh).
 #
+# One PR from CI to production (owner, 12-Dec-2026): PRs are opened into
+# `main` and stay open; the queue merges a labelled PR's head into `staging`
+# itself (a push, no second PR), tests it, and labels the same PR
+# staging-verified. Old-flow PRs into `staging` are still handled as before.
+#
 # Sessions label their PR `ready-for-staging` instead of merging it. Every
 # trigger below starts the same scan; only one run works at a time (the
 # concurrency group), and a run keeps going until the queue is empty, so a PR
 # labelled while another is being tested simply waits its turn.
 #
-#   pull_request labeled   a PR into staging got ready-for-staging / staging-fix
+#   pull_request labeled   a PR into main (or staging) got ready-for-staging / staging-fix
 #   push to staging        something landed on staging (incl. the queue's own merges)
 #   issues closed          a "Staging queue paused" issue was closed  ┐ only once this
 #   schedule (hourly)      safety net if a trigger was missed         │ file is on main
@@ -17,13 +22,14 @@
 # merges made with the default GITHUB_TOKEN start no workflows, so staging's CI
 # and the "Test database" migration would not run.
 #
-# Production is untouched: staging → main stays the owner's approval (CLAUDE.md).
+# Production is untouched: merging the verified PR into main stays a release
+# step (CLAUDE.md); the queue never merges into main.
 name: Staging queue
 
 on:
   pull_request:
     types: [labeled]
-    branches: [staging]
+    branches: [staging, main]
   push:
     branches: [staging]
   issues:
@@ -33,12 +39,14 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: Only report what would be merged (writes nothing)
+        description: Only report what would be merged (writes nothing). A dry run started on another branch runs that branch's queue scripts.
         type: boolean
         default: false
 
+# A dry run writes nothing: it gets a group of its own, so it can never cancel
+# a real run waiting in the queue's group.
 concurrency:
-  group: staging-queue
+  group: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && format('staging-queue-dry-{0}', github.run_id) || 'staging-queue' }}
   cancel-in-progress: false
 
 permissions:
@@ -55,9 +63,11 @@ jobs:
     # hand can finish before this limit (20 Nov 2026: #420 was cut off).
     timeout-minutes: 350
     steps:
+      # The queue's scripts come from staging; a dry run started by hand on
+      # another branch uses that branch's (to try a change of the queue itself).
       - uses: actions/checkout@v5
         with:
-          ref: staging
+          ref: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && github.ref || 'staging' }}
           fetch-depth: 1
           token: ${{ secrets.STAGING_QUEUE_TOKEN || github.token }}
 
@@ -84,13 +94,14 @@ jobs:
           # Known failures (README; owner, 25 Nov 2026): a failure does not stop
           # the queue. STAGING_QUEUE_CONTINUE_ON_FAIL=0 brings the old pause back.
           QUEUE_CONTINUE_ON_FAIL: ${{ vars.STAGING_QUEUE_CONTINUE_ON_FAIL || '1' }}
+          # One PR from CI to production (README): PRs into main are taken once
+          # main has scripts/prod-db/staging-gate.sh. A dry run shows them anyway.
+          QUEUE_ONE_PR: ${{ inputs.dry_run && '1' || vars.STAGING_QUEUE_ONE_PR || 'auto' }}
         run: |
           mkdir -p "$RUNNER_TEMP/queue"
           cp scripts/release/staging-queue.sh scripts/release/staging-queue-qa.sh \
              scripts/release/post-deploy-check.sh "$RUNNER_TEMP/queue/"
-          # Not on staging until #548 lands there; a run from a PR's copy of
-          # this file (label events) must not fail on it.
-          [ ! -f scripts/db/renumber-migrations.mjs ] || cp scripts/db/renumber-migrations.mjs "$RUNNER_TEMP/queue/"
+          cp scripts/db/renumber-migrations.mjs "$RUNNER_TEMP/queue/"
           QUEUE_DIR="$RUNNER_TEMP/queue" QUEUE_QA_SCRIPT="$RUNNER_TEMP/queue/staging-queue-qa.sh" \
             bash "$RUNNER_TEMP/queue/staging-queue.sh"
 

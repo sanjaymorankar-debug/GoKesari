@@ -14,7 +14,12 @@
 # 25 Oct. The server deploys one at a time, but releases still go one at a
 # time (CLAUDE.md, "Production releases").
 #
-# Read-only: public pages only, no secrets, nothing written. About 10 Actions
+# One PR from CI to production (12-Dec-2026): after a push to main it also
+# comments on the pull request that was merged (the same PR number that was
+# tested on staging) with the time it went live, or that the check failed, and
+# labels it live-on-production.
+#
+# Read-only on the site: public pages only, no secrets. About 10 Actions
 # minutes per release (see ci.yml on the minutes allowance). A newer push to
 # main cancels the older run, since a newer deploy replaces the older one.
 name: Post-deploy check
@@ -36,6 +41,8 @@ concurrency:
 
 permissions:
   contents: read
+  pull-requests: write # the comment on the released PR
+  issues: write        # its live-on-production label
 
 jobs:
   check:
@@ -59,8 +66,30 @@ jobs:
           fi
 
       - name: Check the site answers
+        id: site
         env:
           SITE: ${{ inputs.site || 'https://gokesari.com' }}
           # A push waits for the server's build and switch (5½ minutes on 17-Nov-2026).
           WAIT: ${{ github.event_name == 'push' && '360' || '0' }}
         run: scripts/release/post-deploy-check.sh "$SITE" --wait "$WAIT" --rounds 4 --every 45 --deadline 600
+
+      - name: Tell the released PR
+        # The PR(s) whose merge is this push: "live since", or "check failed".
+        if: always() && github.event_name == 'push' && (steps.site.outcome == 'success' || steps.site.outcome == 'failure')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUTCOME: ${{ steps.site.outcome }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          now=$(TZ=Asia/Kolkata date "+%d-%b-%Y, %H.%M IST")
+          prs=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[] | select(.merged_at != null and .base.ref == "main") | .number' || true)
+          [ -n "$prs" ] || { echo "No merged PR for ${GITHUB_SHA:0:7} (a direct push)."; exit 0; }
+          for n in $prs; do
+            if [ "$OUTCOME" = success ]; then
+              body="🚀 **Live on gokesari.com** since $now — build \`${GITHUB_SHA:0:7}\`; the post-deploy check passed ([run]($RUN_URL)). This PR went from CI through test.gokesari.com to production under one number."
+              gh api "repos/$GITHUB_REPOSITORY/issues/$n/labels" -f "labels[]=live-on-production" >/dev/null || true
+            else
+              body="⚠️ **Post-deploy check failed** on gokesari.com ($now, build \`${GITHUB_SHA:0:7}\`, [run]($RUN_URL)). On the server: \`sudo gk-deploy restart gokesari-prod\`, run the check again, and tell the owner; to go back: \`sudo gk-deploy rollback gokesari-prod\` (DEPLOYMENT.md §3)."
+            fi
+            gh api "repos/$GITHUB_REPOSITORY/issues/$n/comments" -f body="$body" >/dev/null && echo "Told #$n ($OUTCOME)."
+          done

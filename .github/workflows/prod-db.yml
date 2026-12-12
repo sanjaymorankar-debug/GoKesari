@@ -3,10 +3,24 @@
 #
 # AUTOMATIC (since 25-Nov-2026, after two outages that day where code reached
 # gokesari.com without its migrations):
-#   - every pull request into main (opened, new commits, reopened, ready for
-#     review): applies the PR's migrations to production BEFORE the merge. A PR
-#     with no new migration passes in a few seconds and changes nothing. The
-#     check "Production database" must be green before anyone merges into main.
+#   - a pull request into main that the staging queue has verified: applies
+#     the PR's migrations to production BEFORE the merge. A PR with no new
+#     migration passes in a few seconds and changes nothing. The check
+#     (prod-db, "Production database") must be green before anyone merges into
+#     main; the ruleset "main: production database migrated before merge"
+#     requires it.
+#   - ONE PR FROM CI TO PRODUCTION (12-Dec-2026, owner; docs/staging-queue/README.md):
+#     every PR now opens into main and stays open while the staging queue
+#     tests it on test.gokesari.com. So the check first asks
+#     scripts/prod-db/staging-gate.sh whether this PR may touch production:
+#     label staging-verified, no label not-for-production, and the queue's
+#     commit status staging-queue/verified on exactly the PR's head commit.
+#     Until then the check is red and production is not touched. It runs
+#     again on every label change (the queue's staging-verified starts it) and
+#     on new commits (which need staging again). Old-flow release PRs (head
+#     staging or release/*) skip the gate. A PR's new migrations must also be
+#     newer than production's newest (newer-than-prod.sh), or the migrator
+#     would skip them.
 #   - every push to main: a safety net with main's own migrations, in case a
 #     merge beat the PR's run. It finishes before the server's ~5-minute build.
 #   Automatic runs need no typed confirmation, but every other guard applies:
@@ -63,27 +77,34 @@ on:
         default: verify
         options: [verify, migrate]
       source:
-        description: Whose migrations — the release branch (normally staging)
+        description: Whose migrations — main (staging may hold work not for production)
         type: choice
-        default: staging
-        options: [staging, main]
+        default: main
+        options: [main, staging]
       confirm:
         description: "migrate only: type MIGRATE PRODUCTION"
         required: false
         default: ""
   pull_request_target:
     branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
+    # labeled / unlabeled: staging-verified and not-for-production decide (staging-gate.sh).
+    types: [opened, synchronize, reopened, ready_for_review, labeled, unlabeled]
   push:
     branches: [main]
 
 # One production run at a time; a queued run waits rather than cancelling one mid-migration.
+# A PR run that the gate will stop (no staging-verified, or not-for-production)
+# gets a group of its own: it touches nothing, and in the shared group it
+# would cancel a waiting run that may migrate.
 concurrency:
-  group: prod-db
+  group: ${{ (github.event_name == 'pull_request_target' && github.event.pull_request.head.ref != 'staging' && !startsWith(github.event.pull_request.head.ref, 'release/') && (!contains(github.event.pull_request.labels.*.name, 'staging-verified') || contains(github.event.pull_request.labels.*.name, 'not-for-production'))) && format('prod-db-gate-{0}', github.run_id) || 'prod-db' }}
   cancel-in-progress: false
 
 permissions:
   contents: read
+  pull-requests: read # staging-gate.sh: the PR's labels
+  statuses: read      # staging-gate.sh: the queue's staging-queue/verified status
+  issues: read        # staging-gate.sh: its fallback marker in the PR comments
 
 # bash with pipefail, so "migrate | tee" fails when the migration fails.
 defaults:
@@ -129,6 +150,17 @@ jobs:
           ref: ${{ github.sha }}
           path: tools
           persist-credentials: false
+
+      - name: Gate — verified on staging, approved for production
+        # A PR into main stays open while it is tested on staging; only one
+        # the queue verified (and not labelled not-for-production) goes on.
+        if: github.event_name == 'pull_request_target'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: tools/scripts/prod-db/staging-gate.sh
 
       - name: Check out the release (${{ env.SOURCE }})
         # Only read: its drizzle/ journal and SQL files. No code from it runs.
@@ -202,6 +234,12 @@ jobs:
         env:
           PROD_DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
         run: tools/scripts/prod-db/state.sh release/drizzle/meta/_journal.json
+
+      - name: The PR's new migrations are newer than production's
+        # The migrator silently skips a migration older than the newest one
+        # recorded; PRs now reach main in any order (newer-than-prod.sh).
+        if: github.event_name == 'pull_request_target'
+        run: tools/scripts/prod-db/newer-than-prod.sh tools/drizzle/meta/_journal.json release/drizzle/meta/_journal.json
 
       - name: Nothing to migrate
         if: env.ACTION == 'migrate' && env.PENDING == '0'
