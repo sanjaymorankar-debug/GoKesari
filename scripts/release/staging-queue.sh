@@ -430,12 +430,12 @@ tracker_issue() { # its number, opened if missing (empty in a dry run); fails on
   echo "$n"
 }
 update_tracker() { # $1 = state line
-  local n body rows done_rows live_rows q
+  local n body rows done_rows live_rows defs q
   n="$(tracker_issue)" || { write_failed "could not find or open the issue labelled $TRACKER (gh error above)"; return 0; }
   [ -z "$n" ] && return 0
   # One row per open PR the queue knows: the PR number is the same from CI to
   # production, so the row shows where it is on staging AND on production.
-  q="
+  defs="
     def ist: (sub(\"\\\\.[0-9]+Z$\"; \"Z\") | fromdateiso8601 + 19800 | strftime(\"%d %b %I:%M %p\"));
     def st: [ .labels[].name ] as \$l
       | if (\$l | index(\"$TESTING\")) then \"🧪 merged, testing\"
@@ -448,14 +448,15 @@ update_tracker() { # $1 = state line
         elif (\$l | index(\"$VERIFIED\")) then \"✅ verified\"
         else \"🚧 in progress (not labelled ready)\" end;
     def prod: [ .labels[].name ] as \$l
-      | if .base.ref != \"$MAIN\" then \"old flow: release PR\"
+      | if .base.ref != \"$MAIN\" then \"old flow: via a release PR\"
+        elif .head.ref == \"$BASE\" or (.head.ref | startswith(\"release/\")) then \"old-flow release PR\"
         elif (\$l | index(\"$NFP\")) then \"🚫 testing only — not for production\"
         elif (\$l | index(\"$VERIFIED\")) and ((\$l | index(\"$TESTING\")) | not) then \"🚀 ready: merge this PR (release window)\"
-        else \"– waits for staging\" end;
-    .[] | \"| #\(.number) | \(.title | gsub(\"\\\\|\"; \"/\")) | \(.base.ref) | \(st) | \(prod) | \(.updated_at | ist) |\""
+        else \"– waits for staging\" end;"
+  q=".[] | \"| #\(.number) | \(.title | gsub(\"\\\\|\"; \"/\")) | \(.base.ref) | \(st) | \(prod) | \(.updated_at | ist) |\""
   rows="$( {
-    api "repos/$REPO/pulls?state=open&base=$MAIN&per_page=100" --jq "[ .[] | select(.draft | not) ] | sort_by(.number) | $q"
-    api "repos/$REPO/pulls?state=open&base=$BASE&per_page=100" --jq "sort_by(.number) | $q"
+    api "repos/$REPO/pulls?state=open&base=$MAIN&per_page=100" --jq "$defs [ .[] | select(.draft | not) ] | sort_by(.number) | $q"
+    api "repos/$REPO/pulls?state=open&base=$BASE&per_page=100" --jq "$defs sort_by(.number) | $q"
   } | grep . || true)"
   # Released: PRs merged into main lately (the post-deploy check comments the live time on each).
   live_rows="$(api "repos/$REPO/pulls?state=closed&base=$MAIN&sort=updated&direction=desc&per_page=30" --jq "
