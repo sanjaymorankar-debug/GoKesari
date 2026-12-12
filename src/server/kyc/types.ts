@@ -192,6 +192,12 @@ export class KycConfigError extends Error {
   constructor(
     readonly code: "not_configured" | "auth_failed" | "bad_request" | "unexpected_response" | "environment_mismatch",
     message: string,
+    /**
+     * The vendor's own error code on a refusal (Cashfree "ip_validation_failed", …), lower-case letters, digits
+     * and "_" only. Shown to the admin after the code (config_auth_failed:ip_validation_failed) so a refusal can be
+     * told apart without the server logs. Never a document number or a name.
+     */
+    readonly vendorCode: string | null = null,
   ) {
     super(message);
     this.name = "KycConfigError";

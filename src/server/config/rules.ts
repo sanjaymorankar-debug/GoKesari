@@ -744,6 +744,12 @@ export const RULES = {
        * which for Sandbox.co.in means manual review.
        */
       fssaiProvider: z.enum(["cashfree", "kyc_provider"]),
+      /**
+       * Documents besides FSSAI that Cashfree Secure ID checks instead of KYC_PROVIDER's vendor (Sandbox.co.in)
+       * (owner, 12-Dec-2026: move KYC to Cashfree). Each needs that check activated on the Cashfree account and the
+       * Cashfree Verification keys set; without the keys the document stays with KYC_PROVIDER. [] = all Sandbox.
+       */
+      cashfreeDocTypes: z.array(z.enum(["PAN", "GSTIN", "UDYAM"])).max(3),
       /** Cashfree gives no FSSAI expiry date: re-check a verified licence this often so a lapse shows up. */
       fssaiRecheckDays: int(1, 365),
       /** Warn the seller this many days before an FSSAI or Shop Act document expires. */
@@ -778,6 +784,7 @@ export const RULES = {
       consistencyAutoApprove: 80,
       gstRecheckDays: 30,
       fssaiProvider: "cashfree",
+      cashfreeDocTypes: [],
       fssaiRecheckDays: 7,
       expiryWarningDays: 30,
       pendingRetryMinutes: 15,
