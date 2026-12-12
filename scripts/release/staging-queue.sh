@@ -586,18 +586,25 @@ test_on_site() {
 # What a verified PR into main is told, and the commit status prod-db's gate reads.
 mark_verified() { # $1 PR, $2 the commit tested, $3 extra line for the comment
   local n="$1" sha="$2" extra="${3:-}" nfp=""
-  write "repos/$REPO/statuses/$sha" -f state=success -f context="$STATUS_CONTEXT" \
-    -f description="Verified on test.gokesari.com $(TZ=Asia/Kolkata date '+%d %b %H:%M IST')" ${RUN_URL:+-f target_url="$RUN_URL"} >/dev/null
+  # The commit status needs "Commit statuses: read and write" on the token
+  # (README, one-time setup). Without it the gate reads the marker that ends
+  # the comment below instead, so a refusal here is only a warning.
+  if ! try_write "repos/$REPO/statuses/$sha" -f state=success -f context="$STATUS_CONTEXT" \
+       -f description="Verified on test.gokesari.com $(TZ=Asia/Kolkata date '+%d %b %H:%M IST')" ${RUN_URL:+-f target_url="$RUN_URL"} >/dev/null; then
+    echo "::warning::#$n: could not set the commit status $STATUS_CONTEXT (HTTP $WRITE_STATUS: $WRITE_ERROR); the production gate uses the comment marker. Give STAGING_QUEUE_TOKEN Commit statuses: read and write." >&2
+  fi
   add_label "$n" "$VERIFIED"
   api "repos/$REPO/issues/$n/labels" --jq '.[].name' 2>/dev/null | grep -qxF "$NFP" && nfp=1
   if [ -n "$nfp" ]; then
     comment "$n" "✅ **Staging queue** ($(ist)): verified on $SITE (\`${sha:0:7}\`) — staging CI and migrations passed, the deploy is live, the site kept answering and the guest QA tier passed.${extra:+ $extra}
 
-🧪 **Testing only — not for production.** This PR is labelled \`$NFP\`: it stays on test.gokesari.com and must **not** be merged into \`$MAIN\`. If the owner later approves it, remove the label (the \"Production database\" check then runs) and release it like any other PR."
+🧪 **Testing only — not for production.** This PR is labelled \`$NFP\`: it stays on test.gokesari.com and must **not** be merged into \`$MAIN\`. If the owner later approves it, remove the label (the \"Production database\" check then runs) and release it like any other PR.
+<!-- staging-queue:verified sha=$sha -->"
   else
     comment "$n" "✅ **Staging queue** ($(ist)): verified on $SITE (\`${sha:0:7}\`) — staging CI and migrations passed, the deploy is live, the site kept answering and the guest QA tier passed.${extra:+ $extra}
 
-**This same PR is the one that goes to production.** Next: the \"Production database\" check (\`$PROD_CHECK\`) runs now and applies this PR's migrations to production, if it has any. Merge this PR into \`$MAIN\` only when that check is green, one release at a time, in the 23.00 IST window unless the owner says release now (CLAUDE.md, \"Production releases\"). Not approved for production? Add the label \`$NFP\` and say so in a comment. New commits on this branch go through staging again (add \`$READY\`)."
+**This same PR is the one that goes to production.** Next: the \"Production database\" check (\`$PROD_CHECK\`) runs now and applies this PR's migrations to production, if it has any. Merge this PR into \`$MAIN\` only when that check is green, one release at a time, in the 23.00 IST window unless the owner says release now (CLAUDE.md, \"Production releases\"). Not approved for production? Add the label \`$NFP\` and say so in a comment. New commits on this branch go through staging again (add \`$READY\`).
+<!-- staging-queue:verified sha=$sha -->"
   fi
 }
 

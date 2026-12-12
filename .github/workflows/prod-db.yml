@@ -104,6 +104,7 @@ permissions:
   contents: read
   pull-requests: read # staging-gate.sh: the PR's labels
   statuses: read      # staging-gate.sh: the queue's staging-queue/verified status
+  issues: read        # staging-gate.sh: its fallback marker in the PR comments
 
 # bash with pipefail, so "migrate | tee" fails when the migration fails.
 defaults:

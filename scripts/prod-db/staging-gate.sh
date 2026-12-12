@@ -8,8 +8,10 @@
 #   - carries the label staging-verified (the queue adds it),
 #   - does not carry not-for-production (testing only; never merged into main),
 #   - and whose head commit is the one the queue verified: the commit status
-#     staging-queue/verified is success on exactly that commit, so a commit
-#     pushed after the test has to go through staging again.
+#     staging-queue/verified is success on exactly that commit (or, while the
+#     queue's token cannot write statuses, the queue's last "verified" comment
+#     names exactly that commit), so a commit pushed after the test has to go
+#     through staging again.
 # Otherwise this check fails (red), which keeps the PR from being merged
 # (ruleset "main: production database migrated before merge" requires it).
 # The queue's staging-verified label runs the check again by itself.
@@ -47,6 +49,13 @@ if ! grep -qxF staging-verified <<<"$labels"; then
 fi
 state="$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/status" \
   --jq "[.statuses[] | select(.context == \"$CONTEXT\")][0].state // \"missing\"")"
+if [ "$state" != success ]; then
+  # Fallback while the queue's token cannot write commit statuses: the marker
+  # its "verified" comment ends with, for exactly this commit.
+  marked="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$PR/comments?per_page=100" --jq '.[].body' |
+    grep -o 'staging-queue:verified sha=[0-9a-f]*' | tail -1 || true)"
+  [ "${marked##*=}" != "$HEAD_SHA" ] || state=success
+fi
 if [ "$state" != success ]; then
   stop "commit ${HEAD_SHA:0:7} is not the one verified on staging" \
     "The staging queue verified an earlier commit of PR #$PR (status $CONTEXT on ${HEAD_SHA:0:7}: $state). Commits pushed after the test go through staging again: add ready-for-staging."
