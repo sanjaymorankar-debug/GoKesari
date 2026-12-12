@@ -91,25 +91,34 @@ The server's deploy agent now runs one deploy at a time, but releases still go
 one at a time. Steps: [DEPLOYMENT.md §3](DEPLOYMENT.md), "One production
 release at a time" and "After every production deploy".
 
+- **One PR per change, CI to production** (owner, 12-Dec-2026; next
+  section): production is the change's **own PR** merged into `main`, only
+  once it is `staging-verified` and **not** labelled `not-for-production`.
+  No separate release PR, no cherry-pick `release/*` branch for new work.
 - **Before merging anything into `main`** (code or docs), check that no other
   release is in flight:
-  - list the open PRs into `main`;
+  - list the open PRs into `main` (most are open on purpose, waiting for
+    staging or the release window: look for one being merged right now);
   - look at the latest "Post-deploy check" run;
   - check that gokesari.com serves `main`'s head and no deploy is running:
     `sudo gk-deploy status` on the server, or `/sw.js`'s `VERSION` against
     `git rev-parse origin/main`.
-  - If one is running, wait. Never open a second staging → main PR for code
+  - If one is running, wait. Never open a second PR into `main` for code
     another one already carries.
-  - **Wait for the PR's "Production database" check to be green.** Since
-    25-Nov-2026 it migrates production automatically for every PR into
-    `main`, before the merge (two outages that day came from code going
-    live without its migrations). Never merge while it is red, pending or
-    missing; read its summary. A push to `main` runs it again as a safety
-    net. By hand, if needed: Actions → "Production database" → `migrate`.
+  - **Wait for the PR's "Production database" check (`prod-db`) to be
+    green.** It migrates production before the merge (since 25-Nov-2026;
+    two outages that day came from code going live without its
+    migrations) — since 12-Dec-2026 only for a PR that is
+    `staging-verified` on its current head commit and not
+    `not-for-production`; until then it is red on purpose and production is
+    untouched. Never merge while it is red, pending or missing; read its
+    summary. A push to `main` runs it again as a safety net. By hand, if
+    needed: Actions → "Production database" → `migrate` (source `main`).
 - **After the merge:**
   - the server builds and switches gokesari.com about 5–6 minutes later
     (`/sw.js` then shows the new commit);
-  - wait for the **Post-deploy check** workflow to pass, or run
+  - wait for the **Post-deploy check** workflow to pass (it comments the live
+    time on the PR and labels it `live-on-production`), or run
     `scripts/release/post-deploy-check.sh https://gokesari.com` once `/sw.js`
     shows the new commit;
   - only then report the release as done or merge the next one;
@@ -119,28 +128,52 @@ release at a time" and "After every production deploy".
     `sudo gk-deploy rollback gokesari-prod`. A failed build changes nothing:
     the old release keeps serving.
 
-# Staging: finished PRs go through the staging queue
+# Staging: one PR from CI through staging to production
 
-Do **not** merge into `staging` yourself. Open the PR into `staging` and add
-the label **`ready-for-staging`**; the "Staging queue" workflow merges labelled
-PRs one at a time and tests each on test.gokesari.com (CI, migration, the
-server's deploy, post-deploy check, guest QA) before the next. A fix for a
-paused queue gets `staging-fix`. Status: the issue labelled `staging-queue-tracker`. Details:
-[docs/staging-queue/README.md](docs/staging-queue/README.md).
+Since 12-Dec-2026 (owner: "that PR number will be used from CI, staging, and
+production") a change has **one PR number** end to end. Details:
+[docs/staging-queue/README.md](docs/staging-queue/README.md), "One PR from CI
+to production".
+
+- **First check it is live:** `git ls-tree origin/main scripts/prod-db/staging-gate.sh`
+  prints a line once `main` has the production gate. Until then keep the old
+  flow (PR into `staging`, labelled `ready-for-staging`, then a release PR
+  into `main`); the queue does not take PRs into `main` before that. Old-flow
+  PRs already open into `staging` finish the old way.
+- **Open the PR into `main`** (branch from `origin/main`), never into
+  `staging`, and add the label **`ready-for-staging`**. Do **not** merge it
+  yourself. The "Staging queue" workflow merges the PR's head into `staging`
+  by a push (no second PR), tests it on test.gokesari.com (CI, migration, the
+  server's deploy, post-deploy check, guest QA) one at a time, and labels the
+  **same PR** `staging-verified`. The PR stays open for production.
+- **Not approved for production:** add the label **`not-for-production`**
+  and a PR comment saying it is only for testing, not for production. It may
+  still go through staging; it must never be merged into `main` (its
+  "Production database" check stays red). The owner removes the label to
+  approve it later.
+- **Never merge `staging` into a PR branch** (not even for a conflict): it
+  holds unreleased and not-for-production work. On a conflict with staging,
+  merge `origin/main` if the conflicting change is live, or wait for / build
+  on the other PR (README, "Conflicts with staging").
+- Status: the issue labelled `staging-queue-tracker` (staging and production
+  state of every open PR).
 
 After labelling, **stay subscribed to your PR until it is `staging-verified`**
 and act on the queue's comments yourself, without asking the owner:
 - **`staging-blocked`** (CI red or merge conflict, not merged): fix it on the
   same branch, push, and add `ready-for-staging` again.
-- **Migration-number clashes** (only `drizzle/meta/_journal.json` conflicts):
-  the queue renumbers the PR's migrations and pushes the merge itself (🔢
-  comment), so pull before pushing again. To do it by hand:
-  `node scripts/db/renumber-migrations.mjs origin/staging` during the merge.
-- **`staging-failed`** (merged, then failed on test.gokesari.com; the queue is
-  paused): branch from `origin/staging`, reproduce from the comment and the
-  run's `staging-queue-qa-*` artifact, fix, test locally, and open a new PR
-  into `staging` titled `Fix #<n>: …` labelled **`staging-fix`** — don't merge
-  it. Stay on it the same way until it is verified; the queue then resumes.
+- **Migration numbers:** number a new migration after `origin/staging`'s
+  newest (gaps on `main` are fine). If another PR took the number, the queue
+  renumbers yours **on your branch** (🔢 comment) without merging staging in,
+  so pull before pushing again. By hand:
+  `node scripts/db/renumber-migrations.mjs --past origin/staging --since origin/main`.
+- **`staging-failed`** (merged into staging, then failed on test.gokesari.com;
+  the queue pauses or continues per its settings): reproduce from the comment
+  and the run's `staging-queue-qa-*` artifact, fix **on the same branch** (no
+  new `Fix #<n>` PR), test locally, push, and add **`staging-fix`**. Stay on
+  it the same way until it is verified; the queue then resumes.
+- **New commits after `staging-verified`** go through staging again: add
+  `ready-for-staging` (the `prod-db` check is red until then).
 - Any session may pick up a failure whose owning session has ended (the
   "Staging queue paused" issue names the PR).
 

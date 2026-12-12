@@ -40,6 +40,7 @@ release_tag=${release#* }
 # For the workflow's later steps: how many release migrations production lacks.
 if [ -n "${GITHUB_ENV:-}" ]; then
   echo "PENDING=$(printf '%s' "$pending" | grep -c . || true)" >> "$GITHUB_ENV"
+  echo "NEWEST=$newest" >> "$GITHUB_ENV" # newer-than-prod.sh
 fi
 
 if [ "${2:-}" = "--expect-latest" ] && [ "$newest" != "$release_when" ]; then
