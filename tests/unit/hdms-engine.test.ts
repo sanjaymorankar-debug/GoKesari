@@ -7,7 +7,7 @@ import { isPeak, istClock, priceDelivery } from "@/server/delivery/pricing";
 import { redactPayload } from "@/server/delivery/webhooks";
 import { pickZone, zoneContains, zoneIsOpen } from "@/server/delivery/zones";
 
-import { etaBandMinutes, partnerRejection, rankCandidates, type Candidate } from "@/server/delivery/allocation";
+import { etaBandMinutes, hyperlocalFallbackEta, partnerRejection, rankCandidates, type Candidate } from "@/server/delivery/allocation";
 
 const base = {
   id: "r1",
@@ -157,5 +157,28 @@ describe("booking machine and privacy", () => {
     expect(redactPayload({ events: [{ id: "1", riderPhone: "+91981", customerName: "A", status: "X" }] })).toEqual({
       events: [{ id: "1", riderPhone: "[redacted]", customerName: "[redacted]", status: "X" }],
     });
+  });
+});
+
+describe("hyperlocal partner without an ETA (Shiprocket Quick, 12-Dec-2026)", () => {
+  const rules = {
+    etaBands: [
+      { upToKm: 4, minMinutes: 30, maxMinutes: 45 },
+      { upToKm: 2, minMinutes: 20, maxMinutes: 35 },
+    ],
+    pickupBufferMinutes: 5,
+  };
+  it("uses the promised time for the distance plus the pickup buffer", () => {
+    expect(hyperlocalFallbackEta(1500, rules)).toBe(40);
+    expect(hyperlocalFallbackEta(3500, rules)).toBe(50);
+  });
+  it("past the last band uses the last band; no bands gives null", () => {
+    expect(hyperlocalFallbackEta(9000, rules)).toBe(50);
+    expect(hyperlocalFallbackEta(1000, { etaBands: [], pickupBufferMinutes: 5 })).toBeNull();
+  });
+  it("a priced partner with the fallback ETA is ranked (was dropped with a null ETA)", () => {
+    const c: Candidate = { channel: "EXTERNAL", providerCode: "SHIPROCKET_QUICK", serviceId: "0", serviceName: "Shiprocket Quick", serviceable: true, feePaise: 9700, etaMinutes: null, reliabilityX100: 9000, reason: null, score: null, priority: 10 };
+    expect(rankCandidates([c], { fee: 40, eta: 40, reliability: 20 })).toHaveLength(0);
+    expect(rankCandidates([{ ...c, etaMinutes: hyperlocalFallbackEta(1500, rules) }], { fee: 40, eta: 40, reliability: 20 })).toHaveLength(1);
   });
 });
