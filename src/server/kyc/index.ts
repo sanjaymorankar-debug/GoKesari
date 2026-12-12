@@ -89,16 +89,20 @@ export function getKycAdapter(): KycAdapter {
 }
 
 /**
- * FSSAI goes to Cashfree (rule sellerVerification.fssaiProvider) because
- * KYC_PROVIDER's vendor (Sandbox.co.in) has no FSSAI lookup. Not with the mock
- * (local work and tests keep its FSSAI scenarios), and only once the
- * Cashfree Verification keys are set: until then FSSAI stays with the main
- * vendor, i.e. manual review, as before.
+ * Which vendor checks a document. FSSAI goes to Cashfree (rule sellerVerification.fssaiProvider) because
+ * Sandbox.co.in has no FSSAI lookup; PAN, GSTIN and Udyam go to Cashfree when listed in
+ * sellerVerification.cashfreeDocTypes (owner, 12-Dec-2026). Not with the mock (local work and tests keep its
+ * scenarios), and only once the Cashfree Verification keys are set: until then the document stays with
+ * KYC_PROVIDER's vendor (for FSSAI that means manual review, as before).
  */
-async function adapterFor(docType: SellerDocType): Promise<KycAdapter> {
-  if (docType === "FSSAI" && !adapterOverride && getEnv().KYC_PROVIDER !== "mock") {
+export async function adapterFor(docType: SellerDocType): Promise<KycAdapter> {
+  if (!adapterOverride && getEnv().KYC_PROVIDER !== "mock") {
     const rule = await getRule("sellerVerification");
-    const config = rule.fssaiProvider === "cashfree" ? cashfreeVerificationConfig() : null;
+    const wantsCashfree =
+      docType === "FSSAI"
+        ? rule.fssaiProvider === "cashfree"
+        : (rule.cashfreeDocTypes as readonly string[]).includes(docType);
+    const config = wantsCashfree ? cashfreeVerificationConfig() : null;
     if (config) return createCashfreeAdapter(config, httpOptions());
   }
   return getKycAdapter();
@@ -190,7 +194,7 @@ export async function verifyDocument(
       // environment needs an admin to fix settings, then a re-check.
       const status = error.code === "unexpected_response" ? "MANUAL_REVIEW" : "PENDING";
       console.error(`[kyc] ${providerId} ${docType}: ${error.code} — ${error.message}`);
-      return { ...base, status, errorCode: `config_${error.code}` };
+      return { ...base, status, errorCode: `config_${error.code}${error.vendorCode ? `:${error.vendorCode}` : ""}` };
     }
     throw error;
   }
