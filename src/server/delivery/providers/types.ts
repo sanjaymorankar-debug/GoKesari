@@ -132,6 +132,8 @@ export interface ProviderContext {
   /* delivery-partner-hub-2026-11: the approved API setup (universal connector partners). */
   connector?: import("@/server/delivery/connector/config").ConnectorConfig | null;
   connectorVersion?: number;
+  /** Set by callProvider: collects the redacted HTTP exchanges of this attempt into delivery_api_logs.trace. */
+  trace?: (entry: import("./trace").TraceEntry) => void;
 }
 
 export interface DeliveryProviderAdapter {

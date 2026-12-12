@@ -7,6 +7,7 @@
  * foreign key (seller-side tables): the services check those links. Re-exported by schema.ts.
  */
 import { sql } from "drizzle-orm";
+import type { TraceEntry } from "@/server/delivery/providers/trace";
 import { bigint, boolean, date, index, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import type { ConnectorConfig } from "@/server/delivery/connector/config";
@@ -290,6 +291,8 @@ export const deliveryApiLogs = pgTable("delivery_api_logs", {
   attempt: integer("attempt").notNull().default(1),
   error: text("error"),
   bookingId: uuid("booking_id"),
+  /** Redacted HTTP exchanges of this attempt (what we sent, what the partner answered); see providers/trace.ts. */
+  trace: jsonb("trace").$type<TraceEntry[] | null>(),
   createdAt: ts("created_at").notNull().defaultNow(),
 });
 export type DeliveryApiLog = typeof deliveryApiLogs.$inferSelect;
