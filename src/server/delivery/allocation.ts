@@ -363,6 +363,17 @@ export function coverageRejection(
 
 /** Fallback ETA for a courier service that gave none (3 days). */
 const COURIER_DEFAULT_ETA_MIN = 3 * 24 * 60;
+/**
+ * Fallback ETA for a rider (hyperlocal) partner whose quote has a fee but no time,
+ * e.g. Shiprocket Quick's serviceability answer. Without it the quote was dropped from
+ * the ranking and the order fell back to the shop (DB-20261212-SXFAW7, 12-Dec-2026).
+ */
+export const HYPERLOCAL_DEFAULT_ETA_MIN = 45;
+
+/** ETA used when a partner's quote gives none. Pure. */
+export function fallbackEtaMinutes(kind: DeliveryProviderKind): number {
+  return kind === "COURIER" ? COURIER_DEFAULT_ETA_MIN : HYPERLOCAL_DEFAULT_ETA_MIN;
+}
 
 export const candidateKey = (c: Pick<Candidate, "providerCode" | "serviceId">) => `${c.providerCode}${c.serviceId ? `#${c.serviceId}` : ""}`;
 
@@ -464,7 +475,7 @@ export async function gatherPartnerQuotes(
   );
   const candidates: Candidate[] = [];
   for (const { p, quote } of quoted) {
-    const etaFallback = p.kind === "COURIER" ? COURIER_DEFAULT_ETA_MIN : null;
+    const etaFallback = fallbackEtaMinutes(p.kind);
     const services = quote.serviceable && quote.services?.length ? quote.services : null;
     if (services) {
       for (const s of services) {
