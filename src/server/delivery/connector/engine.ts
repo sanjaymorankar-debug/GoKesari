@@ -352,7 +352,13 @@ export async function connectorBook(rt: ConnectorRuntime, req: BookRequest): Pro
         .map(([k, v]) => `${k}=${typeof v === "object" ? JSON.stringify(v) : String(v)}`)
         .join(", ")
         .slice(0, 200);
-      throw new ProviderError(`${error.message} (after ${done.join(", ")}; partner refs: ${kept || "none"})`, error.code === "TIMEOUT" ? "UNAVAILABLE" : error.code, false, error.httpStatus);
+      const undo = await undoPartialBooking(rt, vars);
+      throw new ProviderError(
+        `${error.message} (after ${done.join(", ")}; partner refs: ${kept || "none"}; ${undo})`,
+        error.code === "TIMEOUT" ? "UNAVAILABLE" : error.code,
+        false,
+        error.httpStatus,
+      );
     }
   }
   const ctx = buildContext(rt.config, rt.credentials, req, { vars });
@@ -369,6 +375,24 @@ export async function connectorBook(rt: ConnectorRuntime, req: BookRequest): Pro
     labelUrl: label && /^https:\/\//.test(label) ? label : null,
     externalData: { ...vars, ref },
   };
+}
+
+/**
+ * A later book step failed after the partner already created part of the booking (e.g. Shiprocket Quick:
+ * the order exists, then "No Couriers Serviceable right now" on assigning a rider). Cancel that leftover
+ * so it does not sit in the partner's panel (12-Dec-2026: shipments 1799913730 and 1799914967 for
+ * DB-20261212-SXFAW7). Never throws: the booking failure is what the caller reports.
+ */
+async function undoPartialBooking(rt: ConnectorRuntime, vars: Record<string, unknown>): Promise<string> {
+  if (!rt.config.operations.cancel || Object.keys(vars).length === 0) return "partner order left as is";
+  const ref = renderText(rt.config.operations.book.result.externalRef, buildContext(rt.config, rt.credentials, null, { vars })) ?? "";
+  try {
+    const r = await connectorCancel(rt, ref, "Booking not completed: no rider assigned", vars);
+    return r.cancelled ? "partner order cancelled" : "partner refused to cancel; cancel it in the partner's panel";
+  } catch (error) {
+    const msg = error instanceof Error ? error.message.slice(0, 80) : "cancel failed";
+    return `could not cancel the partner order (${msg}); cancel it in the partner's panel`;
+  }
 }
 
 function bookingCtx(rt: ConnectorRuntime, ref: string, data: Record<string, unknown> | null | undefined, extra: Context = {}): Context {
