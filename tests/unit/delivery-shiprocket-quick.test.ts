@@ -208,6 +208,31 @@ describe("Shiprocket Quick through the universal connector", () => {
     await expect(adapterWith(fetchFn).book(ctx, req)).rejects.toThrow();
   });
 
+  it("cancels the order it just created when no rider can be assigned (12-Dec-2026)", async () => {
+    const { calls, fetchFn } = fakeShiprocket({
+      "/v1/external/courier/assign/awb": () => ({ status: 400, json: { status_code: 400, message: "No Couriers Serviceable right now." } }),
+    });
+    await expect(adapterWith(fetchFn).book(ctx, req)).rejects.toThrow(/partner order cancelled/);
+    expect(calls("/v1/external/orders/cancel")).toHaveLength(1);
+    expect(calls("/v1/external/orders/cancel")[0].body).toMatchObject({ ids: [16161616] });
+  });
+
+  it("still reports the booking failure when the cancel itself fails", async () => {
+    const { fetchFn } = fakeShiprocket({
+      "/v1/external/courier/assign/awb": () => ({ status: 400, json: { status_code: 400, message: "No Couriers Serviceable right now." } }),
+      "/v1/external/orders/cancel": () => ({ status: 500, json: { message: "Server error" } }),
+    });
+    await expect(adapterWith(fetchFn).book(ctx, req)).rejects.toThrow(/No Couriers Serviceable.*cancel it in the partner's panel/);
+  });
+
+  it("does not cancel when the first step (creating the order) fails", async () => {
+    const { calls, fetchFn } = fakeShiprocket({
+      "/v1/external/orders/create/adhoc": () => ({ status: 422, json: { message: "Invalid pincode" } }),
+    });
+    await expect(adapterWith(fetchFn).book(ctx, req)).rejects.toThrow();
+    expect(calls("/v1/external/orders/cancel")).toHaveLength(0);
+  });
+
   it("tracks by shipment id", async () => {
     const { fetchFn } = fakeShiprocket();
     expect(await adapterWith(fetchFn).track(ctx, "15151515", { shipmentId: 15151515, partnerOrderId: 16161616 })).toMatchObject({
