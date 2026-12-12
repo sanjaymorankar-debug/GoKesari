@@ -275,8 +275,8 @@ export const SHOP_MENUS: readonly BoardMenu[] = [
     items: [
       { key: "mine", label: L("Mine", "मेरी", "माझे"), icon: "list-tree", href: "/shop/product-categories" },
       { key: "all", label: L("All", "सभी", "सर्व"), icon: "search", href: "/product-categories", permission: PERMISSIONS.CATALOGUE_BROWSE },
-      // docs/puja-samagri-2026-11: take the puja catalogue, browse, own types and products, restore, price requests.
-      { key: "puja", label: L("Puja Samagri", "पूजा सामग्री", "पूजा साहित्य"), short: L("Puja", "पूजा", "पूजा"), icon: "sparkles", href: "/shop/puja" },
+      // Owner, 12-Dec-2026: Puja Samagri is one of the shop categories to tick (Shop types I sell), not a menu
+      // item of its own. The shop's puja catalogue page (/shop/puja) opens from the shop-types page.
       // docs/subscription-plans-2026-11: make any product a subscription plan (meals, milk, newspapers…).
       { key: "subscriptionPlans", label: L("Subscription plans", "सब्सक्रिप्शन प्लान", "सदस्यता योजना"), short: L("Plans", "प्लान", "योजना"), icon: "calendar-clock", href: "/shop/manage/subscription-plans" },
     ],

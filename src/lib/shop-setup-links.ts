@@ -5,7 +5,7 @@
 
 /** D-1: where a shop owner adds a product that is not in the GoKesari product list yet. */
 export function addProductPath(shopId?: string | null): string {
-  return `/shop/manage/products${shopId ? `?shop=${encodeURIComponent(shopId)}` : ""}#products`;
+  return `/shop/my-products${shopId ? `?shop=${encodeURIComponent(shopId)}` : ""}#add-product`;
 }
 
 /** An upload row whose Product ID is not in the product list. Uploads checked before `code` existed say so only in the message. */

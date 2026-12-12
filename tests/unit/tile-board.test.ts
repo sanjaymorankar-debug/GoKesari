@@ -224,7 +224,7 @@ describe("menu definitions", () => {
     // (docs/product-import-2026-10); operator +1: Catalogue → Bulk upload (the admin's is under Product master → more).
     // Gig worker flow (docs/gig-worker-2026-10): shop +1, Delivery → "Delivery partners" (feature 7).
     // Newspaper subscriptions (docs/newspaper-subscriptions-2026-11): shop +1, Orders → "Subscribers".
-    // Puja Samagri (docs/puja-samagri-2026-11): shop +1, Product categories → "Puja Samagri".
+    // Puja Samagri: was shop +1 (Product categories → "Puja Samagri"); removed 12-Dec-2026 (owner) — it is a shop category to tick.
     // Consultant appointments (docs/consult-booking-2026-11): shop +1, Orders → "Appointments"; admin +1 and operator +1, "Consultants".
     // GoKesari Health (docs/health/): shop +1, Orders → "Health" (hub); admin +1 and operator +1, "Health".
     // Both moved out of Shops (21-Nov-2026), then off the board: with Puja Samagri they open from the Shop
@@ -233,7 +233,7 @@ describe("menu definitions", () => {
     // RBAC v2 (docs/rbac, Phase 5): shop +1, Price updates → "Pending changes" (flagged rbac_v2_shop_change_requests).
     // Subscription plans (docs/subscription-plans-2026-11): shop +1, Product categories → "Subscription plans".
     // Seller agreements (docs/seller-agreements-2026-11): shop +1, Legal docs → "My Agreements".
-    expect(SHOP_MENUS.reduce((n, m) => n + m.items.length, 0)).toBe(51);
+    expect(SHOP_MENUS.reduce((n, m) => n + m.items.length, 0)).toBe(50);
     // batch-2026-10 WS-A: admin and operator -1 each — "Ref. prices" removed (F1.4.3 dropped).
     // Consultant appointments and Puja Samagri: admin +1 and operator +1 each; 21-Nov-2026 (owner): Categories is
     // only Shop and Product, so Puja Samagri, Consultants and Health leave the board (admin -3, operator -3) and

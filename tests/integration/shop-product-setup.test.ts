@@ -433,7 +433,7 @@ describe("Excel and CSV", () => {
     expect(sheet.getRow(2).getCell(1).value).toBe("P99999");
     expect(sheet.getRow(2).getCell(linkColumn).value).toEqual({
       text: "Add new product",
-      hyperlink: `https://test.gokesari.com/shop/manage/products?shop=${shop.id}#products`,
+      hyperlink: `https://test.gokesari.com/shop/my-products?shop=${shop.id}#add-product`,
     });
     expect(sheet.getRow(3).getCell(linkColumn).value).toBeNull();
     sheet.getRow(6).getCell(10).value = 28; // biscuits: correct the price
