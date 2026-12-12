@@ -20,6 +20,7 @@ import { connectorAdapter } from "../connector/engine";
 import { mockAdapter } from "./mock";
 import { borzoAdapter, pidgeAdapter, porterAdapter, shadowfaxAdapter } from "./partners";
 import { picoAdapter } from "./pico";
+import { MAX_TRACE_ENTRIES, type TraceEntry } from "./trace";
 import { ProviderError, type DeliveryProviderAdapter, type ProviderContext } from "./types";
 
 const ADAPTERS: Record<string, DeliveryProviderAdapter> = {
@@ -178,9 +179,13 @@ export async function callProvider<T>(
   let lastError: unknown;
   for (let attempt = 1; attempt <= retries + 1; attempt++) {
     const started = Date.now();
+    const trace: TraceEntry[] = [];
+    const collect = (entry: TraceEntry) => {
+      if (trace.length < MAX_TRACE_ENTRIES) trace.push(entry);
+    };
     try {
-      const result = await withTimeout(run(adapter, { ...ctx, timeoutMs }), timeoutMs, `${provider.name} ${options.operation}`);
-      await logCall({ providerCode: provider.code, operation: options.operation, ok: true, durationMs: Date.now() - started, attempt, bookingId: options.bookingId ?? null });
+      const result = await withTimeout(run(adapter, { ...ctx, timeoutMs, trace: collect }), timeoutMs, `${provider.name} ${options.operation}`);
+      await logCall({ providerCode: provider.code, operation: options.operation, ok: true, durationMs: Date.now() - started, attempt, bookingId: options.bookingId ?? null, trace: trace.length ? trace : null });
       await recordOutcome(provider, true, null, rules.circuitFailureThreshold);
       return result;
     } catch (error) {
@@ -195,6 +200,7 @@ export async function callProvider<T>(
         attempt,
         error: `${pe.code}: ${pe.message}`,
         bookingId: options.bookingId ?? null,
+        trace: trace.length ? trace : null,
       });
       // A refusal (not serviceable, bad request) is an answer, not an outage: it does not trip the breaker.
       if (pe.retryable) await recordOutcome(provider, false, pe.message, rules.circuitFailureThreshold);

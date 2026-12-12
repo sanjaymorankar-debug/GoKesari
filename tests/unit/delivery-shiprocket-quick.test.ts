@@ -287,3 +287,23 @@ describe("Shiprocket Quick webhooks", () => {
     expect(r.unknownStatuses).toEqual(["TELEPORTED"]);
   });
 });
+
+describe("Shiprocket Quick call trace (12-Dec-2026)", () => {
+  beforeEach(() => resetConnectorCaches());
+
+  it("keeps the redacted quote reply (even without a delivery time) and never the login token", async () => {
+    const { fetchFn } = fakeShiprocket();
+    const trace: import("@/server/delivery/providers/trace").TraceEntry[] = [];
+    const adapter = connectorAdapter("SHIPROCKET_QUICK", 1, quick, { fetchFn, checkUrl: async () => undefined });
+    await adapter.quote({ ...ctx, trace: (e) => trace.push(e) }, req);
+    const quote = trace.find((t) => t.call.includes("serviceability"));
+    expect(quote).toBeDefined();
+    expect(quote!.status).toBe(200);
+    expect(quote!.response).toContain("Shiprocket Quick");
+    expect(quote!.response).toContain("rates");
+    const everything = JSON.stringify(trace);
+    expect(everything).not.toContain("sr-token-1");
+    expect(everything).not.toContain("api@gokesari.com");
+    expect(everything).not.toContain("pw");
+  });
+});
