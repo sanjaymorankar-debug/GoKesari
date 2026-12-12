@@ -1758,6 +1758,13 @@
       "when": 1794316800000,
       "tag": "0250_petpooja_connector",
       "breakpoints": true
+    },
+    {
+      "idx": 251,
+      "version": "7",
+      "when": 1794403200000,
+      "tag": "0251_delivery_api_log_trace",
+      "breakpoints": true
     }
   ]
 }
