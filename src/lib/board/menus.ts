@@ -282,6 +282,7 @@ export const SHOP_MENUS: readonly BoardMenu[] = [
     ],
     more: [
       { key: "shopTypes", label: L("Shop types I sell", "मेरी दुकान के प्रकार", "माझ्या दुकानाचे प्रकार"), icon: "store", href: "/shop/manage/shop-types" },
+      { key: "gallery", label: L("Shop photos", "दुकान की फ़ोटो", "दुकानाचे फोटो"), icon: "images", href: "/shop/manage/gallery" },
     ],
   },
   {

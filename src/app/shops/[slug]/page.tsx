@@ -21,6 +21,7 @@ import { getBoardLang } from "@/server/board-lang";
 import { getCartLineQuantities } from "@/server/services/cart";
 import { countStorefrontProducts, listStorefrontCategories, listStorefrontProducts } from "@/server/services/catalogue";
 import { getLiveOffers, listLiveOffersForShop, priceWithOffers } from "@/server/services/shop-offers";
+import { listGalleryPhotos } from "@/server/services/shop-gallery";
 import { getPublicShopBySlug, getSuspendedShopNameBySlug, isShopOpenNow } from "@/server/services/shops";
 import { getCustomerLocation } from "@/server/location";
 import { nearbyOfferCounts } from "@/server/services/home-discovery";
@@ -67,7 +68,11 @@ export default async function ShopPage({
   const [{ ordersPaused: paused }] = await withWalletGate([shop]);
 
   const ux = await uxAuditFlags();
-  const [user, categories] = await Promise.all([getCurrentUser(), listStorefrontCategories(shop.id, { includeOutOfStock: ux.showOutOfStock })]);
+  const [user, categories, galleryPhotos] = await Promise.all([
+    getCurrentUser(),
+    listStorefrontCategories(shop.id, { includeOutOfStock: ux.showOutOfStock }),
+    listGalleryPhotos(shop.id),
+  ]);
   // One category at a time, one page at a time, straight from the database: the
   // page used to load the first 100 products only, so a big shop's later
   // categories never appeared (TC-CAT-050).
@@ -289,6 +294,21 @@ export default async function ShopPage({
           </details>
         </div>
       </Card>
+
+      {galleryPhotos.length > 0 ? (
+        <section className="mb-6" data-testid="shop-gallery" aria-label={tr({ en: "Photos", hi: "फ़ोटो", mr: "फोटो" }, lang)}>
+          <h2 className="mb-3 text-lg font-semibold">{tr({ en: "Photos", hi: "फ़ोटो", mr: "फोटो" }, lang)}</h2>
+          <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
+            {galleryPhotos.map((p) => (
+              <li key={p.id} className="overflow-hidden rounded-xl border border-gray-200 bg-white">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={p.url} alt={p.caption ?? shop.name} className="aspect-square w-full object-cover" loading="lazy" />
+                {p.caption ? <p className="px-2 py-1 text-xs text-gray-700">{p.caption}</p> : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {/*
         Full seller/contact disclosure (Consumer Protection (E-Commerce)
