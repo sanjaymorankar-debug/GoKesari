@@ -561,6 +561,14 @@ export default async function ShopManagePage({
       return (
         <>
           {header}
+          {list.some((c) => c.slug === "puja-samagri") ? (
+            <Card className="mb-4 flex flex-wrap items-center justify-between gap-2 p-4 text-sm" data-testid="puja-catalogue-link">
+              <span className="text-ink-700">You sell Puja Samagri. Take the puja product catalogue into your shop.</span>
+              <Link href={`/shop/puja${shops.length > 1 ? `?shop=${shop.id}` : ""}`} className="font-medium text-kesari-700 underline">
+                Open Puja Samagri catalogue →
+              </Link>
+            </Card>
+          ) : null}
           <UnsavedChangesProvider>
             <ShopCategoriesEditor shopId={shop.id} shopName={shop.name} current={list.map((c) => ({ id: c.id, name: c.name, status: c.status }))} />
           </UnsavedChangesProvider>

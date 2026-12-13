@@ -32,7 +32,7 @@ import {
 import { NOTIFICATION_TYPES } from "@/server/notifications/types";
 import { readSpreadsheet, type CellValue } from "@/server/product-import/grid";
 import { AUDIT_ACTIONS, recordAudit } from "./audit";
-import { updateShopProduct } from "./catalogue";
+import { createProductForShop, updateShopProduct } from "./catalogue";
 import { sanitiseCell } from "./excel";
 import { notify } from "./notifications";
 import { getImportLimits } from "./product-import";
@@ -240,7 +240,9 @@ interface PlanRow {
   code: string;
   kind: ProductKind;
   shopProductId: string | null;
-  action: "create" | "revive" | "update" | "pause";
+  action: "create" | "revive" | "update" | "pause" | "new";
+  /** Owner, 12-Dec-2026: a Product ID that is not in the GoKesari list is added as the shop's own new product. */
+  newProduct?: { name: string; unit: string; categoryId: string | null };
   stock: number | null;
   pricePaise: number | null;
   shopMrpPaise: number | null;
@@ -383,6 +385,12 @@ export async function checkUpload(uploadId: string): Promise<void> {
     for (const o of own) listings.set(o.sp.productId, { ...o.sp, shopMrpPaise: o.shopMrpPaise, categoryCarried: o.categoryCarried });
   }
 
+  const categoryIds = new Map<string, string>();
+  if (dataRows.some((r) => !masters.has(idOf(r.cells)))) {
+    const cats = await db.select({ id: productCategories.id, name: productCategories.name }).from(productCategories).where(and(isNull(productCategories.deletedAt), eq(productCategories.isActive, true)));
+    for (const c of cats) categoryIds.set(c.name.trim().toLowerCase(), c.id);
+  }
+
   const counts = { ...EMPTY_COUNTS, totalRows: dataRows.length };
   const errors: UploadError[] = [];
   const plan: PlanRow[] = [];
@@ -396,7 +404,43 @@ export async function checkUpload(uploadId: string): Promise<void> {
     if (!code) { fail("Product ID is missing."); continue; }
     if ((seen.get(code) ?? 0) > 1) { fail(`Product ID ${code} appears more than once in this file. Keep one row.`); continue; }
     const master = masters.get(code);
-    if (!master) { fail(`Product ID ${code} is not in the GoKesari product list. Add it as a new product instead.`, "UNKNOWN_PRODUCT"); continue; }
+    if (!master) {
+      // The shop's own product (its own Product ID, e.g. AGT0001): add it as a new product instead of failing the row.
+      const include = text(cells[COL.include]).toLowerCase();
+      const wantsIn = include === "yes" || include === "y";
+      const baseName = text(cells[2]);
+      const unit = text(cells[5]);
+      if (!wantsIn || baseName.length < 2 || !unit) {
+        if (!wantsIn && include !== "") { counts.ignored += 1; continue; }
+        if (!include) { counts.ignored += 1; continue; }
+        fail(`Product ID ${code} is not in the GoKesari product list. To add it as your own product, fill Product Name and Unit and write Yes in Include.`, "UNKNOWN_PRODUCT");
+        continue;
+      }
+      const price = number(cells[COL.price]);
+      const stock = number(cells[COL.stock]);
+      const shopMrp = number(cells[COL.shopMrp]);
+      const masterMrp = number(cells[6]);
+      if (Number.isNaN(price) || (price !== undefined && price <= 0)) { fail("Selling Price must be a number more than 0."); continue; }
+      if (Number.isNaN(stock)) { fail("Stock Quantity must be a number."); continue; }
+      if (Number.isNaN(shopMrp) || Number.isNaN(masterMrp)) { fail("MRP must be a number."); continue; }
+      const pricePaise = price === undefined ? null : rupeesToPaise(price);
+      const mrp = shopMrp ?? masterMrp;
+      const problem = listingValueProblem({ kind: "PACKAGED", pricePaise, stock: stock ?? null, mrpPaise: mrp === undefined ? null : rupeesToPaise(mrp) });
+      if (problem) { fail(problem); continue; }
+      // Pack Size goes into the name, so "Almond 1 kg" and "Almond 500 gm" stay two products.
+      const pack = text(cells[4]);
+      const name = pack && !baseName.toLowerCase().includes(pack.toLowerCase()) ? `${baseName} ${pack}` : baseName;
+      plan.push({
+        row, productId: "", code, kind: "PACKAGED", shopProductId: null, action: "new",
+        newProduct: { name, unit, categoryId: categoryIds.get(text(cells[1]).toLowerCase()) ?? null },
+        stock: stock ?? null, pricePaise, shopMrpPaise: shopMrp === undefined ? null : rupeesToPaise(shopMrp),
+      });
+      if (stock === undefined) counts.needsStock += 1;
+      else if (pricePaise == null) counts.needsPrice += 1;
+      else if (stock <= 0) counts.outOfStock += 1;
+      else counts.goLive += 1;
+      continue;
+    }
 
     const include = text(cells[COL.include]).toLowerCase();
     if (include && !["yes", "no", "y", "n"].includes(include)) { fail("Include must be Yes or No."); continue; }
@@ -617,6 +661,32 @@ async function applyRow(row: PlanRow, upload: ShopBulkUpload, actor: SetupActor,
     return row.shopProductId;
   }
   const priced = row.pricePaise != null;
+  if (row.action === "new" && row.newProduct) {
+    const created = await createProductForShop(
+      {
+        shopId: upload.shopId,
+        categoryId: row.newProduct.categoryId,
+        name: row.newProduct.name,
+        unit: row.newProduct.unit,
+        onlinePricePaise: row.pricePaise,
+        offlinePricePaise: row.pricePaise,
+        onlineSaleEnabled: priced,
+        offlineSaleEnabled: priced,
+        confirmDuplicate: true,
+        duplicateChoice: "ADD_NEW",
+      },
+      actor,
+      true,
+      tx,
+    );
+    const id = created.shopProduct.id;
+    await tx
+      .update(shopProducts)
+      .set({ onlineStock: row.stock == null ? 0 : roundStock(row.stock), stockPending: row.stock == null })
+      .where(eq(shopProducts.id, id));
+    if (row.shopMrpPaise != null) await setShopMrp(id, upload.shopId, row.shopMrpPaise, actor, tx);
+    return id;
+  }
   if (row.action === "create") {
     const [created] = await tx
       .insert(shopProducts)
