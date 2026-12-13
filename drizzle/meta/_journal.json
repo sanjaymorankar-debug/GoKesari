@@ -1765,6 +1765,13 @@
       "when": 1794403200000,
       "tag": "0251_delivery_api_log_trace",
       "breakpoints": true
+    },
+    {
+      "idx": 252,
+      "version": "7",
+      "when": 1794489600000,
+      "tag": "0252_shop_gallery",
+      "breakpoints": true
     }
   ]
 }
