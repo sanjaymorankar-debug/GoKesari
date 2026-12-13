@@ -207,6 +207,7 @@ export const PUBLIC_WRITES: Record<string, string> = {
   "/api/payments/hdfc/return": "the bank's form POST back from the payment page: only forwards (303) to our own page; nothing is decided there",
   "/api/webhooks/payouts/[provider]": "payout webhook: signature checked",
   "/api/webhooks/delivery/[provider]": "delivery partner webhook (docs/hdms-2026-11): signature checked over the raw body; an unknown provider is 404",
+  "/api/webhooks/petpooja/[action]": "Petpooja POS webhook (docs/petpooja-2026-12, #833): guarded by ?token=<PETPOOJA_WEBHOOK_SECRET>, not a session; an unknown action is 404",
   "/api/webhooks/whatsapp": "Meta WhatsApp webhook (docs/smart-shopping-2026-11): X-Hub-Signature-256 checked; 503 until META_WA_APP_SECRET is set",
   "/api/dev/settle-registration": "development only: 404 in a production build",
   "/api/agreements/link/[token]": "owner signing link (docs/seller-agreements-2026-11): unguessable token, and signing needs the SMS code to the owner's registered mobile; a bad token is 404",
