@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { isGroceryShopType } from "@/lib/grocery/sections";
 import { isFeatureEnabled } from "@/server/services/feature-flags";
 
+import { EventAdvert } from "@/components/event-management/event-advert";
 import { Pager, paginate } from "@/components/board/list-tabs";
 import { ProductGrid } from "@/components/product-grid";
 import { favouritesOn } from "@/server/services/favourites-flag";
@@ -68,7 +69,10 @@ export default async function CategoryPage({
         title={shopType.label}
         description={shopType.standardGoods.slice(0, 8).join(", ")}
       />
-      {products.length === 0 ? (
+      {/* Owner, 13-Dec-2026: Event Management shows the event manager's advertisement (occasions, photos, contact the owner). */}
+      {type === "EVENT_MANAGEMENT" ? (
+        <EventAdvert lang={lang} />
+      ) : products.length === 0 ? (
         <EmptyState title={`No ${shopType.label.toLowerCase()} products listed yet.`} />
       ) : (
         <>
