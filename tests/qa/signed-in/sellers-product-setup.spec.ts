@@ -612,7 +612,7 @@ qa(["TC-CAT-083"], "every rejected setup row says why: Product ID missing / twic
       const v = row.getCell(header.length).value as { hyperlink?: string } | null;
       if (v && typeof v === "object" && v.hyperlink) linked = `${cellText(row.getCell(1).value)} → ${v.hyperlink}`;
     });
-    expect(linked, "the error file links the unknown Product ID to the add-new-product form").toMatch(new RegExp(`^${unknown} → https?://.+/shop/manage/products.*#products$`));
+    expect(linked, "the error file links the unknown Product ID to the add-new-product form").toMatch(new RegExp(`^${unknown} → https?://.+/shop/my-products.*#add-product$`));
     await preview.getByRole("button", { name: "Cancel" }).click();
     return `${expected.join(" | ")}; link ${href}; error file ${file.name}: ${linked}`;
   } finally {

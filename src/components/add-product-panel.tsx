@@ -33,12 +33,15 @@ interface Category {
 export function AddProductPanel({
   shopId,
   applyPriceImmediately,
+  initialMode = "closed",
 }: {
   shopId: string;
+  /** "new" opens straight on the create-your-own-product form (My products page). */
+  initialMode?: "closed" | "existing" | "new";
   /** False for an operator acting on a shop they don't own — price queues for approval. */
   applyPriceImmediately: boolean;
 }) {
-  const [mode, setMode] = useState<"closed" | "existing" | "new">("closed");
+  const [mode, setMode] = useState<"closed" | "existing" | "new">(initialMode);
 
   if (mode === "closed") {
     return (

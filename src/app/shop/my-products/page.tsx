@@ -5,6 +5,7 @@ import { hiddenItemCounts } from "@/server/ux-audit/hidden-items";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { AddProductPanel } from "@/components/add-product-panel";
 import { BulkPanel } from "@/components/shop-setup/bulk-panel";
 import { DeletedProducts } from "@/components/shop-setup/deleted-products";
 import { StockEditor } from "@/components/shop-setup/stock-editor";
@@ -80,6 +81,11 @@ export default async function MyProductsPage({ searchParams }: { searchParams: P
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <PageHeader title={tr(T.title, lang)} description={shop.name} action={<LinkButton href={setupHref} variant="secondary">{tr(T.add, lang)}</LinkButton>} />
+
+      {/* Owner, 12-Dec-2026: add one product of your own (name, category, unit, price) without the bulk file. */}
+      <div id="add-product" className="scroll-mt-24" data-testid="add-single-product">
+        <AddProductPanel shopId={shop.id} applyPriceImmediately initialMode="new" />
+      </div>
 
       {hidden ? <HiddenItemsPrompt shopId={shop.id} stockZero={hidden.stockZero} needsPrice={0} canUndo={hidden.canUndo} /> : null}
 
