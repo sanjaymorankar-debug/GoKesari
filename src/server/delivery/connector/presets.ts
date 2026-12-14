@@ -890,6 +890,149 @@ function shadowfaxHyperlocal(env: "staging" | "production", signIn: "token" | "o
   };
 }
 
+/**
+ * Borzo (WeFast India) Business API v1.6 — rider-in-minutes, prepaid ("non-cash") business account
+ * (docs/borzo-2026-12/README.md). Borzo's public API page sits behind a bot check, so this follows the v1.6
+ * call shapes Borzo publishes (calculate-order, create-order, cancel-order, orders, callbacks signed with
+ * X-DV-Signature); every field is checked on Borzo's test server with a test token before the live setup is used.
+ *
+ *  - Auth: the API token from the Borzo business account (API section), sent as X-DV-Auth-Token.
+ *  - Price: calculate-order with both points; `order.payment_amount` is the total in ₹ (surge included).
+ *  - Order: create-order, 2-wheeler (vehicle_type_id 8); point 1 = shop, point 2 = customer. Cash on delivery
+ *    is the drop point's `taking_amount`; our order number is the drop point's `client_order_id`.
+ *  - Callbacks: `order_changed` / `delivery_changed`, HMAC-SHA256 (hex) of the raw body with the callback key,
+ *    in X-DV-Signature. Delivery statuses are finer, so they are read first.
+ *  - Cancel: cancel-order with Borzo's order id (₹40 penalty once a rider is assigned).
+ */
+function borzo(env: "test" | "production"): ConnectorPreset {
+  const test = env === "test";
+  return {
+    key: test ? "borzo-test" : "borzo",
+    name: test ? "Borzo (test server, for test.gokesari.com)" : "Borzo (WeFast) riders",
+    code: test ? "BORZO_TEST" : "BORZO_API",
+    kind: "HYPERLOCAL",
+    description:
+      "Borzo (WeFast) 2-wheeler riders: picked up at the shop and delivered to the customer's map point, paid from the prepaid Borzo business balance. Pune: ₹54 for the first 2 km, then ₹10 per km, plus surge and 18% GST." +
+      (test ? " Test server: no real rider is sent." : ""),
+    coverage: { codAllowed: true },
+    partnerSideSteps: [
+      `In the Borzo business account (borzodelivery.com → Login → For Business) open the API section and copy the ${test ? "test-server" : "live"} API token; enter it under Credentials here.`,
+      "In the same API section set the callback URL to this partner's webhook URL, and copy Borzo's callback secret key into the webhook secret here.",
+      "Top up the prepaid Borzo balance by NEFT; deliveries are charged to it (an empty balance refuses orders).",
+      "Check the call shapes against the API documentation in the Borzo account before switching the partner on.",
+    ],
+    config: {
+      version: 1,
+      baseUrl: test ? "https://robotapitest-in.borzodelivery.com/api/business/1.6" : "https://robot-in.borzodelivery.com/api/business/1.6",
+      credentialFields: [{ key: "apiToken", label: "API token (Borzo business account → API)", secret: true }],
+      auth: { type: "API_KEY", header: "X-DV-Auth-Token", credential: "apiToken", prefix: "" },
+      constants: { vehicleTypeId: 8 },
+      operations: {
+        quote: {
+          name: "calculate order",
+          method: "POST",
+          path: "/calculate-order",
+          body: {
+            matter: "{{order.category}}",
+            vehicle_type_id: "{{const.vehicleTypeId}}",
+            total_weight_kg: "{{order.weightKg}}",
+            points: [
+              { address: "{{pickup.address}}", latitude: "{{pickup.lat}}", longitude: "{{pickup.lng}}", contact_person: { phone: "{{pickup.phone10}}" } },
+              {
+                address: "{{drop.address}}",
+                latitude: "{{drop.lat}}",
+                longitude: "{{drop.lng}}",
+                contact_person: { phone: "{{drop.phone10}}" },
+                taking_amount: "{{order.codRupees}}",
+              },
+            ],
+          },
+          result: { fee: "order.payment_amount", feeUnit: "RUPEES", serviceable: "is_successful" },
+        },
+        book: {
+          retrySafe: false,
+          steps: [
+            {
+              name: "create order",
+              method: "POST",
+              path: "/create-order",
+              body: {
+                matter: "{{order.category}}",
+                vehicle_type_id: "{{const.vehicleTypeId}}",
+                total_weight_kg: "{{order.weightKg}}",
+                is_client_notification_enabled: false,
+                points: [
+                  {
+                    address: "{{pickup.address}}",
+                    latitude: "{{pickup.lat}}",
+                    longitude: "{{pickup.lng}}",
+                    contact_person: { name: "{{pickup.name}}", phone: "{{pickup.phone10}}" },
+                    note: "GoKesari order {{order.reference}}",
+                  },
+                  {
+                    address: "{{drop.address}}",
+                    latitude: "{{drop.lat}}",
+                    longitude: "{{drop.lng}}",
+                    contact_person: { name: "{{drop.name}}", phone: "{{drop.phone10}}" },
+                    client_order_id: "{{order.reference}}",
+                    taking_amount: "{{order.codRupees}}",
+                  },
+                ],
+              },
+              okWhen: { path: "is_successful", equals: true },
+              extract: { orderId: "order.order_id", trackUrl: "order.points[1].tracking_url" },
+            },
+          ],
+          result: { externalRef: "{{vars.orderId}}", trackingUrl: "{{vars.trackUrl}}", status: "SEARCHING" },
+        },
+        track: {
+          name: "order status",
+          method: "GET",
+          path: "/orders",
+          query: { order_id: "{{booking.ref}}" },
+          result: {
+            status: "orders[0].status",
+            riderName: "orders[0].courier.name",
+            riderPhone: "orders[0].courier.phone",
+            lat: "orders[0].courier.latitude",
+            lng: "orders[0].courier.longitude",
+          },
+        },
+        cancel: { name: "cancel order", method: "POST", path: "/cancel-order", body: { order_id: "{{booking.ref}}" } },
+      },
+      // Order statuses (new, available, active, completed, canceled…) and delivery statuses (courier_assigned,
+      // parcel_picked_up, finished…). "delayed" and "draft" are left out on purpose: reported, never applied.
+      statusMap: [
+        { value: "new", status: "SEARCHING" },
+        { value: "available", status: "SEARCHING" },
+        { value: "reactivated", status: "SEARCHING" },
+        { value: "planned", status: "SEARCHING" },
+        { value: "courier_assigned", status: "ASSIGNED" },
+        { value: "active", status: "ASSIGNED" },
+        { value: "courier_departed", status: "ASSIGNED" },
+        { value: "parcel_picked_up", status: "PICKED_UP" },
+        { value: "courier_arrived", status: "IN_TRANSIT" },
+        { value: "finished", status: "DELIVERED" },
+        { value: "completed", status: "DELIVERED" },
+        { value: "failed", status: "FAILED" },
+        { value: "canceled", status: "CANCELLED" },
+        { value: "cancelled", status: "CANCELLED" },
+      ],
+      webhook: {
+        auth: { type: "HMAC_SHA256", header: "X-DV-Signature", encoding: "hex", prefix: "" },
+        ref: "order.order_id ?? delivery.order_id",
+        status: "delivery.status ?? order.status",
+        time: "event_datetime",
+        timeFormat: "ISO",
+        riderName: "order.courier.name",
+        riderPhone: "order.courier.phone",
+        lat: "order.courier.latitude",
+        lng: "order.courier.longitude",
+      },
+    },
+  };
+}
+
 export const CONNECTOR_PRESETS: readonly ConnectorPreset[] = [
   SHIPROCKET,
   SHIPROCKET_QUICK,
@@ -899,6 +1042,8 @@ export const CONNECTOR_PRESETS: readonly ConnectorPreset[] = [
   shadowfaxHyperlocal("staging"),
   shadowfaxHyperlocal("production", "oauth"),
   shadowfaxHyperlocal("staging", "oauth"),
+  borzo("production"),
+  borzo("test"),
   HYPERLOCAL_TEMPLATE,
 ];
 
