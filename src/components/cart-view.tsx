@@ -25,7 +25,7 @@ import { payButtonLabel } from "@/lib/checkout-payment";
 import { HOME } from "@/lib/home-i18n";
 import { formatQuantity } from "@/lib/money";
 import { quantityToMilli, roundStock } from "@/lib/stock-quantity";
-import { formatShopTime, isDeliveryOpenNow, isShopOpenNow, nextOpeningAt } from "@/lib/shop-hours";
+import { deliveryHoursSummary, formatShopTime, isDeliveryOpenNow, isShopOpenNow, nextDeliveryAt, nextOpeningAt } from "@/lib/shop-hours";
 import type { CartSummary } from "@/server/services/cart";
 import type { CartIssue, ShopCartCheck } from "@/server/services/cart-validation";
 import { ConfirmButton } from "@/components/confirm-button";
@@ -72,6 +72,11 @@ const T = {
   taxes: L("Taxes", "टैक्स", "कर"),
   free: L("Free", "मुफ़्त", "मोफत"),
   deliveryTime: L("Delivery time", "डिलीवरी का समय", "डिलिव्हरीची वेळ"),
+  deliveryClosedBook: L(
+    "{shop} is not delivering right now (delivery {hours}, next {next}). You can still order: choose a delivery day and time below, and the shop will get your order on that day.",
+    "{shop} अभी डिलीवरी नहीं कर रही (डिलीवरी {hours}, अगली {next})। फिर भी ऑर्डर कर सकते हैं: नीचे डिलीवरी का दिन और समय चुनें, दुकान को उसी दिन आपका ऑर्डर मिलेगा।",
+    "{shop} आत्ता डिलिव्हरी करत नाही (डिलिव्हरी {hours}, पुढची {next}). तरीही ऑर्डर करता येतो: खाली डिलिव्हरीचा दिवस आणि वेळ निवडा, दुकानाला त्या दिवशी तुमची ऑर्डर मिळेल.",
+  ),
   full: L("Full", "भर गया", "भरले"),
   orderSummary: L("Order summary", "ऑर्डर सारांश", "ऑर्डर सारांश"),
   coupon: L("Coupon", "कूपन", "कूपन"),
@@ -369,6 +374,9 @@ export function CartView({
   }
 
   const shopIds = cart.groups.map((g) => g.shop.id).join(",");
+  // Owner 14-Dec-2026: shops that deliver, but not right now. They still take the order — for a booked delivery
+  // time (Scheduled) — and the shop is reminded on the day.
+  const deliveryClosedIds = cart.groups.filter((g) => g.shop.deliveryAvailable && !isDeliveryOpenNow(g.shop)).map((g) => g.shop.id);
   useEffect(() => {
     let cancelled = false;
     for (const shopId of shopIds ? shopIds.split(",") : []) {
@@ -379,6 +387,8 @@ export function CartView({
           setFeasibility((prev) => ({ ...prev, [shopId]: data }));
           setDeliveryWindows((prev) => {
             if (prev[shopId]) return prev;
+            // Owner 14-Dec-2026: a shop outside its delivery hours takes orders for a booked delivery time.
+            if (deliveryClosedIds.includes(shopId) && data.SCHEDULED) return { ...prev, [shopId]: "SCHEDULED" };
             if (data.EXPRESS_30) return { ...prev, [shopId]: "EXPRESS_30" };
             if (data.STANDARD_60) return { ...prev, [shopId]: "STANDARD_60" };
             if (data.SCHEDULED) return { ...prev, [shopId]: "SCHEDULED" };
@@ -422,8 +432,9 @@ export function CartView({
   const codPossible = codUnavailableReason == null && !buyerShopId;
   const payingCod = paymentMethod === "COD" && codPossible;
   // docs/ux-audit-2026-11 (A3): every shop in the cart is pickup-only — no address, no delivery note, a pickup time.
-  // Owner 08-Dec-2026: a shop outside its delivery hours counts as pickup-only until delivery starts again.
-  const pickupOnly = Boolean(ux?.checkoutPayments) && !buyerShopId && cart.groups.length > 0 && cart.groups.every((g) => !g.shop.deliveryAvailable || !isDeliveryOpenNow(g.shop));
+  // Owner 14-Dec-2026: only a shop that does not deliver at all is pickup-only. A shop outside its delivery hours
+  // still takes delivery orders, for a booked time (see deliveryClosedIds).
+  const pickupOnly = Boolean(ux?.checkoutPayments) && !buyerShopId && cart.groups.length > 0 && cart.groups.every((g) => !g.shop.deliveryAvailable);
   const codPickupChosen = payingCod && (pickupOnly || (!addressId && codPickup));
   const codNeedsAddress = payingCod && !pickupOnly && !addressId && !codPickup;
   // batch-2026-10 WS-A: personal orders only, like cash on delivery.
@@ -748,9 +759,21 @@ export function CartView({
             {feasibility[group.shop.id] ? (
               <div className="border-t border-cream-200 px-4 py-3">
                 <p className="mb-2 text-xs font-medium text-ink-500">{tr(T.deliveryTime, lang)}</p>
+                {deliveryClosedIds.includes(group.shop.id) ? (
+                  <p className="mb-2 rounded-lg bg-kesari-50 px-3 py-2 text-xs text-kesari-800" data-testid="delivery-closed-note">
+                    {tr(T.deliveryClosedBook, lang)
+                      .replace("{shop}", group.shop.name)
+                      .replace("{hours}", deliveryHoursSummary(group.shop) ?? "")
+                      .replace("{next}", (() => {
+                        const next = nextDeliveryAt(group.shop);
+                        return next ? formatShopTime(next) : "";
+                      })())}
+                  </p>
+                ) : null}
                 <div className="flex flex-wrap gap-2">
                   {(["EXPRESS_30", "STANDARD_60", "SCHEDULED"] as const)
                     .filter((key) => feasibility[group.shop.id][key] || feasibility[group.shop.id].full?.[key])
+                    .filter((key) => key === "SCHEDULED" || !deliveryClosedIds.includes(group.shop.id))
                     .map((key) =>
                       feasibility[group.shop.id].full?.[key] ? (
                         <span
