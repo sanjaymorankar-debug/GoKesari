@@ -1765,6 +1765,13 @@
       "when": 1794489600000,
       "tag": "0252_shop_gallery",
       "breakpoints": true
+    },
+    {
+      "idx": 254,
+      "version": "7",
+      "when": 1794662400000,
+      "tag": "0254_petpooja_connector",
+      "breakpoints": true
     }
   ]
 }

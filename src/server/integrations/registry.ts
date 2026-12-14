@@ -3,6 +3,7 @@ import type { IntegrationProvider } from "@/server/db/schema";
 import { busyAdapter, genericFileAdapter, margAdapter, myBillBookAdapter, shoperAdapter, vyaparAdapter } from "./adapters/file";
 import { evitalAdapter } from "./adapters/evital";
 import { odooAdapter } from "./adapters/odoo";
+import { petpoojaAdapter } from "./adapters/petpooja";
 import { tallyAdapter } from "./adapters/tally";
 import { zohoAdapter } from "./adapters/zoho";
 import type { Adapter, ApiAdapter, ConnectorAdapter, FileAdapter } from "./types";
@@ -17,6 +18,7 @@ export const ADAPTERS: Record<IntegrationProvider, Adapter> = {
   MARG: margAdapter,
   SHOPER: shoperAdapter,
   EVITAL: evitalAdapter,
+  PETPOOJA: petpoojaAdapter,
   GENERIC_FILE: genericFileAdapter,
 };
 

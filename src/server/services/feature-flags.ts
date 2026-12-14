@@ -66,6 +66,7 @@ export const FEATURE_FLAG_LABELS: Record<FeatureFlagKey, string> = {
   zoho_connector: "Zoho Books connector",
   odoo_connector: "Odoo connector",
   evital_connector: "eVitalRx connector (pharmacies)",
+  petpooja_connector: "Petpooja POS connector (restaurants)",
   ondc_mode: "ONDC seller-side mode",
   society_rider_join_requests_enabled: "Riders ask to join a society",
   shop_logo_upload_enabled: "Shop logo upload (shop owners)",
@@ -168,6 +169,8 @@ export const FEATURE_FLAG_HINTS: Record<FeatureFlagKey, string> = {
   zoho_connector: "Two-way sync with Zoho Books over its API (OAuth per shop).",
   odoo_connector: "Two-way sync with Odoo over its API.",
   evital_connector: "Pharmacies on eVitalRx: stock, MRP, selling price (and with the reports key the private purchase cost, GST, HSN) every 30 minutes over eVitalRx's API. Item sync only.",
+  petpooja_connector:
+    "Restaurants on the Petpooja POS: the menu comes in from Petpooja, each GoKesari order goes to the restaurant's Petpooja screen, and Petpooja sends back accept / food ready / dispatched / cancelled, items out of stock and store on / off.",
   ondc_mode: "GoKesari as the seller-side app on ONDC: TCS when GoKesari releases the payment (Circular 194/06/2023).",
   society_rider_join_requests_enabled:
     "docs/delta CF-006: an approved rider asks to join a verified society's authorised rider list (Delivery partner → Societies); the society admin approves or declines on the society page. Approval lists the rider exactly as adding them by mobile number does. Checked by the society's district. Off: no page or list, the API answers 404; riders already listed stay listed.",

@@ -104,16 +104,45 @@ const PROVIDER_FIELDS: Record<string, FieldDef[]> = {
       ],
     },
   ],
+  PETPOOJA: [
+    { key: "restId", label: "Petpooja restaurant ID (restID)", hint: "Petpooja gives it when your outlet is mapped to GoKesari.", required: true },
+    {
+      key: "delivery",
+      label: "Who delivers GoKesari orders",
+      type: "select",
+      options: [
+        ["GOKESARI", "A GoKesari rider"],
+        ["RESTAURANT", "My own delivery boy"],
+      ],
+    },
+    { key: "menuOnly", label: "Menu only: do not send GoKesari orders to my Petpooja screen", type: "checkbox" },
+    {
+      key: "environment",
+      label: "Petpooja system",
+      type: "select",
+      options: [
+        ["production", "My live Petpooja (normal)"],
+        ["sandbox", "Petpooja test system"],
+      ],
+    },
+  ],
   ZOHO_BOOKS: [{ key: "customerName", label: "Customer for online orders", placeholder: "GoKesari Online Customers" }],
   MYBILLBOOK: [],
   VYAPAR: [],
   GENERIC_FILE: [],
 };
 
-const SECRET_LABELS: Record<string, string> = { apiKey: "API key", reportsApiKey: "Reports API key (optional)" };
+const SECRET_LABELS: Record<string, string> = {
+  apiKey: "API key",
+  reportsApiKey: "Reports API key (optional)",
+  appKey: "Petpooja app key (optional)",
+  appSecret: "Petpooja app secret (optional)",
+  accessToken: "Petpooja access token (optional)",
+};
 const SECRET_HINTS: Record<string, string> = {
   "ODOO.apiKey": "Odoo: Preferences → Account Security → New API Key.",
   "EVITAL.apiKey": "eVitalRx: buy the API subscription, then Profile → request your API key.",
+  "PETPOOJA.appKey": "Leave empty: GoKesari's own Petpooja keys are used. Only for keys Petpooja issued for this outlet.",
   "EVITAL.reportsApiKey": "The eVitalRx reports (Master portal) key brings your purchase cost, GST and HSN. Only you see the cost.",
 };
 
