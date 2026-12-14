@@ -916,7 +916,9 @@ function borzo(env: "test" | "production"): ConnectorPreset {
       (test ? " Test server: no real rider is sent." : ""),
     coverage: { codAllowed: true },
     partnerSideSteps: [
-      `In the Borzo business account (borzodelivery.com → Login → For Business) open the API section and copy the ${test ? "test-server" : "live"} API token; enter it under Credentials here.`,
+      test
+        ? "Register a test client at apitest.borzodelivery.com (Borzo's separate test site), open its API settings and copy the test API token; enter it under Credentials here."
+        : "After the test server works, e-mail api.in@borzodelivery.com to have the production Business API switched on; then copy the live API token from the Borzo business account's API settings and enter it under Credentials here.",
       "In the same API section set the callback URL to this partner's webhook URL, and copy Borzo's callback secret key into the webhook secret here.",
       "Top up the prepaid Borzo balance by NEFT; deliveries are charged to it (an empty balance refuses orders).",
       "In the same API section switch on the delivery callback as well as the order callback, so rider steps (at the shop, picked up, delivered) arrive here.",

@@ -42,12 +42,20 @@ is switched on in the account, for delivery changes too. Switch both on.
 
 ## Owner steps
 
-1. Borzo business account: sign in, **change the default password**, top up the balance by NEFT.
-2. Account → API: copy the **test** token; set the callback URL to the BORZO_TEST partner's webhook URL
-   (shown in Admin) and copy the callback key.
-3. test.gokesari.com Admin → Delivery → Partners → Add partner → **Borzo (test server)**: enter token and
+Borzo's own process (API 1.8 docs): the test server is a **separate sign-up** at `apitest.borzodelivery.com`;
+production API access is switched on by Borzo only after the test works and you e-mail `api.in@borzodelivery.com`.
+
+1. Borzo business account (borzodelivery.com): sign in, **change the default password**, top up the balance by NEFT.
+2. Register a test client at **apitest.borzodelivery.com** (if the SMS code does not arrive, ask
+   api.in@borzodelivery.com with the phone number). In its API settings copy the **test** token and the callback
+   secret key; set the callback URL to the BORZO_TEST partner's webhook URL (shown in Admin) and switch on the
+   delivery callback.
+3. test.gokesari.com Admin → Delivery → Partners → Add partner → **Borzo (test server)**: enter the token and
    callback key; a second admin approves; test console → Get price, then one test booking.
-4. Same on gokesari.com with **Borzo (WeFast) riders** and the live token, after the test passes.
+4. E-mail api.in@borzodelivery.com that the test integration works and ask them to enable the production
+   Business API for the GoKesari account.
+5. Then the same on gokesari.com with **Borzo (WeFast) riders**: the live token and callback key from the main
+   account's API settings.
 
 ## Tests
 
