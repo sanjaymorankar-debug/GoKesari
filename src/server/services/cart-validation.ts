@@ -143,7 +143,7 @@ export function checkShopForLocation(
     issues.push({
       code: "DELIVERY_CLOSED_NOW",
       blocking: false,
-      message: `${shop.name} delivers only at set times (${deliveryHoursSummary(shop, now) ?? "none today"}). Right now you can pick the order up from the shop${next ? ` — delivery starts again ${formatShopTime(next)}` : ""}.`,
+      message: `${shop.name} delivers only at set times (${deliveryHoursSummary(shop, now) ?? "none today"}). You can still order: choose a delivery day and time at checkout${next ? ` (delivery starts again ${formatShopTime(next)})` : ""}, or pick the order up from the shop.`,
       action: "NONE",
     });
   }
