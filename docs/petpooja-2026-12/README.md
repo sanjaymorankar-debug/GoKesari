@@ -4,7 +4,7 @@ Restaurants that run **Petpooja** can take GoKesari orders on their Petpooja scr
 Petpooja's *Online Ordering APIs v2.1.0* (Apiary, last updated 15-Oct-2025). GoKesari is the
 "online ordering aggregator"; the restaurant is the Petpooja outlet.
 
-Flag: **`petpooja_connector`** — ON on test.gokesari.com (migration 0254; 0250 on test.gokesari.com), OFF on gokesari.com until the
+Flag: **`petpooja_connector`** — ON on test.gokesari.com (migration 0254, which test.gokesari.com ran as 0250), OFF on gokesari.com until the
 owner says.
 
 ## What it does
