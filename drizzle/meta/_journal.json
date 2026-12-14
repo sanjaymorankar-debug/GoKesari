@@ -1772,6 +1772,13 @@
       "when": 1794489600000,
       "tag": "0252_shop_gallery",
       "breakpoints": true
+    },
+    {
+      "idx": 253,
+      "version": "7",
+      "when": 1794576000000,
+      "tag": "0253_cod_default_on",
+      "breakpoints": true
     }
   ]
 }

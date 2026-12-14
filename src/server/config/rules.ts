@@ -641,7 +641,7 @@ export const RULES = {
       dispatchLeadMinutes: int(0, 240),
     }),
     defaults: {
-      enabled: false,
+      enabled: true,
       slotMinutes: 120,
       daysAhead: 3,
       cutoffMinutes: 60,

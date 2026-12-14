@@ -925,8 +925,8 @@ export const shops = pgTable(
       .notNull()
       .default([]),
     deliveryAvailable: boolean("delivery_available").notNull().default(false),
-    /** The shop accepts cash on delivery (GS-030) — opt-in, within the platform's COD limits. */
-    codEnabled: boolean("cod_enabled").notNull().default(false),
+    /** The shop accepts cash on delivery (GS-030) — on by default since 14-Dec-2026 (owner), within the platform's COD limits. */
+    codEnabled: boolean("cod_enabled").notNull().default(true),
     /**
      * GS-010 delivery zone: straight-line km from the shop's pin within which
      * it delivers (see services/serviceability.ts). A radius, not a polygon,
