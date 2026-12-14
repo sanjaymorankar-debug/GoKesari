@@ -1,6 +1,6 @@
 /**
- * Borzo (WeFast India) Business API v1.6 through the universal connector (docs/borzo-2026-12/README.md).
- * Replies follow Borzo's published v1.6 shapes; they are to be confirmed on Borzo's test server.
+ * Borzo (WeFast India) Business API 1.8 through the universal connector (docs/borzo-2026-12/README.md).
+ * Requests and replies follow Borzo's API 1.8 documentation (phones "91…", money and coordinates as strings).
  */
 import { createHmac } from "node:crypto";
 
@@ -28,7 +28,7 @@ interface Seen {
   body: Record<string, unknown> | null;
 }
 type Reply = { status: number; json: unknown };
-const API = "/api/business/1.6";
+const API = "/api/business/1.8";
 
 function fakeBorzo(overrides: Partial<Record<string, (s: Seen) => Reply>> = {}) {
   const seen: Seen[] = [];
@@ -94,8 +94,8 @@ describe("Borzo setup", () => {
     expect(live.preset.kind).toBe("HYPERLOCAL");
     expect(live.preset.code).toBe("BORZO_API");
     expect(test.preset.code).toBe("BORZO_TEST");
-    expect(borzo.baseUrl).toBe("https://robot-in.borzodelivery.com/api/business/1.6");
-    expect(test.config.baseUrl).toBe("https://robotapitest-in.borzodelivery.com/api/business/1.6");
+    expect(borzo.baseUrl).toBe("https://robot-in.borzodelivery.com/api/business/1.8");
+    expect(test.config.baseUrl).toBe("https://robotapitest-in.borzodelivery.com/api/business/1.8");
     expect(borzo.credentialFields.map((f) => f.key)).toEqual(["apiToken"]);
     expect(borzo.auth).toMatchObject({ type: "API_KEY", header: "X-DV-Auth-Token", credential: "apiToken" });
   });
@@ -116,9 +116,10 @@ describe("Borzo through the universal connector", () => {
     expect(s.body).toMatchObject({
       matter: "Groceries",
       vehicle_type_id: 8,
+      total_weight_kg: 1,
       points: [
-        { address: "12 Kharadi Road, Pune", latitude: 18.553, longitude: 73.942, contact_person: { phone: "9822012345" } },
-        { address: "5 EON Road, Kharadi, Pune", latitude: 18.55, longitude: 73.957, contact_person: { phone: "9822054321" }, taking_amount: 0 },
+        { address: "12 Kharadi Road, Pune", latitude: "18.553", longitude: "73.942", contact_person: { phone: "919822012345" } },
+        { address: "5 EON Road, Kharadi, Pune", latitude: "18.55", longitude: "73.957", contact_person: { phone: "919822054321" }, taking_amount: "0.00" },
       ],
     });
   });
@@ -136,15 +137,15 @@ describe("Borzo through the universal connector", () => {
     const body = calls("/create-order")[0].body!;
     expect(body).toMatchObject({ vehicle_type_id: 8, is_client_notification_enabled: false });
     const points = body.points as Record<string, unknown>[];
-    expect(points[0]).toMatchObject({ contact_person: { name: "Kesari Store", phone: "9822012345" }, note: "GoKesari order GK-3001" });
-    expect(points[1]).toMatchObject({ contact_person: { name: "Asha", phone: "9822054321" }, client_order_id: "GK-3001", taking_amount: 0 });
+    expect(points[0]).toMatchObject({ contact_person: { name: "Kesari Store", phone: "919822012345" }, note: "GoKesari order GK-3001" });
+    expect(points[1]).toMatchObject({ contact_person: { name: "Asha", phone: "919822054321" }, client_order_id: "GK-3001", taking_amount: "0.00" });
     expect(adapter.bookRetrySafe).toBe(false);
   });
 
   it("cash on delivery is collected at the customer's point", async () => {
     const { calls, fetchFn } = fakeBorzo();
     await adapterWith(fetchFn).book(ctx, { ...req, shipment: { ...req.shipment, codPaise: 27000 } });
-    expect((calls("/create-order")[0].body!.points as Record<string, unknown>[])[1]).toMatchObject({ taking_amount: 270 });
+    expect((calls("/create-order")[0].body!.points as Record<string, unknown>[])[1]).toMatchObject({ taking_amount: "270.00" });
   });
 
   it("a refused order (is_successful false, e.g. low balance) is not a booking", async () => {
@@ -161,7 +162,7 @@ describe("Borzo through the universal connector", () => {
   it("cancels by Borzo order id", async () => {
     const { calls, fetchFn } = fakeBorzo();
     expect(await adapterWith(fetchFn).cancel(ctx, "7777001", "Shop cancelled", {})).toEqual({ cancelled: true });
-    expect(calls("/cancel-order")[0].body).toEqual({ order_id: "7777001" });
+    expect(calls("/cancel-order")[0].body).toEqual({ order_id: 7777001 });
   });
 });
 
@@ -191,11 +192,17 @@ describe("Borzo callbacks", () => {
       ["active", orderEvent, "ASSIGNED"],
       ["completed", orderEvent, "DELIVERED"],
       ["canceled", orderEvent, "CANCELLED"],
+      ["reactivated", orderEvent, "SEARCHING"],
+      ["planned", deliveryEvent, "SEARCHING"],
       ["courier_assigned", deliveryEvent, "ASSIGNED"],
+      ["courier_departed", deliveryEvent, "ASSIGNED"],
+      ["courier_at_pickup", deliveryEvent, "AT_PICKUP"],
       ["parcel_picked_up", deliveryEvent, "PICKED_UP"],
       ["courier_arrived", deliveryEvent, "IN_TRANSIT"],
       ["finished", deliveryEvent, "DELIVERED"],
-      ["failed", deliveryEvent, "FAILED"],
+      ["return_planned", deliveryEvent, "RETURNING"],
+      ["return_courier_picked_up", deliveryEvent, "RETURNING"],
+      ["return_finished", deliveryEvent, "RETURNED"],
     ];
     for (const [s, make, want] of table) {
       const { events, unknownStatuses } = connectorParseWebhook(borzo, make(s));

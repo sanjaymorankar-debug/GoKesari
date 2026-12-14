@@ -891,10 +891,10 @@ function shadowfaxHyperlocal(env: "staging" | "production", signIn: "token" | "o
 }
 
 /**
- * Borzo (WeFast India) Business API v1.6 — rider-in-minutes, prepaid ("non-cash") business account
- * (docs/borzo-2026-12/README.md). Borzo's public API page sits behind a bot check, so this follows the v1.6
- * call shapes Borzo publishes (calculate-order, create-order, cancel-order, orders, callbacks signed with
- * X-DV-Signature); every field is checked on Borzo's test server with a test token before the live setup is used.
+ * Borzo (WeFast India) Business API 1.8 — rider-in-minutes, prepaid ("non-cash") business account
+ * (docs/borzo-2026-12/README.md). Checked against Borzo's API 1.8 documentation (borzodelivery.com/in/business-api/doc,
+ * read 14-Dec-2026): phones as "91XXXXXXXXXX", money and coordinates as JSON strings, total_weight_kg an integer,
+ * `matter` required, cancel-order takes the integer order_id. Run once on Borzo's test server before going live.
  *
  *  - Auth: the API token from the Borzo business account (API section), sent as X-DV-Auth-Token.
  *  - Price: calculate-order with both points; `order.payment_amount` is the total in ₹ (surge included).
@@ -916,14 +916,16 @@ function borzo(env: "test" | "production"): ConnectorPreset {
       (test ? " Test server: no real rider is sent." : ""),
     coverage: { codAllowed: true },
     partnerSideSteps: [
-      `In the Borzo business account (borzodelivery.com → Login → For Business) open the API section and copy the ${test ? "test-server" : "live"} API token; enter it under Credentials here.`,
+      test
+        ? "Register a test client at apitest.borzodelivery.com (Borzo's separate test site), open its API settings and copy the test API token; enter it under Credentials here."
+        : "After the test server works, e-mail api.in@borzodelivery.com to have the production Business API switched on; then copy the live API token from the Borzo business account's API settings and enter it under Credentials here.",
       "In the same API section set the callback URL to this partner's webhook URL, and copy Borzo's callback secret key into the webhook secret here.",
       "Top up the prepaid Borzo balance by NEFT; deliveries are charged to it (an empty balance refuses orders).",
-      "Check the call shapes against the API documentation in the Borzo account before switching the partner on.",
+      "In the same API section switch on the delivery callback as well as the order callback, so rider steps (at the shop, picked up, delivered) arrive here.",
     ],
     config: {
       version: 1,
-      baseUrl: test ? "https://robotapitest-in.borzodelivery.com/api/business/1.6" : "https://robot-in.borzodelivery.com/api/business/1.6",
+      baseUrl: test ? "https://robotapitest-in.borzodelivery.com/api/business/1.8" : "https://robot-in.borzodelivery.com/api/business/1.8",
       credentialFields: [{ key: "apiToken", label: "API token (Borzo business account → API)", secret: true }],
       auth: { type: "API_KEY", header: "X-DV-Auth-Token", credential: "apiToken", prefix: "" },
       constants: { vehicleTypeId: 8 },
@@ -935,15 +937,15 @@ function borzo(env: "test" | "production"): ConnectorPreset {
           body: {
             matter: "{{order.category}}",
             vehicle_type_id: "{{const.vehicleTypeId}}",
-            total_weight_kg: "{{order.weightKg}}",
+            total_weight_kg: "{{order.weightKgWhole}}",
             points: [
-              { address: "{{pickup.address}}", latitude: "{{pickup.lat}}", longitude: "{{pickup.lng}}", contact_person: { phone: "{{pickup.phone10}}" } },
+              { address: "{{pickup.address}}", latitude: "{{pickup.latText}}", longitude: "{{pickup.lngText}}", contact_person: { phone: "{{pickup.phone91}}" } },
               {
                 address: "{{drop.address}}",
-                latitude: "{{drop.lat}}",
-                longitude: "{{drop.lng}}",
-                contact_person: { phone: "{{drop.phone10}}" },
-                taking_amount: "{{order.codRupees}}",
+                latitude: "{{drop.latText}}",
+                longitude: "{{drop.lngText}}",
+                contact_person: { phone: "{{drop.phone91}}" },
+                taking_amount: "{{order.codRupeesText}}",
               },
             ],
           },
@@ -959,23 +961,23 @@ function borzo(env: "test" | "production"): ConnectorPreset {
               body: {
                 matter: "{{order.category}}",
                 vehicle_type_id: "{{const.vehicleTypeId}}",
-                total_weight_kg: "{{order.weightKg}}",
+                total_weight_kg: "{{order.weightKgWhole}}",
                 is_client_notification_enabled: false,
                 points: [
                   {
                     address: "{{pickup.address}}",
-                    latitude: "{{pickup.lat}}",
-                    longitude: "{{pickup.lng}}",
-                    contact_person: { name: "{{pickup.name}}", phone: "{{pickup.phone10}}" },
+                    latitude: "{{pickup.latText}}",
+                    longitude: "{{pickup.lngText}}",
+                    contact_person: { name: "{{pickup.name}}", phone: "{{pickup.phone91}}" },
                     note: "GoKesari order {{order.reference}}",
                   },
                   {
                     address: "{{drop.address}}",
-                    latitude: "{{drop.lat}}",
-                    longitude: "{{drop.lng}}",
-                    contact_person: { name: "{{drop.name}}", phone: "{{drop.phone10}}" },
+                    latitude: "{{drop.latText}}",
+                    longitude: "{{drop.lngText}}",
+                    contact_person: { name: "{{drop.name}}", phone: "{{drop.phone91}}" },
                     client_order_id: "{{order.reference}}",
-                    taking_amount: "{{order.codRupees}}",
+                    taking_amount: "{{order.codRupeesText}}",
                   },
                 ],
               },
@@ -998,10 +1000,11 @@ function borzo(env: "test" | "production"): ConnectorPreset {
             lng: "orders[0].courier.longitude",
           },
         },
-        cancel: { name: "cancel order", method: "POST", path: "/cancel-order", body: { order_id: "{{booking.ref}}" } },
+        cancel: { name: "cancel order", method: "POST", path: "/cancel-order", body: { order_id: "{{booking.refNumber}}" } },
       },
-      // Order statuses (new, available, active, completed, canceled…) and delivery statuses (courier_assigned,
-      // parcel_picked_up, finished…). "delayed" and "draft" are left out on purpose: reported, never applied.
+      // Borzo API 1.8 "Status model": order statuses (new, available, active, completed, reactivated, canceled…)
+      // and delivery statuses (planned, courier_assigned, courier_at_pickup, parcel_picked_up, finished, return_…).
+      // "delayed", "draft", "invalid", "deleted" and "reattempt_…" are left out on purpose: reported, never applied.
       statusMap: [
         { value: "new", status: "SEARCHING" },
         { value: "available", status: "SEARCHING" },
@@ -1010,11 +1013,16 @@ function borzo(env: "test" | "production"): ConnectorPreset {
         { value: "courier_assigned", status: "ASSIGNED" },
         { value: "active", status: "ASSIGNED" },
         { value: "courier_departed", status: "ASSIGNED" },
+        { value: "courier_at_pickup", status: "AT_PICKUP" },
         { value: "parcel_picked_up", status: "PICKED_UP" },
         { value: "courier_arrived", status: "IN_TRANSIT" },
         { value: "finished", status: "DELIVERED" },
         { value: "completed", status: "DELIVERED" },
-        { value: "failed", status: "FAILED" },
+        { value: "return_planned", status: "RETURNING" },
+        { value: "return_courier_assigned", status: "RETURNING" },
+        { value: "return_courier_departed", status: "RETURNING" },
+        { value: "return_courier_picked_up", status: "RETURNING" },
+        { value: "return_finished", status: "RETURNED" },
         { value: "canceled", status: "CANCELLED" },
         { value: "cancelled", status: "CANCELLED" },
       ],
