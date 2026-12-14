@@ -8,28 +8,32 @@ Built as two ready-made setups for the universal delivery-partner connector
 (`BORZO_TEST`, for test.gokesari.com). No new tables, no migration, no engine change. The old placeholder row
 `BORZO` (not integrated) stays as it is.
 
-## Calls (Borzo Business API v1.6)
+## Calls (Borzo Business API 1.8)
 
-Borzo's API page (borzodelivery.com/in/business-api/doc) is behind a "not a robot" check, so the setup follows
-Borzo's published v1.6 call shapes. **Confirm each point below against the API section of the Borzo business
-account, on the test server, before the live setup is switched on.**
+Checked on 14-Dec-2026 against Borzo's API 1.8 documentation (borzodelivery.com/in/business-api/doc, read after
+the owner signed in). Formats Borzo asks for: phone numbers as `"91XXXXXXXXXX"`, money as strings with two decimals
+(`"270.00"`), coordinates as strings, `total_weight_kg` a whole number, `matter` (parcel contents) required, and
+`cancel-order` takes the numeric `order_id`. **One test booking on Borzo's test server is still needed before the
+live setup is switched on.**
 
 | Step | Borzo call | GoKesari |
 |---|---|---|
 | Auth | header `X-DV-Auth-Token: <API token>` | Token from the Borzo business account → API |
-| Hosts | live `robot-in.borzodelivery.com/api/business/1.6`, test `robotapitest-in.borzodelivery.com/api/business/1.6` | One setup each |
+| Hosts | live `robot-in.borzodelivery.com/api/business/1.8`, test `robotapitest-in.borzodelivery.com/api/business/1.8` | One setup each |
 | Price | `POST /calculate-order`, 2 points (shop, customer) with address + map point; reply `order.payment_amount` (₹) | `is_successful: false` = not serviceable |
 | Order | `POST /create-order`, `vehicle_type_id` 8 (2-wheeler); customer point carries `client_order_id` (our order number) and `taking_amount` (cash to collect) | Must say `is_successful: true`; Borzo's `order_id` is the booking reference; the customer point's `tracking_url` is kept |
 | Status | `GET /orders?order_id=…` (`orders[0].status`, `courier`) | Fallback poll |
 | Callback | POST JSON, `X-DV-Signature` = HMAC-SHA256 (hex) of the raw body with the callback key; `order_changed` / `delivery_changed` | Delivery status read first (finer) |
 | Cancel | `POST /cancel-order` with `order_id` | ₹40 penalty once a rider is assigned |
 
-Status table: new / available / reactivated / planned → Searching; courier_assigned / active / courier_departed
-→ Assigned; parcel_picked_up → Picked up; courier_arrived → On the way; finished / completed → Delivered;
-failed → Failed; canceled → Cancelled. `delayed` and `draft` are reported, never applied.
+Status table (Borzo's "Status model"): new / available / reactivated / planned → Searching; courier_assigned /
+active / courier_departed → Assigned; courier_at_pickup → At pickup; parcel_picked_up → Picked up; courier_arrived
+→ On the way; finished / completed → Delivered; return_planned / return_courier_… → Returning; return_finished →
+Returned; canceled → Cancelled. `delayed`, `draft`, `invalid`, `deleted` and `reattempt_…` are reported, never applied.
 
-To confirm with Borzo: the vehicle type id for a 2-wheeler in India (8 assumed), the phone format
-(10 digits sent), whether `total_weight_kg` is accepted, and the callback key's name in the account.
+Confirmed from the docs: vehicle type 8 is Borzo's default "Motorbike (up to 20 kg)"; the callback key is the
+"Callback Secret Key" in the Borzo account, and callbacks are sent for order changes and, when "delivery callback"
+is switched on in the account, for delivery changes too. Switch both on.
 
 ## Price (Borzo tariff plan, Pune, 2-wheeler)
 
