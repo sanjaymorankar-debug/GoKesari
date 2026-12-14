@@ -76,6 +76,8 @@ import { shopReferralSummary } from "@/server/services/shop-referrals";
 import { originFromHeaders } from "@/server/dealers/http";
 import { getActiveSuspension } from "@/server/services/shop-suspension";
 import { getShopWalletStatus } from "@/server/services/shop-wallet";
+import { ShopGalleryManager } from "@/components/shop-gallery-manager";
+import { listGalleryPhotos } from "@/server/services/shop-gallery";
 import { listShopsForOwner } from "@/server/services/shops";
 import { listSubscriptionDeliveries } from "@/server/services/subscription-schedule";
 import { listSubscriptionOrdersForShop } from "@/server/services/subscriptions";
@@ -96,6 +98,7 @@ const SECTIONS = {
   "gst-pan": "GST and PAN",
   "shop-types": "Shop types I sell",
   registration: "Registration and fee",
+  gallery: "Shop photos",
   // docs/newspaper-subscriptions-2026-11: everyone subscribed to this shop (newspapers, milk, bread).
   subscribers: "Subscribers",
   // docs/subscription-plans-2026-11: make any product a plan — daily meals, milk, newspapers.
@@ -439,6 +442,16 @@ export default async function ShopManagePage({
               }))}
             />
           </div>
+        </>
+      );
+    }
+
+    case "gallery": {
+      const photos = await listGalleryPhotos(shop.id);
+      return (
+        <>
+          {header}
+          <ShopGalleryManager shopId={shop.id} photos={photos.map((p) => ({ id: p.id, url: p.url, caption: p.caption }))} />
         </>
       );
     }

@@ -9325,6 +9325,27 @@ export const productImportRows = pgTable(
 export type ProductImportRow = typeof productImportRows.$inferSelect;
 
 /**
+ * A shop's photo gallery (owner, 13-Dec-2026): the photos shown on the shop's page (event decoration, the shop
+ * front, past work). `url` is an uploaded image (/api/images/<id>) or a file shipped with the app.
+ */
+export const shopGalleryPhotos = pgTable(
+  "shop_gallery_photos",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    shopId: uuid("shop_id")
+      .notNull()
+      .references(() => shops.id, { onDelete: "cascade" }),
+    url: text("url").notNull(),
+    caption: text("caption"),
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdBy: uuid("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("shop_gallery_photos_shop_idx").on(t.shopId, t.sortOrder)],
+);
+export type ShopGalleryPhoto = typeof shopGalleryPhotos.$inferSelect;
+
+/**
  * Per-listing data a spreadsheet carries that shop_products has no column for:
  * the shop's own SKU, the MRP for this shop (never written to the master), a
  * scheduled sale, lead time, condition, gift options and every other cell of
