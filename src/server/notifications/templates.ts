@@ -81,6 +81,10 @@ export const TEMPLATES: Record<string, Template> = {
     "Your shop is open — orders are waiting",
     "{{count}} order(s) placed while {{shopName}} was closed are waiting for you to accept.",
   ),
+  [T.SHOP_SCHEDULED_DELIVERY_DUE]: t(
+    "Booked delivery is due soon",
+    "Order {{orderNumber}} is booked for delivery {{slot}}. Start preparing it now.",
+  ),
   [T.ORDER_QUEUED_SHOP_CLOSED]: t(
     "Order placed — shop is closed now",
     "Your order {{orderNumber}} was sent to {{shopName}}. The shop is closed right now, so it may be processed once it opens{{opensAt}}.",
