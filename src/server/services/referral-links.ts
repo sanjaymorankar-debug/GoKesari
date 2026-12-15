@@ -113,6 +113,8 @@ export async function resolveReferralLink(raw: string): Promise<ReferralLinkTarg
     .where(eq(customerReferralCodes.code, compact));
   if (customer) {
     if (customer.deletedAt) return invalid();
+    const shopInvite = await shopInviteTarget(customer.userId);
+    if (shopInvite) return shopInvite;
     return {
       code: compact,
       kind: "CUSTOMER",
@@ -329,6 +331,13 @@ export async function myReferralCodes(userId: string): Promise<MyCode[]> {
     .innerJoin(shops, eq(shops.id, shopReferralCodes.shopId))
     .where(eq(shops.ownerId, userId));
   for (const s of shopCodes) out.push({ code: s.code, kind: "SHOP", level: "Shop", audience: "shop-owner", shopId: s.shopId });
+  out.push(...(await businessCodes(userId)));
+  return out;
+}
+
+/** The account's active dealer / team lead / agent codes, then its franchise codes — the ones that bring shops. */
+async function businessCodes(userId: string): Promise<MyCode[]> {
+  const out: MyCode[] = [];
   const dealerRows = await db
     .select({ code: referralCodes.code, rcId: referralCodes.id, dealerId: dealerCodes.dealerId, spId: dealerCodes.salespersonId, spRole: dealerSalespeople.teamRole, status: dealerCodes.status })
     .from(dealerCodes)
@@ -355,6 +364,18 @@ export async function myReferralCodes(userId: string): Promise<MyCode[]> {
     .where(and(eq(dealers.userId, userId), eq(franchiseCodes.status, "ACTIVE")));
   for (const f of fr) out.push({ code: f.code, kind: "FRANCHISE", level: "Franchise", audience: "shop-owner", dealerId: f.dealerId, referralCodeId: f.rcId });
   return out;
+}
+
+/**
+ * Owner, 15-Dec-2026: a dealer's or franchisee's "Invite friends" brings shops. The code to share — and the one
+ * their old customer link opens — is their first usable dealer / franchise code; null for everyone else.
+ */
+export async function shopInviteTarget(userId: string): Promise<ReferralLinkTarget | null> {
+  for (const c of await businessCodes(userId)) {
+    const target = await resolveReferralLink(c.code);
+    if (target.usable) return target;
+  }
+  return null;
 }
 
 /** F12: creates the account's missing customer code and live shops' codes (each made once; safe to repeat). */
