@@ -29,6 +29,12 @@ const T = {
     "{shop} — सामान पर {rate}% कमीशन; डिलीवरी शुल्क प्लेटफ़ॉर्म को जाता है, जो राइडर को भुगतान करता है।",
     "{shop} — मालावर {rate}% कमिशन; डिलिव्हरी शुल्क प्लॅटफॉर्मकडे जाते, जो रायडरला पैसे देतो.",
   ),
+  // docs/delivery-groups-2026-12: with the rule deliveryFees on.
+  descriptionFees: L(
+    "{shop} — commission {rate}% on goods. You keep the delivery fee when you deliver; with GoKesari delivery you pay only what the trip costs above it.",
+    "{shop} — सामान पर {rate}% कमीशन। आप खुद डिलीवरी करें तो डिलीवरी शुल्क आपका; GoKesari डिलीवरी में आप सिर्फ़ शुल्क से ऊपर का खर्च देते हैं।",
+    "{shop} — मालावर {rate}% कमिशन. तुम्ही स्वतः डिलिव्हरी केल्यास डिलिव्हरी शुल्क तुमचे; GoKesari डिलिव्हरीत शुल्कापेक्षा जास्त झालेला खर्चच तुम्ही देता.",
+  ),
   notSettled: L("Not yet settled", "अभी सेटल नहीं हुआ", "अजून सेटल झाले नाही"),
   deliveredOrders: L("{n} delivered orders", "{n} डिलीवर हुए ऑर्डर", "{n} पोहोचलेल्या ऑर्डर"),
   goodsValue: L("Goods value", "सामान का मूल्य", "मालाचे मूल्य"),
@@ -51,6 +57,11 @@ const T = {
   noDelivered: L("No delivered orders yet.", "अभी कोई ऑर्डर डिलीवर नहीं हुआ।", "अजून कोणतीही ऑर्डर पोहोचलेली नाही."),
   orderLine: L("goods {goods} · {rate}% commission {commission}", "सामान {goods} · {rate}% कमीशन {commission}", "माल {goods} · {rate}% कमिशन {commission}"),
   fromWallet: L(" (paid from wallet)", " (वॉलेट से चुकाया)", " (वॉलेटमधून भरले)"),
+  // docs/delivery-groups-2026-12 — shown only for orders placed under the delivery-fee rules.
+  ownDelivery: L("own delivery: customer's {fee} delivery fee is yours", "अपनी डिलीवरी: ग्राहक का {fee} डिलीवरी शुल्क आपका", "स्वतःची डिलिव्हरी: ग्राहकाचे {fee} डिलिव्हरी शुल्क तुमचे"),
+  ownDeliveryCash: L("own delivery: {fee} delivery fee collected in cash", "अपनी डिलीवरी: {fee} डिलीवरी शुल्क नकद लिया", "स्वतःची डिलिव्हरी: {fee} डिलिव्हरी शुल्क रोख घेतले"),
+  gkDelivery: L("GoKesari delivery: actual {actual} − customer paid {fee} = your share {share}", "GoKesari डिलीवरी: असल {actual} − ग्राहक ने दिए {fee} = आपका हिस्सा {share}", "GoKesari डिलिव्हरी: प्रत्यक्ष {actual} − ग्राहकाने दिले {fee} = तुमचा वाटा {share}"),
+  platformFeeLine: L("platform fee {fee}, paid by the customer to GoKesari", "प्लेटफ़ॉर्म शुल्क {fee}, ग्राहक ने GoKesari को दिया", "प्लॅटफॉर्म शुल्क {fee}, ग्राहकाने GoKesari ला दिले"),
   settlementStatus: L("settlement {status}", "सेटलमेंट {status}", "सेटलमेंट {status}"),
   notYetSettled: L("not yet settled", "अभी सेटल नहीं हुआ", "अजून सेटल झाले नाही"),
   invoices: L("Invoices ({n})", "इनवॉइस ({n})", "इनव्हॉइस ({n})"),
@@ -73,6 +84,7 @@ export default async function ShopFinancePage() {
   const shop = await activeShop(shops);
   // Item B: live settlement hold (rule settlement.holdDays).
   const settlementHoldDays = (await getRule("settlement")).holdDays;
+  const deliveryFeesOn = (await getRule("deliveryFees")).enabled;
 
   const [pending, rate, recent, settlements, invoices, lang] = await Promise.all([
     getShopPendingPayable(shop.id),
@@ -87,7 +99,7 @@ export default async function ShopFinancePage() {
     <>
       <PageHeader
         title={tr(T.title, lang)}
-        description={tr(T.description, lang).replace("{shop}", shop.name).replace("{rate}", (rate.rateBp / 100).toFixed(2))}
+        description={tr(deliveryFeesOn ? T.descriptionFees : T.description, lang).replace("{shop}", shop.name).replace("{rate}", (rate.rateBp / 100).toFixed(2))}
       />
 
       <section className="mb-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -156,7 +168,7 @@ export default async function ShopFinancePage() {
           <EmptyState title={tr(T.noDelivered, lang)} />
         ) : (
           <Card className="divide-y divide-cream-100">
-            {recent.map(({ financial: f, orderNumber, settlementStatus }) => (
+            {recent.map(({ financial: f, orderNumber, settlementStatus, delivery: d, paymentMethod }) => (
               <div key={f.orderId} className="flex flex-wrap items-center justify-between gap-3 p-3 text-sm">
                 <span>
                   {orderNumber}
@@ -167,6 +179,20 @@ export default async function ShopFinancePage() {
                     />
                     {f.commissionCollection === "SHOP_WALLET" ? tr(T.fromWallet, lang) : ""}
                   </span>
+                  {d?.settledAt ? (
+                    <span className="block text-xs text-ink-500" data-testid="delivery-lines">
+                      {d.deliveredBy === "SHOP" ? (
+                        <FillText text={tr(paymentMethod === "COD" ? T.ownDeliveryCash : T.ownDelivery, lang)} parts={{ fee: <Money paise={d.customerDeliveryFeePaise} /> }} />
+                      ) : d.actualDeliveryCostPaise != null && (d.deliveredBy === "GOKESARI_RIDER" || d.deliveredBy === "COURIER") ? (
+                        <FillText
+                          text={tr(T.gkDelivery, lang)}
+                          parts={{ actual: <Money paise={d.actualDeliveryCostPaise ?? 0} />, fee: <Money paise={d.customerDeliveryFeePaise} />, share: <Money paise={d.shopSharePaise ?? 0} /> }}
+                        />
+                      ) : null}
+                      {d.deliveredBy === "SHOP" || (d.actualDeliveryCostPaise != null && d.deliveredBy !== "NONE") ? " · " : ""}
+                      <FillText text={tr(T.platformFeeLine, lang)} parts={{ fee: <Money paise={d.platformFeePaise} /> }} />
+                    </span>
+                  ) : null}
                 </span>
                 <span className="flex items-center gap-2">
                   <span className="text-xs text-ink-500">

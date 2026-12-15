@@ -57,6 +57,7 @@ import {
   type UserRole,
 } from "@/server/db/schema";
 import { AUDIT_ACTIONS, recordAudit } from "./audit";
+import { quotedFees, recordOrderFees } from "./delivery-groups";
 import { computeDeliveryFee, getCart, lockCartLinesForShop, removeCartLines, type CartLine, type LockedCartLine } from "./cart";
 import { consumeOnlineStock, loadPurchasableShopProduct, restockOnline } from "./catalogue";
 import { COD_LIMITS, assertCodAllowedForOrder, getCodEligibility, recordCodCollection } from "./cod";
@@ -701,14 +702,18 @@ export async function checkout(input: CheckoutInput): Promise<CheckoutResult> {
       const subtotalPaise = sumPaise(lines.map((l) => l.lineTotalPaise));
       // Again on the lines ordered: the cart may have changed since the check above.
       assertMinimumOrder(shopRow, subtotalPaise, addressSnapshot != null || (addressLater && shopRow.deliveryAvailable));
-      const deliveryFeePaise = computeDeliveryFee(shopRow, subtotalPaise);
+      // docs/delivery-groups-2026-12: with the rule `deliveryFees` on, the fees are the shop's group fee (0 on pickup)
+      // plus the platform fee, from the customer's locked quote; off → the old per-shop fee, no platform fee.
+      const newFees = await quotedFees(input.userId, group.shop.id, shopRow.deliveryAvailable && !input.pickupAtShop, subtotalPaise, { lock: false }, tx);
+      const deliveryFeePaise = newFees ? newFees.deliveryFeePaise : computeDeliveryFee(shopRow, subtotalPaise);
+      const platformFeePaise = newFees ? newFees.platformFeePaise : 0;
       // Prices INCLUDE GST. orders.tax_paise is tax charged on top of them and stays 0 — never put
       // the included GST there or into the total (it would charge GST twice). The included GST is
       // recorded separately below (taxIncludedPaise), for the e-mail, the invoice and the TCS base.
       const addedTaxPaise = 0;
       const couponShare = couponQuote?.shares.find((sh) => sh.shopId === group.shop.id)?.discountPaise ?? 0;
       const discountPaise = Math.min(couponShare, subtotalPaise);
-      const totalPaise = subtotalPaise + deliveryFeePaise - discountPaise;
+      const totalPaise = subtotalPaise + deliveryFeePaise + platformFeePaise - discountPaise;
 
       // Tax snapshot: the GST included in each line, split the way the shop's invoice splits it.
       const unresolved = lines.map((l) => l.shopProductId).filter((id) => !taxClasses.has(id));
@@ -812,6 +817,8 @@ export async function checkout(input: CheckoutInput): Promise<CheckoutResult> {
           })),
         ),
       ]);
+
+      if (newFees) await recordOrderFees(tx, { orderId: orderRow.id, shopId: group.shop.id, itemValuePaise: subtotalPaise, fees: newFees });
 
       if (couponQuote) {
         await redeemCouponForOrder(tx, {
