@@ -24,6 +24,7 @@ interface FeeSlab {
   slab: number;
   label: string;
   basePaise: number;
+  discountPaise: number;
   gstPaise: number;
   totalPaise: number;
 }
@@ -68,7 +69,9 @@ export interface V2State {
   fee: {
     byTurnover: boolean;
     slabs: FeeSlab[];
-    flat: { basePaise: number; gstPaise: number; totalPaise: number } | null;
+    /** Another shop's referral code: its discount is already in the fees. */
+    shopReferral: { code: string; percent: number } | null;
+    flat: { basePaise: number; discountPaise: number; gstPaise: number; totalPaise: number } | null;
     chosenSlab: number | null;
     couponCode: string | null;
     legacyWholesale: boolean;
@@ -350,6 +353,7 @@ export function FeeStep({ v2, ownerName, onError }: { v2: V2State; ownerName: st
                 <span className="block text-sm font-semibold text-ink-900">{s.label}</span>
                 <span className="block text-xs text-ink-700">
                   Fee {rupees(s.basePaise)}
+                  {s.discountPaise > 0 ? ` − ${rupees(s.discountPaise)}` : ""}
                   {s.gstPaise > 0 ? ` + GST ${rupees(s.gstPaise)} = ${rupees(s.totalPaise)}` : ""}
                 </span>
               </button>
@@ -360,7 +364,13 @@ export function FeeStep({ v2, ownerName, onError }: { v2: V2State; ownerName: st
       ) : v2.fee.flat ? (
         <p className="text-sm font-semibold text-ink-900" data-testid="v2-fee-flat">
           Registration fee {rupees(v2.fee.flat.basePaise)}
+          {v2.fee.flat.discountPaise > 0 ? ` − ${rupees(v2.fee.flat.discountPaise)}` : ""}
           {v2.fee.flat.gstPaise > 0 ? ` + GST ${rupees(v2.fee.flat.gstPaise)} = ${rupees(v2.fee.flat.totalPaise)}` : ""}
+        </p>
+      ) : null}
+      {v2.fee.shopReferral ? (
+        <p className="text-sm text-green-800" data-testid="v2-fee-shop-referral">
+          {v2.fee.shopReferral.percent}% off for using shop referral code {v2.fee.shopReferral.code}.
         </p>
       ) : null}
       <details className="text-sm text-ink-700">

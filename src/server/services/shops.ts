@@ -170,6 +170,8 @@ export interface PrepaidRegistrationFee {
   gstRateBp: number;
   totalPaise: number;
   discountPaise?: number;
+  /** The part of discountPaise given for another shop's referral code (recorded on the referral). */
+  referralDiscountPaise?: number;
   couponId?: string | null;
   couponCode?: string | null;
   /** 0242: a free-trial coupon's days (the fee is then ₹0). */
@@ -535,7 +537,7 @@ export async function registerShop(
         .returning();
       await grantRole(ownerId, "SHOP_OWNER", roleGrant, tx);
       if (input.categoryIds) await applyShopCategories(tx, shop.id, input.categoryIds);
-      if (shopReferral?.enabled) await recordShopReferral(tx, { referredShop: shop, code: shopReferralCode!, discountPaise: referralDiscount, actor });
+      if (shopReferral?.enabled) await recordShopReferral(tx, { referredShop: shop, code: shopReferralCode!, discountPaise: prepaid ? (prepaid.referralDiscountPaise ?? 0) : referralDiscount, actor });
       if (options.onSaved) await options.onSaved(tx, shop);
       return { kind: "created", shop };
     });

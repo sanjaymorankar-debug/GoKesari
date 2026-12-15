@@ -1746,6 +1746,7 @@ function v2PrepaidFee(open: ShopRegistrationDraft): PrepaidRegistrationFee {
     // 0242: a ₹0 fee step (a free-trial or 100% coupon) is settled under the coupon's lock (onboarding-v2/shop-flow.ts),
     // and a settled draft counts as a use from then on, so a free coupon's last use cannot be taken twice.
     discountPaise: quote.discountPaise ?? 0,
+    referralDiscountPaise: quote.referralDiscountPaise ?? 0,
     couponId: quote.couponId ?? null,
     couponCode: quote.couponCode ?? null,
     trialDays: quote.trialDays ?? null,

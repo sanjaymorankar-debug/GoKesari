@@ -272,7 +272,7 @@ export async function startDraftFeeCheckout(
   const ownerName = input.ownerName?.trim() || null;
   if (ownerName !== null && ownerName.length < 2) throw validationFailed("Please check the highlighted fields.", { fields: { ownerName: "Enter the owner's name." } });
 
-  const quote = await v2FeeQuote({ ownerId: actor.id, slab: input.slab, couponCode: input.couponCode ?? null });
+  const quote = await v2FeeQuote({ ownerId: actor.id, slab: input.slab, couponCode: input.couponCode ?? null, referralCode: draft.referralCode });
   // An unpaid choice of the old "wholesale" fee (before 27-Nov-2026) had set the shop type: the type step asks again.
   const typePatch = draft.feeKind === "WHOLESALE" ? { shopType: undefined } : {};
   const paidNow = quote.totalPaise === 0;
@@ -377,7 +377,7 @@ export async function requestDraftFeePayLater(
   const ownerName = input.ownerName?.trim() || null;
   if (ownerName !== null && ownerName.length < 2) throw validationFailed("Please check the highlighted fields.", { fields: { ownerName: "Enter the owner's name." } });
 
-  const quote = await v2FeeQuote({ ownerId: actor.id, slab: input.slab, couponCode: input.couponCode ?? null });
+  const quote = await v2FeeQuote({ ownerId: actor.id, slab: input.slab, couponCode: input.couponCode ?? null, referralCode: draft.referralCode });
   if (quote.totalPaise === 0) return startDraftFeeCheckout(actor, input).then((r) => ({ view: r.view, amountPaise: 0 }));
   // A checkout left open would let a late payment and the pay-later request both stand: it ends here.
   for (const row of allIntents.filter((r) => isLive(r))) await expireReplacedCheckout(row.id);

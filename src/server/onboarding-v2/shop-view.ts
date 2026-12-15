@@ -26,6 +26,7 @@ import {
 } from "@/server/db/schema";
 import { isLive, listIntentsFor } from "@/server/payments/intents";
 import { getRule } from "@/server/services/settings";
+import { shopReferralFeeDiscount } from "@/server/services/shop-referrals";
 import { formatIstStamp } from "./roles";
 
 /**
@@ -67,7 +68,10 @@ export interface V2FeeQuote {
   /** The turnover recorded on the shop for that slab (turnoverForSlab), as the original wizard sends it. */
   turnoverRupees: number | null;
   basePaise: number;
+  /** Everything taken off the base: the coupon and the shop referral discount. */
   discountPaise: number;
+  /** The part of discountPaise given for another shop's referral code (rule shopReferrals); absent on older quotes. */
+  referralDiscountPaise?: number;
   couponCode: string | null;
   couponId: string | null;
   gstRateBp: number;
@@ -84,6 +88,8 @@ export interface V2FeeSlab {
   slab: number;
   label: string;
   basePaise: number;
+  /** The discount of another shop's referral code (0 without one). */
+  discountPaise: number;
   gstPaise: number;
   totalPaise: number;
 }
@@ -138,7 +144,9 @@ export interface V2View {
     byTurnover: boolean;
     slabs: V2FeeSlab[];
     /** Rule off: the flat fee (+ GST). */
-    flat: { basePaise: number; gstPaise: number; totalPaise: number } | null;
+    /** Registering with another shop's code (rule shopReferrals): its discount is already in the fees shown here. */
+    shopReferral: { code: string; percent: number } | null;
+    flat: { basePaise: number; discountPaise: number; gstPaise: number; totalPaise: number } | null;
     /** The band (and coupon) of the last quote on this draft. */
     chosenSlab: number | null;
     couponCode: string | null;
@@ -185,9 +193,10 @@ export function v2Details(draft: Pick<ShopRegistrationDraft, "details">): V2Draf
 /**
  * The v2 fee (owner, 27-Nov-2026: "keep the original fees as it is"): the turnover band's slab fee (rule
  * registrationFeeByTurnover) or the flat fee when that rule is off, less a registration-fee coupon, plus GST — the
- * same quoteRegistrationFee the original wizard's fee uses. Wholesale shops pay the same slabs.
+ * same quoteRegistrationFee the original wizard's fee uses. Wholesale shops pay the same slabs. A draft registering
+ * with another shop's referral code gets that rule's discount on what the coupon leaves, as registerShop gives it.
  */
-export async function v2FeeQuote(input: { ownerId: string; slab: number | null; couponCode?: string | null }): Promise<V2FeeQuote> {
+export async function v2FeeQuote(input: { ownerId: string; slab: number | null; couponCode?: string | null; referralCode?: string | null }): Promise<V2FeeQuote> {
   const rule = await getRule("registrationFeeByTurnover");
   let slab: number | null = null;
   if (rule.enabled) {
@@ -203,39 +212,46 @@ export async function v2FeeQuote(input: { ownerId: string; slab: number | null; 
   const coupons = await import("@/server/services/registration-fee-coupons");
   const q = await coupons.quoteRegistrationFee({ ownerId: input.ownerId, couponCode: input.couponCode ?? null, turnoverRupees });
   const couponId = q.couponCode ? ((await coupons.findRegistrationFeeCouponId(q.couponCode)) ?? null) : null;
+  const referral = await shopReferralFeeDiscount(input.referralCode);
+  const referralDiscountPaise = referral ? referral.of(q.basePaise - q.discountPaise) : 0;
+  const fee = registrationFeeBreakdown(q.basePaise, q.discountPaise + referralDiscountPaise, q.gstRateBp);
   return {
     slab,
     slabLabel: slab === null ? null : turnoverSlabLabel(slab, rule),
     turnoverRupees,
-    basePaise: q.basePaise,
-    discountPaise: q.discountPaise,
+    basePaise: fee.basePaise,
+    discountPaise: fee.discountPaise,
+    referralDiscountPaise,
     couponCode: q.couponCode,
     couponId,
-    gstRateBp: q.gstRateBp,
-    gstPaise: q.gstPaise,
-    totalPaise: q.totalPaise,
+    gstRateBp: fee.gstRateBp,
+    gstPaise: fee.gstPaise,
+    totalPaise: fee.totalPaise,
     trialDays: q.trialDays ?? null,
   };
 }
 
-/** The fee screen's bands (or the flat fee), before any coupon. */
-async function v2FeeOptions(): Promise<{ byTurnover: boolean; slabs: V2FeeSlab[]; flat: V2View["fee"]["flat"] }> {
+/** The fee screen's bands (or the flat fee), before any coupon, less the discount of a shop's referral code. */
+async function v2FeeOptions(referralCode: string | null): Promise<Pick<V2View["fee"], "byTurnover" | "slabs" | "flat" | "shopReferral">> {
   const rule = await getRule("registrationFeeByTurnover");
   const coupons = await import("@/server/services/registration-fee-coupons");
   const gstRateBp = await coupons.registrationFeeGstRateBp();
+  const referral = await shopReferralFeeDiscount(referralCode);
+  const shopReferral = referral ? { code: referral.code, percent: referral.percentBp / 100 } : null;
   if (rule.enabled) {
     return {
       byTurnover: true,
+      shopReferral,
       flat: null,
       slabs: rule.slabs.map((s, i) => {
-        const b = registrationFeeBreakdown(s.feePaise, 0, gstRateBp);
-        return { slab: i + 1, label: turnoverSlabLabel(i + 1, rule), basePaise: s.feePaise, gstPaise: b.gstPaise, totalPaise: b.totalPaise };
+        const b = registrationFeeBreakdown(s.feePaise, referral?.of(s.feePaise) ?? 0, gstRateBp);
+        return { slab: i + 1, label: turnoverSlabLabel(i + 1, rule), basePaise: s.feePaise, discountPaise: b.discountPaise, gstPaise: b.gstPaise, totalPaise: b.totalPaise };
       }),
     };
   }
   const { basePaise } = await coupons.baseRegistrationFee(null);
-  const b = registrationFeeBreakdown(basePaise, 0, gstRateBp);
-  return { byTurnover: false, slabs: [], flat: { basePaise, gstPaise: b.gstPaise, totalPaise: b.totalPaise } };
+  const b = registrationFeeBreakdown(basePaise, referral?.of(basePaise) ?? 0, gstRateBp);
+  return { byTurnover: false, shopReferral, slabs: [], flat: { basePaise, discountPaise: b.discountPaise, gstPaise: b.gstPaise, totalPaise: b.totalPaise } };
 }
 
 /** True while a shop created from a v2 draft waits for its seller agreement (it must not go live before). */
@@ -301,7 +317,7 @@ export async function v2ViewOf(draft: ShopRegistrationDraft, input: V2ViewInput)
   const intents = (await listIntentsFor(DRAFT_FEE_PURPOSE, draft.id)).filter((r) => r.userId === draft.ownerId);
   const latest = intents[0];
   const paid = draft.feePaidAt !== null;
-  const feeOptions = await v2FeeOptions();
+  const feeOptions = await v2FeeOptions(draft.referralCode);
   // 0229: the latest pay-later request made on this draft (a rejected one is shown until the owner pays).
   const { payLaterEnabled, latestPayLaterForDraft } = await import("@/server/services/fee-pay-later");
   const [payLaterOffered, payLaterRow] = await Promise.all([payLaterEnabled(), latestPayLaterForDraft(draft.id)]);
