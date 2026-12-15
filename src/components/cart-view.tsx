@@ -69,6 +69,7 @@ const T = {
   increase: L("Increase {name}", "{name} बढ़ाएँ", "{name} वाढवा"),
   subtotal: L("Subtotal", "उप-योग", "उप-एकूण"),
   delivery: L("Delivery", "डिलीवरी", "डिलिव्हरी"),
+  platformFee: L("Platform fee", "प्लेटफ़ॉर्म शुल्क", "प्लॅटफॉर्म शुल्क"),
   taxes: L("Taxes", "टैक्स", "कर"),
   free: L("Free", "मुफ़्त", "मोफत"),
   deliveryTime: L("Delivery time", "डिलीवरी का समय", "डिलिव्हरीची वेळ"),
@@ -751,6 +752,9 @@ export function CartView({
               ) : (
                 <Row label={tr(T.delivery, lang)} paise={group.deliveryFeePaise} free={tr(T.free, lang)} />
               )}
+              {group.platformFeePaise > 0 ? (
+                <Row label={tr(T.platformFee, lang)} paise={group.platformFeePaise} free={tr(T.free, lang)} />
+              ) : null}
               {group.taxPaise > 0 ? (
                 <Row label={tr(T.taxes, lang)} paise={group.taxPaise} free={tr(T.free, lang)} />
               ) : null}
@@ -825,6 +829,7 @@ export function CartView({
           <div className="mt-3 space-y-1 text-sm">
             <Row label={tr(T.subtotal, lang)} paise={cart.subtotalPaise} free={tr(T.free, lang)} />
             {pickupOnly ? null : <Row label={tr(T.delivery, lang)} paise={cart.deliveryFeePaise} free={tr(T.free, lang)} />}
+            {cart.platformFeePaise > 0 ? <Row label={tr(T.platformFee, lang)} paise={cart.platformFeePaise} free={tr(T.free, lang)} /> : null}
             {cart.taxPaise > 0 ? <Row label={tr(T.taxes, lang)} paise={cart.taxPaise} free={tr(T.free, lang)} /> : null}
             {couponDiscountPaise > 0 && coupon ? (
               <div className="flex justify-between text-leaf-700" data-testid="coupon-discount">

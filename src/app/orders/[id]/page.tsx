@@ -17,6 +17,7 @@ import { assertOrderViewer, listChargesForOrder } from "@/server/aftercare/order
 import { listRefundsForOrder } from "@/server/aftercare/refunds";
 import { listTicketsForOrder } from "@/server/aftercare/support-tickets";
 import { invoiceKindsForOrders, orderInvoiceLabel } from "@/server/services/invoices";
+import { getOrderPlatformFee } from "@/server/services/delivery-groups";
 import { getOrder } from "@/server/services/orders";
 import { platformInvoiceLabel, platformInvoicesForOrders } from "@/server/tax/delivery-invoice";
 import { getRule } from "@/server/services/settings";
@@ -37,6 +38,7 @@ const T = {
   payment: L(" · Payment: ", " · भुगतान: ", " · पेमेंट: "),
   items: L("Items", "सामान", "वस्तू"),
   deliveryFee: L("Delivery fee", "डिलीवरी शुल्क", "डिलिव्हरी शुल्क"),
+  platformFee: L("Platform fee", "प्लेटफ़ॉर्म शुल्क", "प्लॅटफॉर्म शुल्क"),
   discount: L("Discount", "छूट", "सूट"),
   cancellationFee: L("Cancellation fee (kept from the refund)", "रद्द करने का शुल्क (रिफंड से काटा गया)", "रद्द करण्याचे शुल्क (परताव्यातून कापले)"),
   refunds: L("Refunds", "रिफंड", "परतावे"),
@@ -66,7 +68,7 @@ export default async function OrderDetailPage({
   const [query, lang] = await Promise.all([searchParams, getBoardLang()]);
   const viewed = await assertOrderViewer(id, user).catch(() => null);
   if (!viewed) notFound();
-  const [order, refunds, charges, tickets, cancellationRule, afterPackingRule, invoicingRule, invoiceKinds, gokesariInvoices] = await Promise.all([
+  const [order, refunds, charges, tickets, cancellationRule, afterPackingRule, invoicingRule, invoiceKinds, gokesariInvoices, platformFeePaise] = await Promise.all([
     getOrder(id),
     listRefundsForOrder(id),
     listChargesForOrder(id),
@@ -77,6 +79,7 @@ export default async function OrderDetailPage({
     // Billing v2 (QA D-112, D-113): the invoice's own kind, and GoKesari's s.9(5) invoices.
     invoiceKindsForOrders([id]),
     platformInvoicesForOrders([id]),
+    getOrderPlatformFee(id), // docs/delivery-groups-2026-12: 0 for orders placed before the rule
   ]);
   if (!order) notFound();
   const isBuyer = order.userId === user.id;
@@ -156,6 +159,14 @@ export default async function OrderDetailPage({
                   <dt className="text-ink-600">{tr(T.deliveryFee, lang)}</dt>
                   <dd>
                     <Money paise={order.deliveryFeePaise} />
+                  </dd>
+                </div>
+              ) : null}
+              {platformFeePaise > 0 ? (
+                <div className="flex justify-between">
+                  <dt className="text-ink-600">{tr(T.platformFee, lang)}</dt>
+                  <dd>
+                    <Money paise={platformFeePaise} />
                   </dd>
                 </div>
               ) : null}

@@ -608,6 +608,7 @@ export const ADMIN_MENUS: readonly BoardMenu[] = [
     items: [
       { key: "rules", label: L("Rules", "नियम", "नियम"), icon: "sliders-horizontal", href: "/admin/settings", permission: ADMIN_ONLY },
       { key: "slots", label: L("Slots", "स्लॉट", "स्लॉट"), icon: "clock", href: "/admin/delivery-slots", permission: ADMIN_ONLY },
+      { key: "delivery-groups", label: L("Delivery groups", "डिलीवरी समूह", "डिलिव्हरी गट"), icon: "truck", href: "/admin/delivery-groups", permission: ADMIN_ONLY },
       { key: "coupons", label: L("Coupons", "कूपन", "कूपन"), icon: "badge-percent", href: "/admin/coupons", permission: ADMIN_ONLY },
       { key: "campaigns", label: L("Campaigns", "अभियान", "मोहिमा"), icon: "megaphone", href: "/admin/campaigns", count: "submittedCampaigns", permission: PERMISSIONS.MARKETING_APPROVE },
       { key: "alerts", label: L("Alerts", "अलर्ट", "सूचना"), icon: "triangle-alert", href: "/admin/exceptions", count: "opsExceptions", urgent: true, permission: PERMISSIONS.ORDER_VIEW_ANY },
