@@ -200,6 +200,12 @@ export function GuestCartView({
                 <dt className="text-ink-600">Delivery</dt>
                 <dd>{group.deliveryFeePaise > 0 ? <Money paise={group.deliveryFeePaise} /> : "Free"}</dd>
               </div>
+              {group.platformFeePaise > 0 ? (
+                <div className="flex justify-between">
+                  <dt className="text-ink-600">Platform fee</dt>
+                  <dd><Money paise={group.platformFeePaise} /></dd>
+                </div>
+              ) : null}
             </dl>
           </Card>
         ))
