@@ -1,0 +1,283 @@
+/**
+ * Delivery groups (docs/delivery-groups-2026-12): three admin-configurable groups, each with a customer flat
+ * delivery fee. A shop's group = the admin override for that shop, else its shop type's group, else the first
+ * group (DAILY_NEEDS) — and such a shop is listed under "Unmapped shops".
+ */
+import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
+
+import { notFound, validationFailed } from "@/lib/errors";
+import { db, type DbClient } from "@/server/db";
+import { cartFeeQuotes, deliveryGroupShopOverrides, deliveryGroupShopTypes, deliveryGroups, orderDeliveryFees, shops, type DeliveryGroup, type UserRole } from "@/server/db/schema";
+import { AUDIT_ACTIONS, recordAudit } from "@/server/services/audit";
+import { getRule } from "@/server/services/settings";
+
+export const FALLBACK_GROUP_ID = "DAILY_NEEDS";
+
+export interface AdminActor {
+  id: string;
+  role?: UserRole | null;
+}
+
+export interface DeliveryFeeConfig {
+  enabled: boolean;
+  platformFeePaise: number;
+  quoteLockMinutes: number;
+}
+
+export async function getDeliveryFeeConfig(): Promise<DeliveryFeeConfig> {
+  const r = await getRule("deliveryFees");
+  return { enabled: r.enabled, platformFeePaise: r.platformFeePaise, quoteLockMinutes: r.quoteLockMinutes };
+}
+
+export async function listGroups(client: DbClient = db): Promise<DeliveryGroup[]> {
+  return client.select().from(deliveryGroups).orderBy(asc(deliveryGroups.createdAt), asc(deliveryGroups.id));
+}
+
+export interface ResolvedGroup {
+  group: DeliveryGroup;
+  /** OVERRIDE (admin chose it for this shop), SHOP_TYPE (default) or FALLBACK (unmapped). */
+  source: "OVERRIDE" | "SHOP_TYPE" | "FALLBACK";
+}
+
+/** The group for each shop id (one query per source, not per shop). */
+export async function resolveGroupsForShops(shopIds: string[], client: DbClient = db): Promise<Map<string, ResolvedGroup>> {
+  const out = new Map<string, ResolvedGroup>();
+  if (shopIds.length === 0) return out;
+  const [groups, shopRows, overrides, typeMap] = await Promise.all([
+    listGroups(client),
+    client.select({ id: shops.id, shopType: shops.shopType }).from(shops).where(inArray(shops.id, shopIds)),
+    client.select().from(deliveryGroupShopOverrides).where(inArray(deliveryGroupShopOverrides.shopId, shopIds)),
+    client.select().from(deliveryGroupShopTypes),
+  ]);
+  const byId = new Map(groups.map((g) => [g.id, g]));
+  const fallback = byId.get(FALLBACK_GROUP_ID) ?? groups[0];
+  if (!fallback) throw notFound("Delivery group");
+  const overrideBy = new Map(overrides.map((o) => [o.shopId, o.groupId]));
+  const typeBy = new Map(typeMap.map((t) => [t.shopType, t.groupId]));
+  for (const s of shopRows) {
+    const oid = overrideBy.get(s.id);
+    const tid = typeBy.get(s.shopType);
+    const og = oid ? byId.get(oid) : undefined;
+    const tg = tid ? byId.get(tid) : undefined;
+    out.set(s.id, og ? { group: og, source: "OVERRIDE" } : tg ? { group: tg, source: "SHOP_TYPE" } : { group: fallback, source: "FALLBACK" });
+  }
+  return out;
+}
+
+export async function resolveGroupForShop(shopId: string, client: DbClient = db): Promise<ResolvedGroup> {
+  const r = (await resolveGroupsForShops([shopId], client)).get(shopId);
+  if (!r) throw notFound("Shop");
+  return r;
+}
+
+/** Shops that fall back to group 1 because neither the shop nor its shop type is mapped. */
+export async function listUnmappedShops(client: DbClient = db) {
+  return client
+    .select({ id: shops.id, name: shops.name, shopType: shops.shopType, status: shops.status })
+    .from(shops)
+    .leftJoin(deliveryGroupShopTypes, eq(deliveryGroupShopTypes.shopType, shops.shopType))
+    .leftJoin(deliveryGroupShopOverrides, eq(deliveryGroupShopOverrides.shopId, shops.id))
+    .where(sql`${deliveryGroupShopTypes.shopType} IS NULL AND ${deliveryGroupShopOverrides.shopId} IS NULL`)
+    .orderBy(asc(shops.name));
+}
+
+export async function listShopTypeMappings(client: DbClient = db) {
+  return client.select().from(deliveryGroupShopTypes).orderBy(asc(deliveryGroupShopTypes.shopType));
+}
+
+export async function listOverrides(client: DbClient = db) {
+  return client
+    .select({ shopId: deliveryGroupShopOverrides.shopId, shopName: shops.name, groupId: deliveryGroupShopOverrides.groupId, updatedAt: deliveryGroupShopOverrides.updatedAt })
+    .from(deliveryGroupShopOverrides)
+    .innerJoin(shops, eq(shops.id, deliveryGroupShopOverrides.shopId))
+    .orderBy(asc(shops.name));
+}
+
+/* ------------------------------------------------------------ admin changes (all audited) */
+
+export interface GroupPatch {
+  name?: string;
+  description?: string;
+  customerFlatFeePaise?: number;
+  isActive?: boolean;
+}
+
+export async function updateGroup(id: string, patch: GroupPatch, actor: AdminActor): Promise<DeliveryGroup> {
+  if (patch.name != null && patch.name.trim().length < 2) throw validationFailed("Give the group a name.", { fields: { name: "Too short." } });
+  if (patch.customerFlatFeePaise != null && (!Number.isInteger(patch.customerFlatFeePaise) || patch.customerFlatFeePaise < 0 || patch.customerFlatFeePaise > 100_000)) {
+    throw validationFailed("The fee must be between ₹0 and ₹1,000.", { fields: { customerFlatFeePaise: "Between 0 and 100000 paise." } });
+  }
+  return db.transaction(async (tx) => {
+    const [before] = await tx.select().from(deliveryGroups).where(eq(deliveryGroups.id, id)).for("update");
+    if (!before) throw notFound("Delivery group");
+    // The fallback group must stay active: unmapped shops depend on it.
+    if (patch.isActive === false && id === FALLBACK_GROUP_ID) throw validationFailed("This group is the fallback for unmapped shops and cannot be switched off.");
+    const [after] = await tx
+      .update(deliveryGroups)
+      .set({
+        ...(patch.name != null ? { name: patch.name.trim() } : {}),
+        ...(patch.description != null ? { description: patch.description.trim() } : {}),
+        ...(patch.customerFlatFeePaise != null ? { customerFlatFeePaise: patch.customerFlatFeePaise } : {}),
+        ...(patch.isActive != null ? { isActive: patch.isActive } : {}),
+        updatedBy: actor.id,
+        updatedAt: new Date(),
+      })
+      .where(eq(deliveryGroups.id, id))
+      .returning();
+    await recordAudit(
+      { actorId: actor.id, actorRole: actor.role ?? null, action: AUDIT_ACTIONS.DELIVERY_GROUP_UPDATED, entityType: "delivery_group", entityId: id, previousValue: pick(before), newValue: pick(after) },
+      tx,
+    );
+    return after;
+  });
+}
+
+const pick = (g: DeliveryGroup) => ({ name: g.name, description: g.description, customerFlatFeePaise: g.customerFlatFeePaise, isActive: g.isActive });
+
+async function assertGroup(tx: DbClient, groupId: string) {
+  const [g] = await tx.select({ id: deliveryGroups.id, isActive: deliveryGroups.isActive }).from(deliveryGroups).where(eq(deliveryGroups.id, groupId));
+  if (!g) throw notFound("Delivery group");
+  if (!g.isActive) throw validationFailed("That group is switched off.");
+}
+
+export async function mapShopType(shopType: string, groupId: string, actor: AdminActor): Promise<void> {
+  await db.transaction(async (tx) => {
+    await assertGroup(tx, groupId);
+    const [before] = await tx.select().from(deliveryGroupShopTypes).where(eq(deliveryGroupShopTypes.shopType, shopType));
+    await tx
+      .insert(deliveryGroupShopTypes)
+      .values({ shopType, groupId, updatedBy: actor.id })
+      .onConflictDoUpdate({ target: deliveryGroupShopTypes.shopType, set: { groupId, updatedBy: actor.id, updatedAt: new Date() } });
+    await recordAudit(
+      { actorId: actor.id, actorRole: actor.role ?? null, action: AUDIT_ACTIONS.DELIVERY_GROUP_SHOP_TYPE_MAPPED, entityType: "delivery_group_shop_type", entityId: shopType, previousValue: { groupId: before?.groupId ?? null }, newValue: { groupId } },
+      tx,
+    );
+  });
+}
+
+/** groupId null removes the override (the shop goes back to its shop type's group). */
+export async function setShopOverride(shopId: string, groupId: string | null, actor: AdminActor): Promise<void> {
+  await db.transaction(async (tx) => {
+    const [shop] = await tx.select({ id: shops.id }).from(shops).where(eq(shops.id, shopId));
+    if (!shop) throw notFound("Shop");
+    const [before] = await tx.select().from(deliveryGroupShopOverrides).where(eq(deliveryGroupShopOverrides.shopId, shopId));
+    if (groupId == null) {
+      await tx.delete(deliveryGroupShopOverrides).where(eq(deliveryGroupShopOverrides.shopId, shopId));
+    } else {
+      await assertGroup(tx, groupId);
+      await tx
+        .insert(deliveryGroupShopOverrides)
+        .values({ shopId, groupId, updatedBy: actor.id })
+        .onConflictDoUpdate({ target: deliveryGroupShopOverrides.shopId, set: { groupId, updatedBy: actor.id, updatedAt: new Date() } });
+    }
+    await recordAudit(
+      { actorId: actor.id, actorRole: actor.role ?? null, action: AUDIT_ACTIONS.DELIVERY_GROUP_SHOP_OVERRIDDEN, entityType: "shop", entityId: shopId, previousValue: { groupId: before?.groupId ?? null }, newValue: { groupId } },
+      tx,
+    );
+  });
+}
+
+/* ------------------------------------------------------------ fees for a cart / an order */
+
+export interface FeeContext extends DeliveryFeeConfig {
+  groups: Map<string, ResolvedGroup>;
+}
+
+/** One load for the cart or checkout: the rule and each shop's group. With the rule off the groups are not read. */
+export async function loadFeeContext(shopIds: string[], client: DbClient = db): Promise<FeeContext> {
+  const config = await getDeliveryFeeConfig();
+  if (!config.enabled) return { ...config, groups: new Map() };
+  return { ...config, groups: await resolveGroupsForShops([...new Set(shopIds)], client) };
+}
+
+export interface OrderFees {
+  deliveryFeePaise: number;
+  platformFeePaise: number;
+  groupId: string;
+}
+
+/**
+ * The customer's delivery and platform fee for one shop's order under the rules, or null when the rule is off
+ * (the caller then keeps the old per-shop fee). Server-side only; never from client values.
+ * `delivers` false (a shop with no delivery) → no delivery fee, the platform fee still applies.
+ */
+export function feesForOrder(ctx: FeeContext, shopId: string, delivers: boolean, subtotalPaise: number): OrderFees | null {
+  if (!ctx.enabled) return null;
+  const resolved = ctx.groups.get(shopId);
+  if (!resolved || subtotalPaise <= 0) return resolved ? { deliveryFeePaise: 0, platformFeePaise: 0, groupId: resolved.group.id } : null;
+  return {
+    deliveryFeePaise: delivers ? resolved.group.customerFlatFeePaise : 0,
+    platformFeePaise: ctx.platformFeePaise,
+    groupId: resolved.group.id,
+  };
+}
+
+/* ------------------------------------------------------------ the 15-minute locked quote */
+
+/**
+ * The fees this customer pays at this shop. A live locked quote wins (so a fee change by the admin does not touch a
+ * cart already open); otherwise the fresh fees are used, and — when `lock` — locked now for quoteLockMinutes.
+ * Returns null when the rule is off.
+ */
+export async function quotedFees(
+  userId: string,
+  shopId: string,
+  delivers: boolean,
+  subtotalPaise: number,
+  opts: { lock: boolean; now?: Date; ctx?: FeeContext },
+  client: DbClient = db,
+): Promise<(OrderFees & { quoteLockedAt: Date; quoteExpiresAt: Date }) | null> {
+  const now = opts.now ?? new Date();
+  const ctx = opts.ctx ?? (await loadFeeContext([shopId], client));
+  const fresh = feesForOrder(ctx, shopId, delivers, subtotalPaise);
+  if (!fresh) return null;
+  if (subtotalPaise <= 0) return { ...fresh, quoteLockedAt: now, quoteExpiresAt: now };
+  const [live] = await client
+    .select()
+    .from(cartFeeQuotes)
+    .where(and(eq(cartFeeQuotes.userId, userId), eq(cartFeeQuotes.shopId, shopId), gt(cartFeeQuotes.expiresAt, now)));
+  if (live) {
+    return {
+      // A shop that delivers pays the locked fee; one that stopped delivering pays none (never more than shown).
+      deliveryFeePaise: delivers ? live.deliveryFeePaise : 0,
+      platformFeePaise: live.platformFeePaise,
+      groupId: live.groupId,
+      quoteLockedAt: live.lockedAt,
+      quoteExpiresAt: live.expiresAt,
+    };
+  }
+  const expiresAt = new Date(now.getTime() + ctx.quoteLockMinutes * 60_000);
+  if (opts.lock) {
+    await client
+      .insert(cartFeeQuotes)
+      .values({ userId, shopId, groupId: fresh.groupId, deliveryFeePaise: fresh.deliveryFeePaise, platformFeePaise: fresh.platformFeePaise, lockedAt: now, expiresAt })
+      .onConflictDoUpdate({
+        target: [cartFeeQuotes.userId, cartFeeQuotes.shopId],
+        set: { groupId: fresh.groupId, deliveryFeePaise: fresh.deliveryFeePaise, platformFeePaise: fresh.platformFeePaise, lockedAt: now, expiresAt },
+      });
+  }
+  return { ...fresh, quoteLockedAt: now, quoteExpiresAt: expiresAt };
+}
+
+/** Writes the order's fee row (checkout, inside its transaction). */
+export async function recordOrderFees(
+  tx: DbClient,
+  input: { orderId: string; shopId: string; itemValuePaise: number; fees: OrderFees & { quoteLockedAt: Date; quoteExpiresAt: Date } },
+): Promise<void> {
+  await tx.insert(orderDeliveryFees).values({
+    orderId: input.orderId,
+    shopId: input.shopId,
+    groupId: input.fees.groupId,
+    itemValuePaise: input.itemValuePaise,
+    customerDeliveryFeePaise: input.fees.deliveryFeePaise,
+    platformFeePaise: input.fees.platformFeePaise,
+    quoteLockedAt: input.fees.quoteLockedAt,
+    quoteExpiresAt: input.fees.quoteExpiresAt,
+  });
+}
+
+/** The platform fee an order carried (0 for orders placed before the rule). */
+export async function getOrderPlatformFee(orderId: string, client: DbClient = db): Promise<number> {
+  const [row] = await client.select({ fee: orderDeliveryFees.platformFeePaise }).from(orderDeliveryFees).where(eq(orderDeliveryFees.orderId, orderId));
+  return row?.fee ?? 0;
+}

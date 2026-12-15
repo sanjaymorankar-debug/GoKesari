@@ -1772,6 +1772,13 @@
       "when": 1794576000000,
       "tag": "0253_cod_default_on",
       "breakpoints": true
+    },
+    {
+      "idx": 254,
+      "version": "7",
+      "when": 1794662400000,
+      "tag": "0254_delivery_groups",
+      "breakpoints": true
     }
   ]
 }

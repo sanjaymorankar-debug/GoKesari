@@ -180,6 +180,9 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
           {s.payment.deliveryFeePaise > 0 ? (
             <p>Delivery fee charged by GoKesari (not part of this invoice): {formatPaise(s.payment.deliveryFeePaise)}</p>
           ) : null}
+          {s.payment.platformFeePaise ? (
+            <p>Platform fee charged by GoKesari (not part of this invoice): {formatPaise(s.payment.platformFeePaise)}</p>
+          ) : null}
           {s.payment.couponPaise > 0 ? (
             <p>
               Coupon {s.payment.couponCode} paid by GoKesari: {formatPaise(s.payment.couponPaise)}
