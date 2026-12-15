@@ -15,7 +15,23 @@ Audit: [DELIVERY_FEE_AUDIT.md](DELIVERY_FEE_AUDIT.md). Tests: [TESTING_REPORT_DE
 
 Defaults taken (change on request): platform fee **per order**; the group fee replaces the shop's own fee and free-above threshold for new orders; pickup at the shop pays no delivery fee; platform fee and delivery margin are kept in `order_delivery_fees` (the finance ledger has no platform-fee entry type yet).
 
-Not built yet: shop fulfilment screen using `delivery-choices`; delivery-OTP release of rider pay is still the existing flow (rider is paid by the existing earnings engine; the new code books the shop's side); order statement / admin report lines; invoice lines; mobile app screens; rider app (unchanged — it never showed the customer fee).
+Not built yet: mobile app screens. The rider app is unchanged: it never showed the customer's fee.
+
+## How the money is booked (at DELIVERED, after the delivery code)
+
+| Case | Shop | GoKesari |
+|---|---|---|
+| Shop delivers, online or COD | customer's delivery fee as a pending `SHOP_ADJUSTMENT` (on COD the whole cash amount is recovered, so this credit lets the shop keep the fee) | commission + platform fee |
+| GoKesari rider or courier | pays max(0, actual − customer fee): from the shop wallet for COD when the wallet collects that order's commission, else a negative `SHOP_ADJUSTMENT` | commission + platform fee + any fee above the cost |
+| Courier trip with no fee on record | no credit, no share; the actual cost stays empty | the customer's fee |
+
+Both the weekly settlement and the payout cycle pay `SHOP_ADJUSTMENT` rows. `order_financials.shop_payable_paise` stays goods − commission. The rider is credited inside this step (idempotent), because the order turns DELIVERED before the delivery code credits the rider.
+
+## Where the amounts are shown
+
+* Shop → Finance: under each recent order, who delivered, the share sum and the platform fee (English, Hindi, Marathi).
+* Admin → Finance: platform fees, shops' delivery share, delivery fees to shops, delivery margin, courier cost; all included in the platform net. The tiles appear only when there is something to show.
+* Invoice (page and PDF): the platform fee on its own line, marked as GoKesari's and not part of the shop's invoice.
 
 ## Shop fulfilment screen (added 15-Dec-2026)
 `fulfilment-planner.tsx` fetches `/api/orders/[id]/delivery-choices` while the shop is choosing or changing the plan and prints the exact line under each option: "Own delivery: you receive ₹X" and "GoKesari delivery: actual ₹A − customer paid ₹X = you pay ₹S". When the wallet cannot cover ₹S the GoKesari option is greyed with the reason, and `planFulfilment` refuses it on the server too. Switching own delivery → GoKesari shows the recalculated share before the shop confirms. Orders placed before the rule show no amounts.

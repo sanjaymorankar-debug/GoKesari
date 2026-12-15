@@ -608,7 +608,6 @@ export const ADMIN_MENUS: readonly BoardMenu[] = [
     items: [
       { key: "rules", label: L("Rules", "नियम", "नियम"), icon: "sliders-horizontal", href: "/admin/settings", permission: ADMIN_ONLY },
       { key: "slots", label: L("Slots", "स्लॉट", "स्लॉट"), icon: "clock", href: "/admin/delivery-slots", permission: ADMIN_ONLY },
-      { key: "delivery-groups", label: L("Delivery groups", "डिलीवरी समूह", "डिलिव्हरी गट"), icon: "truck", href: "/admin/delivery-groups", permission: ADMIN_ONLY },
       { key: "coupons", label: L("Coupons", "कूपन", "कूपन"), icon: "badge-percent", href: "/admin/coupons", permission: ADMIN_ONLY },
       { key: "campaigns", label: L("Campaigns", "अभियान", "मोहिमा"), icon: "megaphone", href: "/admin/campaigns", count: "submittedCampaigns", permission: PERMISSIONS.MARKETING_APPROVE },
       { key: "alerts", label: L("Alerts", "अलर्ट", "सूचना"), icon: "triangle-alert", href: "/admin/exceptions", count: "opsExceptions", urgent: true, permission: PERMISSIONS.ORDER_VIEW_ANY },
@@ -617,6 +616,8 @@ export const ADMIN_MENUS: readonly BoardMenu[] = [
       { key: "signInSecurity", label: L("Sign-in security", "साइन-इन सुरक्षा", "साइन-इन सुरक्षा"), icon: "lock", href: "/admin/sign-in-security", permission: ADMIN_ONLY },
     ],
     more: [
+      // docs/delivery-groups-2026-12: the customer delivery fee per shop group.
+      { key: "delivery-groups", label: L("Delivery groups", "डिलीवरी समूह", "डिलिव्हरी गट"), icon: "truck", href: "/admin/delivery-groups", permission: ADMIN_ONLY },
       // docs/policy-reconsent-2026-11: policy versions and acceptance counts.
       { key: "policyVersions", label: L("Policy versions", "नीति संस्करण", "धोरण आवृत्त्या"), icon: "file-text", href: "/admin/policy-versions", permission: PERMISSIONS.CONSENT_VIEW },
       { key: "vouchers", label: L("Vouchers", "वाउचर", "व्हाउचर"), icon: "ticket", href: "/admin/console/vouchers", count: "activeVouchers", permission: PERMISSIONS.VOUCHER_VIEW },
