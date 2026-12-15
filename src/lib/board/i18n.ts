@@ -132,6 +132,7 @@ export const UI = {
   shopsIHelp: L("Shops I help with", "जिन दुकानों में मदद करता हूँ", "मी मदत करतो ती दुकाने"),
   myReferralCode: L("My referral code", "मेरा रेफ़रल कोड", "माझा रेफरल कोड"),
   inviteFriends: L("Invite friends", "दोस्तों को बुलाएँ", "मित्रांना बोलवा"),
+  inviteShop: L("Invite shop", "दुकान को बुलाएँ", "दुकानदाराला बोलवा"),
   walletBalance: L("Wallet balance", "वॉलेट बैलेंस", "वॉलेट शिल्लक"),
   // Menu pages (hubs)
   onYourBoard: L("On your board", "आपके बोर्ड पर", "तुमच्या बोर्डवर"),

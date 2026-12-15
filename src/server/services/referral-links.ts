@@ -113,8 +113,6 @@ export async function resolveReferralLink(raw: string): Promise<ReferralLinkTarg
     .where(eq(customerReferralCodes.code, compact));
   if (customer) {
     if (customer.deletedAt) return invalid();
-    const shopInvite = await shopInviteTarget(customer.userId);
-    if (shopInvite) return shopInvite;
     return {
       code: compact,
       kind: "CUSTOMER",
