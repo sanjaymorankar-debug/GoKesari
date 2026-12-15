@@ -9,6 +9,7 @@ import { listAddresses } from "@/server/services/addresses";
 import { unreadCount } from "@/server/services/notifications";
 import { listUserRoles } from "@/server/services/roles";
 import { getRule } from "@/server/services/settings";
+import { shopInviteTarget } from "@/server/services/referral-links";
 import { listShopsWhereStaff } from "@/server/services/shop-staff";
 import { getWalletByUserId } from "@/server/services/wallet";
 
@@ -43,8 +44,11 @@ export async function getBoardHeaderData(user: AuthenticatedUser | null): Promis
     listAddresses(user.id).catch(() => []),
     listShopsWhereStaff(user.id).catch(() => []),
     // Owner, 15-Dec-2026: one referral item, "Invite friends" — no "My referral code" in the menu.
-    getRule("customerReferrals")
-      .then((friends) => (friends.enabled ? [{ href: "/refer", label: "Invite friends" }] : []))
+    Promise.all([getRule("customerReferrals"), shopInviteTarget(user.id).catch(() => null)])
+      .then(([friends, shopInvite]) => [
+        ...(friends.enabled ? [{ href: "/refer", label: "Invite friends" }] : []),
+        ...(shopInvite ? [{ href: "/refer/shop", label: "Invite shop" }] : []),
+      ])
       .catch(() => []),
   ]);
   return {

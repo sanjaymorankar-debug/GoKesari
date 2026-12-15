@@ -32,6 +32,7 @@ const EXTRA_LINK_LABELS: Record<string, Text> = {
   "/shop/staff-access": UI.shopsIHelp,
   "/referral": UI.myReferralCode,
   "/refer": UI.inviteFriends,
+  "/refer/shop": UI.inviteShop,
 };
 
 export interface BoardHeaderProps {
