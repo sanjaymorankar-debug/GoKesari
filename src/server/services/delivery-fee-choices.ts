@@ -20,6 +20,8 @@ export interface ShopDeliveryChoices {
   platformFeePaise: number;
   actualCostPaise: number | null;
   walletBalancePaise: number;
+  /** GoKesari delivery is blocked only because the wallet cannot cover the shop's share. */
+  walletShort: boolean;
   choices: FulfilmentChoiceView[];
 }
 
@@ -54,18 +56,22 @@ export async function getShopDeliveryChoices(orderId: string): Promise<ShopDeliv
   if (!order) throw notFound("Order");
   const [walletBalancePaise, wallet] = await Promise.all([getShopWalletBalance(fee.shopId), getRule("shopWallet")]);
   const actualCostPaise = order.address ? await actualDeliveryCost(orderId) : null;
+  const choices = fulfilmentChoices({
+      customerFeePaise: fee.customerDeliveryFeePaise,
+      actualCostPaise,
+      // With the shop wallet switched off there is no wallet to run short: the share comes from settlement.
+      walletBalancePaise: wallet.enabled ? walletBalancePaise : Number.MAX_SAFE_INTEGER,
+      minWalletBalancePaise: wallet.enabled ? wallet.minBalancePaise : 0,
+      paymentMethod: order.paymentMethod === "COD" ? "COD" : "ONLINE",
+      hasDeliveryAddress: order.address != null,
+  });
+  const g = choices.find((c) => c.option === "GOKESARI_DELIVERY");
   return {
     customerFeePaise: fee.customerDeliveryFeePaise,
     platformFeePaise: fee.platformFeePaise,
     actualCostPaise,
     walletBalancePaise,
-    choices: fulfilmentChoices({
-      customerFeePaise: fee.customerDeliveryFeePaise,
-      actualCostPaise,
-      walletBalancePaise,
-      minWalletBalancePaise: wallet.enabled ? wallet.minBalancePaise : 0,
-      paymentMethod: order.paymentMethod === "COD" ? "COD" : "ONLINE",
-      hasDeliveryAddress: order.address != null,
-    }),
+    walletShort: Boolean(g && !g.enabled && order.address != null && actualCostPaise != null && g.shopPaysPaise > 0),
+    choices,
   };
 }
