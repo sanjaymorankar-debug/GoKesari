@@ -27,7 +27,6 @@ import { listUserRoles } from "@/server/services/roles";
 import { listShopsWhereStaff } from "@/server/services/shop-staff";
 import { getWalletByUserId } from "@/server/services/wallet";
 import { getDealerForUser } from "@/server/dealers/service";
-import { shouldAskSignupReferral } from "@/server/services/customer-signup-referrals";
 import { getRule } from "@/server/services/settings";
 import { getReconsentState } from "@/server/services/policy-versions";
 import { LoginSheetProvider } from "@/components/onboarding-v2/login-sheet";
@@ -105,14 +104,9 @@ export default async function RootLayout({
         listAddresses(user.id).catch(() => []),
         // Module 1: shops this user may edit product photos for as staff.
         listShopsWhereStaff(user.id).catch(() => []),
-        // Referral links (docs/four-features-2026-10) for every signed-in user, when their rules are on.
-        // Owner, 09-Dec-2026: one referral item, not two. "My referral code" (enter someone's code) only while
-        // this customer still has to give one (no code, no order yet); otherwise just "Invite friends".
-        Promise.all([shouldAskSignupReferral(user.id), getRule("customerReferrals")])
-          .then(([signup, friends]) => [
-            ...(signup || !friends.enabled ? [{ href: "/referral", key: "referral" as const }] : []),
-            ...(friends.enabled ? [{ href: "/refer", key: "invite" as const }] : []),
-          ])
+        // Owner, 15-Dec-2026: one referral item, "Invite friends" (rule customerReferrals) — no "My referral code".
+        getRule("customerReferrals")
+          .then((friends) => (friends.enabled ? [{ href: "/refer", key: "invite" as const }] : []))
           .catch(() => []),
         // Owner, 09-Dec-2026: a franchisee (or one whose request is waiting) sees "My franchise", not "Become a franchisee".
         getDealerForUser(user.id)

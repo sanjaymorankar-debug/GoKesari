@@ -135,6 +135,21 @@ describe("/r/<code> with referral sharing on (default)", () => {
     expect((await resolveReferralLink(d.lead.code)).referrerUserId).toBe(d.lead.user.id);
   });
 
+  it("a dealer's friend-invite link opens Add my shop with the dealer code; others' stay customer links", async () => {
+    const d = await dealerWithCodes();
+    const own = await getOrCreateReferralCode(d.user.id);
+    const res = await open(own, { channel: "wa" });
+    expect(res.headers.get("location")).toBe(`/shop/register?ref=${d.main}`);
+    expect(res.cookies.get("gk_ref_link")?.value).toBe(d.main);
+    expect((await events())[0]).toMatchObject({ code: d.main, kind: "DEALER", referrerUserId: d.user.id });
+    // The dealer can still log a share of either link.
+    expect(await logShare(d.user.id, own, "copy")).toBe(true);
+
+    // A dealer code that is closed falls back to the customer link.
+    await db.update(referralCodes).set({ status: "INACTIVE" }).where(eq(referralCodes.code, d.main));
+    expect((await resolveReferralLink(own)).kind).toBe("CUSTOMER");
+  });
+
   it("expired and closed codes go to /invite with the reason; an unknown code keeps the original route; all logged", async () => {
     const expired = await createReferralCode({ code: "OLDCODE1" }, admin);
     await db.update(referralCodes).set({ expiresAt: "2026-01-31" }).where(eq(referralCodes.id, expired.id));
