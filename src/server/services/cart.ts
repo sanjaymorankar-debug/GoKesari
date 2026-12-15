@@ -25,6 +25,7 @@ import {
   type ProductKind,
 } from "@/lib/stock-quantity";
 import { db, type DbClient } from "@/server/db";
+import { feesForOrder, loadFeeContext, quotedFees } from "@/server/services/delivery-groups";
 import {
   cartItems,
   carts,
@@ -86,6 +87,8 @@ export interface CartShopGroup {
   lines: CartLine[];
   subtotalPaise: number;
   deliveryFeePaise: number;
+  /** docs/delivery-groups-2026-12: flat platform fee; 0 while the rule `deliveryFees` is off. */
+  platformFeePaise: number;
   taxPaise: number;
   totalPaise: number;
 }
@@ -96,6 +99,7 @@ export interface CartSummary {
   itemCount: number;
   subtotalPaise: number;
   deliveryFeePaise: number;
+  platformFeePaise: number;
   taxPaise: number;
   grandTotalPaise: number;
   hasUnavailableItems: boolean;
@@ -397,6 +401,7 @@ export async function getCart(userId: string): Promise<CartSummary> {
 
   const priced = await priceLines(
     rows.map((row) => ({ lineId: row.item.id, quantity: row.item.quantity, packKey: row.item.packKey, sp: row.sp, product: row.product, category: row.category, shop: row.shop })),
+    { lockForUserId: userId },
   );
   return { cartId: cart.id, ...priced };
 }
@@ -419,7 +424,7 @@ export interface LineToPrice {
  * shop's delivery fee — the cart's totals, and a purchase list's "check"
  * (docs/purchase-lists-2026-10), so the two can never disagree.
  */
-export async function priceLines(rows: LineToPrice[]): Promise<Omit<CartSummary, "cartId">> {
+export async function priceLines(rows: LineToPrice[], opts: { lockForUserId?: string } = {}): Promise<Omit<CartSummary, "cartId">> {
   const byShop = new Map<string, CartShopGroup>();
   // F8: live shop offers (none unless the rule is on) — checkout prices the same way.
   const offers = await getLiveOffers(rows.map((r) => r.shop.id));
@@ -495,6 +500,7 @@ export async function priceLines(rows: LineToPrice[]): Promise<Omit<CartSummary,
         lines: [],
         subtotalPaise: 0,
         deliveryFeePaise: 0,
+        platformFeePaise: 0,
         taxPaise: 0,
         totalPaise: 0,
       };
@@ -503,16 +509,23 @@ export async function priceLines(rows: LineToPrice[]): Promise<Omit<CartSummary,
     group.lines.push(line);
   }
 
+  // docs/delivery-groups-2026-12: with the rule on, the delivery fee is the shop's group fee and a platform fee is added.
+  const feeCtx = await loadFeeContext([...byShop.keys()]);
   for (const group of byShop.values()) {
     group.subtotalPaise = sumPaise(
       group.lines.filter((l) => l.purchasable).map((l) => l.lineTotalPaise),
     );
-    group.deliveryFeePaise = computeDeliveryFee(group.shop, group.subtotalPaise);
+    // A signed-in customer's quote is locked for the rule's minutes (guests and lists see the fresh fees).
+    const fees = opts.lockForUserId
+      ? await quotedFees(opts.lockForUserId, group.shop.id, group.shop.deliveryAvailable, group.subtotalPaise, { lock: true, ctx: feeCtx })
+      : feesForOrder(feeCtx, group.shop.id, group.shop.deliveryAvailable, group.subtotalPaise);
+    group.deliveryFeePaise = fees ? fees.deliveryFeePaise : computeDeliveryFee(group.shop, group.subtotalPaise);
+    group.platformFeePaise = fees ? fees.platformFeePaise : 0;
     // Dairy and bakery staples are zero-rated; the field exists so GST can be
     // introduced later without reshaping orders.
     group.taxPaise = 0;
     group.totalPaise =
-      group.subtotalPaise + group.deliveryFeePaise + group.taxPaise;
+      group.subtotalPaise + group.deliveryFeePaise + group.platformFeePaise + group.taxPaise;
   }
 
   const groups = [...byShop.values()].sort((a, b) =>
@@ -525,6 +538,7 @@ export async function priceLines(rows: LineToPrice[]): Promise<Omit<CartSummary,
     itemCount: rows.reduce((n, r) => n + (r.product.kind === "LOOSE" ? 1 : r.quantity), 0),
     subtotalPaise: sumPaise(groups.map((g) => g.subtotalPaise)),
     deliveryFeePaise: sumPaise(groups.map((g) => g.deliveryFeePaise)),
+    platformFeePaise: sumPaise(groups.map((g) => g.platformFeePaise)),
     taxPaise: sumPaise(groups.map((g) => g.taxPaise)),
     grandTotalPaise: sumPaise(groups.map((g) => g.totalPaise)),
     hasUnavailableItems: groups.some((g) => g.lines.some((l) => !l.purchasable)),
