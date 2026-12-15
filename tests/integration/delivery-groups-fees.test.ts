@@ -5,7 +5,7 @@ import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { db } from "@/server/db";
-import { auditLogs, cartFeeQuotes, deliveryGroups, deliveryOrders, deliveryPartnerEarnings, orderDeliveryFees, orderFinancials, orders } from "@/server/db/schema";
+import { auditLogs, cartFeeQuotes, deliveryEarningsConfig, deliveryGroups, deliveryOrders, deliveryPartnerEarnings, orderDeliveryFees, orderFinancials, orders, shops } from "@/server/db/schema";
 import { addToCart, getCart } from "@/server/services/cart";
 import {
   listUnmappedShops,
@@ -14,7 +14,10 @@ import {
   setShopOverride,
   updateGroup,
 } from "@/server/services/delivery-groups";
+import { applyShopWalletEntry } from "@/server/services/shop-wallet";
+import { getShopDeliveryChoices } from "@/server/services/delivery-fee-choices";
 import { recordOrderFinancials } from "@/server/services/finance";
+import { planFulfilment } from "@/server/services/fulfilment-options";
 import { checkout } from "@/server/services/orders";
 import { clearRuleCache, setRule } from "@/server/services/settings";
 import {
@@ -251,5 +254,52 @@ describe("GoKesari rider delivery: the shop pays max(0, actual cost − customer
     const { fee, snap } = await delivered(3000);
     expect(fee).toMatchObject({ shopSharePaise: 0, gokesariDeliveryMarginPaise: 1000 });
     expect(snap.shopPayablePaise).toBe(10_000 - snap.commissionPaise);
+  });
+});
+
+describe("shop's choice screen data", () => {
+  async function placed(balancePaise: number) {
+    const a = await admin();
+    await turnOn(a);
+    await setRule("shopWallet", { enabled: true, deliveryChargePaise: 0, deliveryChargePerKmPaise: 0, deliveryChargeUnknownDistancePaise: 0, minBalancePaise: 0, lowBalanceThresholdPaise: 0, topupMinPaise: 100, topupMaxPaise: 10_000_000 }, a);
+    clearRuleCache();
+    // Rider pay for the trip: ₹60 base + ₹10 a km (the earnings engine's active row).
+    await db.insert(deliveryEarningsConfig).values({ baseFeePaise: 6000, perKmFeePaise: 1000, isActive: true });
+    const { customer, shop, sp } = await setup("GROCERY_KIRANA");
+    await db.update(shops).set({ latitude: "18.5500", longitude: "73.9400" }).where(eq(shops.id, shop.id));
+    if (balancePaise > 0) await applyShopWalletEntry({ shopId: shop.id, type: "TOP_UP", amountPaise: balancePaise, reason: "test top-up", idempotencyKey: `dg-topup-${shop.id}` });
+    await addToCart(customer.id, sp.id, 1);
+    const { orders: placedOrders } = await checkout({ userId: customer.id, addressId: await deliveryAddressId(customer.id), requestId: `dg-choice-${balancePaise}` });
+    const [o] = await db.select().from(orders).where(eq(orders.id, placedOrders[0].id));
+    await db.update(orders).set({ deliveryAddressSnapshot: { ...o.deliveryAddressSnapshot!, latitude: "18.6500", longitude: "73.9900" } }).where(eq(orders.id, o.id));
+    return { orderId: o.id, shopId: shop.id, a };
+  }
+
+  it("shows the exact amounts; own delivery says ₹40, GoKesari delivery shows actual − fee", async () => {
+    const { orderId } = await placed(1_000_000);
+    const c = await getShopDeliveryChoices(orderId);
+    expect(c).not.toBeNull();
+    expect(c!.customerFeePaise).toBe(4000);
+    expect(c!.choices.find((x) => x.option === "SHOP_DELIVERY")!.label).toBe("Own delivery: you receive ₹40");
+    expect(c!.actualCostPaise).toBeGreaterThan(4000);
+    expect(c!.choices.find((x) => x.option === "GOKESARI_DELIVERY")!.label).toContain("customer paid ₹40");
+  });
+
+  it("an order placed before the rule has no choices", async () => {
+    const { customer, sp } = await setup("GROCERY_KIRANA");
+    await addToCart(customer.id, sp.id, 1);
+    const { orders: old } = await checkout({ userId: customer.id, addressId: await deliveryAddressId(customer.id), requestId: "dg-choice-old" });
+    expect(await getShopDeliveryChoices(old[0].id)).toBeNull();
+  });
+
+  it("with the wallet empty and a share to pay, GoKesari delivery is refused with the reason", async () => {
+    const { orderId } = await placed(0);
+    const c = await getShopDeliveryChoices(orderId);
+    expect(c!.actualCostPaise).toBeGreaterThan(c!.customerFeePaise);
+    {
+      expect(c!.walletShort).toBe(true);
+      expect(c!.choices.find((x) => x.option === "GOKESARI_DELIVERY")!.enabled).toBe(false);
+      await expect(planFulfilment(orderId, { option: "GOKESARI_PARTNER", slotKey: "x", staffId: null }, { id: (await createUser({ role: "ADMIN" })).id, role: "ADMIN" })).rejects.toThrow(/wallet/i);
+    }
   });
 });
