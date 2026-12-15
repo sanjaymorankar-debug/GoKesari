@@ -240,6 +240,33 @@ describe("Shiprocket Quick through the universal connector", () => {
     });
   });
 
+  // Shape of the reply on the first live delivery (15-Dec-2026), with made-up rider details.
+  const liveTrack = (current_status: string, agent: Record<string, unknown> | null) => ({
+    "/v1/external/courier/track/shipment/15151515": () => ({
+      status: 200,
+      json: { tracking_data: { track_status: 1, shipment_status: 79, shipment_track: [{ current_status, courier_agent_details: agent }], etd: "0001-01-01 01:00:00" } },
+    }),
+  });
+
+  it("tracking reads the rider's name, phone and live position; an empty date is no arrival time", async () => {
+    const { fetchFn } = fakeShiprocket(liveTrack("Rider Assigned", { rider_name: "Ram", rider_contact: "9134216824", rider_lat: 18.559, rider_long: 73.79 }));
+    expect(await adapterWith(fetchFn).track(ctx, "15151515", {})).toMatchObject({
+      status: "ASSIGNED",
+      riderName: "Ram",
+      riderPhone: "9134216824",
+      riderLocation: { lat: 18.559, lng: 73.79 },
+      etaMinutes: null,
+    });
+  });
+
+  it("tracking works with no rider yet, and with the blank position sent after delivery", async () => {
+    const before = fakeShiprocket(liveTrack("Searching for rider", null));
+    expect(await adapterWith(before.fetchFn).track(ctx, "15151515", {})).toMatchObject({ status: "SEARCHING", riderName: null, riderPhone: null, riderLocation: null });
+    resetConnectorCaches();
+    const after = fakeShiprocket(liveTrack("Delivered", { rider_name: "Ram", rider_contact: "9134216824", rider_lat: "", rider_long: "" }));
+    expect(await adapterWith(after.fetchFn).track(ctx, "15151515", {})).toMatchObject({ status: "DELIVERED", riderName: "Ram", riderLocation: null });
+  });
+
   it("cancels by the Shiprocket order id with the reason", async () => {
     const { calls, fetchFn } = fakeShiprocket();
     expect(await adapterWith(fetchFn).cancel(ctx, "15151515", "Shop cancelled", { shipmentId: 15151515, partnerOrderId: 16161616 })).toEqual({ cancelled: true });
@@ -285,6 +312,7 @@ describe("Shiprocket Quick webhooks", () => {
       ["PICKED UP", "PICKED_UP"],
       ["OUT FOR DELIVERY", "IN_TRANSIT"],
       ["RIDER REACHED DROP", "IN_TRANSIT"],
+      ["RIDER REACHED AT DROP", "IN_TRANSIT"],
       ["DELIVERED", "DELIVERED"],
       ["RTO OFD", "RETURNING"],
       ["RTO IN TRANSIT", "RETURNING"],
