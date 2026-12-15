@@ -9,7 +9,6 @@ import { getCurrentUser } from "@/server/authz/guards";
 import { canApplyReferralCode, getReferralSummary } from "@/server/services/customer-referrals";
 import { getRule } from "@/server/services/settings";
 import { referralSharingOn, shopInviteTarget } from "@/server/services/referral-links";
-import { ReferralShareButtons } from "@/components/referral-sharing/share-buttons";
 import { getPreferredLang } from "@/server/preferred-lang";
 import { ShopReferralCard } from "@/components/shop-referrals/shop-referral-card";
 import { db } from "@/server/db";
@@ -24,19 +23,17 @@ export const dynamic = "force-dynamic";
 export default async function ReferPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/signin");
-  // Owner, 15-Dec-2026: dealers and franchisees invite shops — their link opens shop registration.
-  const shopInvite = await shopInviteTarget(user.id);
-  if (shopInvite) return <InviteShops userId={user.id} code={shopInvite.code} who={shopInvite.referrerName} />;
-  // Owner, 15-Dec-2026: each kind of account shares its own code, under its own policy — a dealer or franchisee
-  // the dealer code (rule: dealer commission), a shop owner the shop's code (rule shopReferrals), anyone else
-  // the customer code (rule customerReferrals).
+  // Owner, 15-Dec-2026: a shop owner shares the shop's code (rule shopReferrals), anyone else the customer code
+  // (rule customerReferrals). Dealers, franchisees and super franchisees invite friends with the customer code too and
+  // invite shops from "Invite shop" (/refer/shop, their dealer code).
+  const isDealer = (await shopInviteTarget(user.id).catch(() => null)) !== null;
   const liveShops = await db
     .select({ id: shops.id, name: shops.name })
     .from(shops)
     .where(and(eq(shops.ownerId, user.id), eq(shops.status, "APPROVED"), isNull(shops.deletedAt)))
     .orderBy(asc(shops.createdAt))
     .limit(5);
-  if (liveShops.length > 0 && (await getRule("shopReferrals")).enabled) return <InviteFromShops liveShops={liveShops} />;
+  if (!isDealer && liveShops.length > 0 && (await getRule("shopReferrals")).enabled) return <InviteFromShops liveShops={liveShops} />;
   const rule = await getRule("customerReferrals");
   if (!rule.enabled) {
     return (
@@ -95,25 +92,6 @@ export default async function ReferPage() {
       ) : canApply ? (
         <ApplyReferralCode initialCode={pendingCode} />
       ) : null}
-    </div>
-  );
-}
-
-async function InviteShops({ userId, code, who }: { userId: string; code: string; who: string | null }) {
-  const [hdrs, sharing, lang] = await Promise.all([headers(), referralSharingOn(), getPreferredLang(userId)]);
-  const host = hdrs.get("x-forwarded-host") ?? hdrs.get("host") ?? "gokesari.com";
-  const origin = `${hdrs.get("x-forwarded-proto") ?? "https"}://${host}`;
-  const link = sharing ? `${origin}/r/${code}` : `${origin}/shop/register?ref=${code}`;
-  return (
-    <div className="mx-auto max-w-2xl space-y-4">
-      <PageHeader title="Invite friends" description="Your link opens shop registration with your code filled in." />
-      <Card className="space-y-3 p-4" data-testid="invite-shops">
-        <span className="inline-block rounded-lg border border-dashed border-kesari-400 bg-kesari-50 px-4 py-2 font-mono text-lg font-semibold tracking-wider text-kesari-800" data-testid="my-referral-code">
-          {code}
-        </span>
-        {sharing ? <ReferralShareButtons code={code} who={who ?? "A friend"} audience="shop-owner" origin={origin} lang={lang} /> : null}
-        <p className="break-all text-xs text-ink-500">{link}</p>
-      </Card>
     </div>
   );
 }

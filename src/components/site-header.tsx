@@ -40,7 +40,7 @@ interface Props {
   /** Module 1: the user is staff of at least one shop (edits its product photos and descriptions). */
   helpsShops?: boolean;
   /** Referral links (docs/four-features-2026-10): only those whose rule is switched on. */
-  referralLinks?: { href: string; key: "invite" }[];
+  referralLinks?: { href: string; key: "invite" | "inviteShop" }[];
   /** docs/search-brand-barcode-favourites-2026-11: the search box's scan button (flag on). */
   barcodeScan?: boolean;
   /** docs/onboarding-v2-2026-11: "Become a franchisee" in the account menu (signed in, flag onboarding_v2 on). */
@@ -172,7 +172,7 @@ export function SiteHeader({
     ...(shopsForThem ? ACCOUNT_NAV : ACCOUNT_NAV.filter((i) => i.href === "/profile")),
     ...(isRider ? RIDER_NAV : []),
     ...(helpsShops ? [{ href: "/shop/staff-access", label: UI.shopsIHelp }] : []),
-    ...referralLinks.map((r) => ({ href: r.href, label: UI.inviteFriends })),
+    ...referralLinks.map((r) => ({ href: r.href, label: r.key === "inviteShop" ? UI.inviteShop : UI.inviteFriends })),
     ...(hasFranchise
       ? [{ href: "/franchise/my", label: L("My franchise", "मेरी फ्रैंचाइज़ी", "माझी फ्रँचायझी") }]
       : franchiseEntry

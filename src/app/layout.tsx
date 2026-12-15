@@ -28,6 +28,7 @@ import { listShopsWhereStaff } from "@/server/services/shop-staff";
 import { getWalletByUserId } from "@/server/services/wallet";
 import { getDealerForUser } from "@/server/dealers/service";
 import { getRule } from "@/server/services/settings";
+import { shopInviteTarget } from "@/server/services/referral-links";
 import { getReconsentState } from "@/server/services/policy-versions";
 import { LoginSheetProvider } from "@/components/onboarding-v2/login-sheet";
 import { isGuestCartOn, onboardingV2Enabled } from "@/server/onboarding-v2/customer";
@@ -105,8 +106,12 @@ export default async function RootLayout({
         // Module 1: shops this user may edit product photos for as staff.
         listShopsWhereStaff(user.id).catch(() => []),
         // Owner, 15-Dec-2026: one referral item, "Invite friends" (rule customerReferrals) — no "My referral code".
-        getRule("customerReferrals")
-          .then((friends) => (friends.enabled ? [{ href: "/refer", key: "invite" as const }] : []))
+        // Owner, 15-Dec-2026 (later): dealers, franchisees and super franchisees also get "Invite shop" (their dealer code).
+        Promise.all([getRule("customerReferrals"), shopInviteTarget(user.id).catch(() => null)])
+          .then(([friends, shopInvite]) => [
+            ...(friends.enabled ? [{ href: "/refer", key: "invite" as const }] : []),
+            ...(shopInvite ? [{ href: "/refer/shop", key: "inviteShop" as const }] : []),
+          ])
           .catch(() => []),
         // Owner, 09-Dec-2026: a franchisee (or one whose request is waiting) sees "My franchise", not "Become a franchisee".
         getDealerForUser(user.id)
