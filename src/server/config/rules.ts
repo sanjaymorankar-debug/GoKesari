@@ -907,6 +907,16 @@ export const RULES = {
     }),
     defaults: { maxAttempts: 5, resendCooldownSeconds: 60, maxResends: 3, required: true },
   },
+  deliveryFees: {
+    description:
+      "Delivery groups + platform fee (docs/delivery-groups-2026-12). When enabled, a NEW order's customer delivery fee is the flat fee of the shop's delivery group (Admin → Delivery groups; pickup 0) and every order carries a flat platform fee (GoKesari revenue, never shared). The customer's quote is locked for quoteLockMinutes. When the shop chooses GoKesari delivery it pays max(0, actual delivery cost − customer fee) from its settlement (online) or wallet (COD); a shop whose wallet cannot cover the share cannot choose it. Commission stays on item value only. Orders placed before this is enabled are never recalculated. Off by default.",
+    schema: z.object({
+      enabled: z.boolean(),
+      platformFeePaise: int(0, 100_000),
+      quoteLockMinutes: int(1, 120),
+    }),
+    defaults: { enabled: false, platformFeePaise: 500, quoteLockMinutes: 15 },
+  },
   shopWallet: {
     description:
       "Shop prepaid wallet. When enabled, a delivered order's commission (rates under Admin → Finance) and a delivery charge (orders a GoKesari rider delivered: deliveryChargePaise + deliveryChargePerKmPaise × the shop-to-customer distance, to 0.1 km — the distance the rider is paid for; deliveryChargeUnknownDistancePaise when that distance is not known) are debited from the shop's wallet, and settlement no longer withholds that commission. A refund the shop bears returns the commission on the refunded goods to the wallet. A shop whose balance is below minBalancePaise cannot accept new orders and customers cannot check out from it; the owner is alerted when a charge takes the balance below lowBalanceThresholdPaise. topupMinPaise / topupMaxPaise limit one top-up. Amounts in paise.",

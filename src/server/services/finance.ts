@@ -292,6 +292,8 @@ export async function recordOrderFinancials(orderId: string, client: DbClient = 
   if (!snapshot) return;
   // Billing v2 (docs/billing §5.1): who received the money; nothing while billing_v2 is off.
   await recordOrderMoneyFlow(orderId, client);
+  // docs/delivery-groups-2026-12: delivery money for an order placed under the rule `deliveryFees` (no-op otherwise).
+  await (await import("./delivery-fee-settlement")).settleDeliveryFees(orderId, client);
 
   const base = { orderId, sourceType: "order_financials", sourceId: orderId, reference: debit?.id ?? null };
   await postLedger(
