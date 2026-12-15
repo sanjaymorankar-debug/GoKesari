@@ -15,7 +15,9 @@ Audit: [DELIVERY_FEE_AUDIT.md](DELIVERY_FEE_AUDIT.md). Tests: [TESTING_REPORT_DE
 
 Defaults taken (change on request): platform fee **per order**; the group fee replaces the shop's own fee and free-above threshold for new orders; pickup at the shop pays no delivery fee; platform fee and delivery margin are kept in `order_delivery_fees` (the finance ledger has no platform-fee entry type yet).
 
-Not built yet: mobile app screens. The rider app is unchanged: it never showed the customer's fee.
+**Android and iPhone app:** nothing native to build. The app shows the website's own pages (mobile/README.md), so these screens are in it as soon as the site has them, with no app update. Cashfree's in-app payment uses the session the server creates, whose amount includes the platform fee. The rider's screen never shows the customer's fee.
+
+**Needs the rule `fulfilmentOptions` on:** the shop's amounts per delivery option, and the wallet check, live in the plan form shown while an order is PREPARING. With that rule off, a shop uses the plain "Find rider now" / "Out for delivery" buttons and sees the amounts only afterwards, in Finance.
 
 ## How the money is booked (at DELIVERED, after the delivery code)
 

@@ -42,6 +42,22 @@ Run: 15-Dec-2026, 17.00–18.45 IST. Branch `feat/delivery-groups-fees` (from `o
 
 All seven were found before any deployment; the rule has never been on outside the local tests.
 
+## Phone-size check (local, 15-Dec-2026, 18.28–18.50 IST)
+Chromium at 360×740 (Android) and 390×844 (iPhone) with the app's user agent (`GoKesariApp/1.16.0`), local site, rule on, seeded orders.
+
+| Screen | Result |
+|---|---|
+| Cart | Delivery ₹40, Platform fee ₹5, Grand total ₹645 for ₹600 goods |
+| Customer order | Items ₹600, Delivery fee ₹40, Platform fee ₹5, total ₹645 |
+| Invoice | both fees named as outside the shop's invoice |
+| Shop → Orders, plan form | own ₹40; GoKesari ₹46 − ₹40 = ₹6, refused with an empty wallet (360 px only) |
+| Shop → Finance | rider order: share ₹20; own COD order: ₹40 kept |
+| Admin → Finance | platform net ₹10 = 80 + 10 + 20 − 40 − 60 |
+| Admin → Delivery groups | fee edit saved and logged |
+| Rider home | own pay only (₹60); no customer fee |
+
+No page was wider than the screen and no page raised a script error. Fixed: the shop Finance intro still said delivery fees go to the platform; the group form had no visible labels; the change log showed raw JSON.
+
 ## Open / not covered
-* Not tested: the payout cycle end to end with these orders; a real courier (Shiprocket / Shadowfax) final fee; the new screens in a browser; mobile apps.
+* Not tested: the payout cycle end to end with these orders; a real courier (Shiprocket / Shadowfax) final fee; the installed app on a real phone (below: the same pages at phone size with the app's user agent).
 * Staging: 3 groups × 3 options × online/COD end-to-end, and production smoke — **pending**.
