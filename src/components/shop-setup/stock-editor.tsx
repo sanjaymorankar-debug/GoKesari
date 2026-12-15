@@ -22,6 +22,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { postJson } from "@/components/save-changes-bar";
 import { Alert, Badge, Button } from "@/components/ui";
 import { LISTING_STATUS_LABEL, type ListingStatus } from "@/lib/listing-status";
+import { rebaseDrafts, type StockDraft as Draft } from "@/lib/stock-drafts";
 import { stockQuantityProblem } from "@/lib/stock-quantity";
 import type { ListingRow, ListingSaveResult } from "@/server/services/shop-product-setup";
 import { PackEditor } from "./pack-editor";
@@ -29,12 +30,6 @@ import { ResultSummary } from "./result-summary";
 
 const PAGE = 25;
 const SAVE_BATCH = 100;
-
-interface Draft {
-  price: string;
-  stock: string;
-  mrp: string;
-}
 
 type Sort = "list" | "name" | "needs" | "price" | "stock";
 
@@ -111,6 +106,12 @@ export function StockEditor({
     return out;
   }, [rows]);
   const [drafts, setDrafts] = useState(initial);
+  // A refresh brought new figures: untouched boxes follow them, typed values stay.
+  const [draftsBase, setDraftsBase] = useState(initial);
+  if (draftsBase !== initial) {
+    setDraftsBase(initial);
+    setDrafts(rebaseDrafts(drafts, draftsBase, initial, new Set(rows.filter((r) => r.packOptions).map((r) => r.shopProductId))));
+  }
   // Nothing is picked at first: a bulk change only ever touches rows the owner chose.
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [page, setPage] = useState(0);
@@ -137,7 +138,8 @@ export function StockEditor({
     setDrafts((current) => new Map(current).set(id, { ...(current.get(id) ?? { price: "", stock: "", mrp: "" }), ...patch }));
 
   const isDirty = (id: string) => !sameDraft(draftOf(id), initial.get(id) ?? { price: "", stock: "", mrp: "" });
-  const dirtyIds = rows.filter((r) => isDirty(r.shopProductId)).map((r) => r.shopProductId);
+  // A pack listing is saved with its own "Save packs" button, so it never counts here.
+  const dirtyIds = rows.filter((r) => !r.packOptions && isDirty(r.shopProductId)).map((r) => r.shopProductId);
   const dirtyCount = dirtyIds.length;
   // In setup every row is saved; in My products only the edited ones, so old gaps never block a save.
   // A pack listing is edited in its own pack box (PackEditor), never through these fields.
@@ -677,7 +679,7 @@ export function StockEditor({
         </div>
         {pageRows.map((r) => {
           const d = draftOf(r.shopProductId);
-          const edited = isDirty(r.shopProductId);
+          const edited = !r.packOptions && isDirty(r.shopProductId);
           const p = counts(r) ? problems(r, d, mrpOptional) : {};
           const stockLabel = r.kind === "LOOSE" ? `Stock (${r.unit})` : "Stock (packs)";
           return (
