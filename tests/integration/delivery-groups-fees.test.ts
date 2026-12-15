@@ -5,7 +5,8 @@ import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { db } from "@/server/db";
-import { auditLogs, cartFeeQuotes, deliveryEarningsConfig, deliveryGroups, deliveryOrders, deliveryPartnerEarnings, orderDeliveryFees, orderFinancials, orders, shops } from "@/server/db/schema";
+import { deliveryBookings } from "@/server/db/hdms-schema";
+import { auditLogs, cartFeeQuotes, deliveryEarningsConfig, deliveryGroups, deliveryOrders, deliveryPartnerEarnings, financialAdjustments, orderDeliveryFees, orderFinancials, orders, shops } from "@/server/db/schema";
 import { addToCart, getCart } from "@/server/services/cart";
 import {
   listUnmappedShops,
@@ -14,11 +15,13 @@ import {
   setShopOverride,
   updateGroup,
 } from "@/server/services/delivery-groups";
-import { applyShopWalletEntry } from "@/server/services/shop-wallet";
+import { applyShopWalletEntry, getShopWalletBalance } from "@/server/services/shop-wallet";
 import { getShopDeliveryChoices } from "@/server/services/delivery-fee-choices";
-import { recordOrderFinancials } from "@/server/services/finance";
+import { getFinanceSummary, getShopPendingPayable, listOrderFinancialsForShop, recordOrderFinancials } from "@/server/services/finance";
+import { invoiceTextLines, issueInvoiceForOrder, type InvoiceSnapshot } from "@/server/services/invoices";
+import { markDelivered } from "@/server/services/delivery-assignment";
 import { planFulfilment } from "@/server/services/fulfilment-options";
-import { checkout } from "@/server/services/orders";
+import { checkout, updateOrderStatus } from "@/server/services/orders";
 import { clearRuleCache, setRule } from "@/server/services/settings";
 import {
   createCategory,
@@ -50,6 +53,9 @@ const turnOn = async (a: { id: string; role: "ADMIN" }, extra: Record<string, un
   await setRule("deliveryFees", { enabled: true, platformFeePaise: 500, quoteLockMinutes: 15, ...extra }, a);
   clearRuleCache();
 };
+
+const deliveryAdjustment = async (orderId: string) =>
+  (await db.select().from(financialAdjustments).where(eq(financialAdjustments.idempotencyKey, `delivery-fees:${orderId}`)))[0];
 
 /** One shop of the given type selling a ₹100 item, and a customer with a full wallet. */
 async function setup(shopType: ShopTypeKey, shopFee = 2000) {
@@ -203,14 +209,17 @@ describe("delivery money booked at delivery", () => {
     expect(fee.deliveredBy).toBe("SHOP");
     expect(fee.shopSharePaise).toBe(0);
     expect(snap.goodsPaise).toBe(10_000);
-    // payable = goods − commission (on ₹100 only) + the ₹40 fee
-    expect(snap.shopPayablePaise).toBe(10_000 - snap.commissionPaise + 4000);
+    // commission on the ₹100 only; the ₹40 fee is a pending credit to the shop
+    expect(snap.shopPayablePaise).toBe(10_000 - snap.commissionPaise);
+    expect(await deliveryAdjustment(placed[0].id)).toMatchObject({ amountPaise: 4000, status: "PENDING", shopId: shop.id });
+    expect((await getShopPendingPayable(shop.id)).netPaise).toBe(10_000 - snap.commissionPaise + 4000);
     expect(shop.id).toBe(snap.shopId);
 
     // A second DELIVERED books nothing more.
     await recordOrderFinancials(placed[0].id);
     const [again] = await db.select().from(orderFinancials).where(eq(orderFinancials.orderId, placed[0].id));
     expect(again.shopPayablePaise).toBe(snap.shopPayablePaise);
+    expect((await getShopPendingPayable(shop.id)).netPaise).toBe(10_000 - snap.commissionPaise + 4000);
   });
 
   it("orders placed before the rule (no fee row) are untouched by settlement", async () => {
@@ -240,19 +249,20 @@ describe("GoKesari rider delivery: the shop pays max(0, actual cost − customer
     await recordOrderFinancials(placed[0].id);
     const [fee] = await db.select().from(orderDeliveryFees).where(eq(orderDeliveryFees.orderId, placed[0].id));
     const [snap] = await db.select().from(orderFinancials).where(eq(orderFinancials.orderId, placed[0].id));
-    return { fee, snap };
+    return { fee, snap, orderId: placed[0].id };
   }
 
   it("actual ₹70 > fee ₹40: share ₹30 comes out of the shop's settlement", async () => {
-    const { fee, snap } = await delivered(7000);
+    const { fee, snap, orderId } = await delivered(7000);
     expect(fee).toMatchObject({ fulfilmentOption: "GOKESARI_DELIVERY", deliveredBy: "GOKESARI_RIDER", actualDeliveryCostPaise: 7000, shopSharePaise: 3000, gokesariDeliveryMarginPaise: 0 });
-    expect(snap.shopPayablePaise).toBe(10_000 - snap.commissionPaise - 3000);
+    expect((await deliveryAdjustment(orderId))!.amountPaise).toBe(-3000);
     expect(snap.shopDeliveryChargePaise).toBe(0);
   });
 
   it("actual ₹30 < fee ₹40: no share, ₹10 stays with GoKesari", async () => {
-    const { fee, snap } = await delivered(3000);
+    const { fee, snap, orderId } = await delivered(3000);
     expect(fee).toMatchObject({ shopSharePaise: 0, gokesariDeliveryMarginPaise: 1000 });
+    expect(await deliveryAdjustment(orderId)).toBeUndefined();
     expect(snap.shopPayablePaise).toBe(10_000 - snap.commissionPaise);
   });
 });
@@ -301,5 +311,115 @@ describe("shop's choice screen data", () => {
       expect(c!.choices.find((x) => x.option === "GOKESARI_DELIVERY")!.enabled).toBe(false);
       await expect(planFulfilment(orderId, { option: "GOKESARI_PARTNER", slotKey: "x", staffId: null }, { id: (await createUser({ role: "ADMIN" })).id, role: "ADMIN" })).rejects.toThrow(/wallet/i);
     }
+  });
+});
+
+describe("the real delivery path (nothing prepared by hand)", () => {
+  const today = new Date();
+  const day = (offset: number) => new Date(today.getTime() + offset * 86_400_000).toISOString().slice(0, 10);
+
+  async function place(paymentMethod: "WALLET" | "COD", wallet = false) {
+    const a = await admin();
+    await turnOn(a);
+    if (wallet) {
+      await setRule("shopWallet", { enabled: true, deliveryChargePaise: 900, deliveryChargePerKmPaise: 0, deliveryChargeUnknownDistancePaise: 900, minBalancePaise: 0, lowBalanceThresholdPaise: 0, topupMinPaise: 100, topupMaxPaise: 10_000_000 }, a);
+      clearRuleCache();
+    }
+    await db.insert(deliveryEarningsConfig).values({ baseFeePaise: 7000, perKmFeePaise: 0, isActive: true });
+    const { customer, shop, sp } = await setup("GROCERY_KIRANA");
+    await db.update(shops).set({ codEnabled: true }).where(eq(shops.id, shop.id));
+    if (wallet) await applyShopWalletEntry({ shopId: shop.id, type: "TOP_UP", amountPaise: 100_000, reason: "test top-up", idempotencyKey: `dg-top-${shop.id}` });
+    await addToCart(customer.id, sp.id, 1);
+    const { orders: placed } = await checkout({ userId: customer.id, addressId: await deliveryAddressId(customer.id), requestId: `dg-real-${shop.id}`, ...(paymentMethod === "COD" ? { paymentMethod: "COD" as const } : {}) });
+    await db.update(orders).set({ status: "OUT_FOR_DELIVERY" }).where(eq(orders.id, placed[0].id));
+    return { a, shop, orderId: placed[0].id };
+  }
+  async function riderDelivers(orderId: string, cod: boolean) {
+    const riderUser = await createUser({ role: "DELIVERY_PARTNER" });
+    const rider = await createDeliveryPartner(riderUser.id);
+    const [job] = await db.insert(deliveryOrders).values({ orderId, deliveryPartnerId: rider.id, status: "PICKED_UP", pickedUpAt: new Date() }).returning();
+    await markDelivered(job.id, { id: riderUser.id, role: "DELIVERY_PARTNER" }, undefined, cod);
+    return rider;
+  }
+  const feeRow = async (orderId: string) => (await db.select().from(orderDeliveryFees).where(eq(orderDeliveryFees.orderId, orderId)))[0];
+  const snapOf = async (orderId: string) => (await db.select().from(orderFinancials).where(eq(orderFinancials.orderId, orderId)))[0];
+
+  it("a rider marking the order delivered books the shop's share, and pays the rider once", async () => {
+    const { shop, orderId } = await place("WALLET");
+    await riderDelivers(orderId, false);
+    const earnings = await db.select().from(deliveryPartnerEarnings);
+    expect(earnings).toHaveLength(1);
+    const actual = earnings[0].totalPaise;
+    expect(actual).toBeGreaterThan(4000);
+    expect(await feeRow(orderId)).toMatchObject({ deliveredBy: "GOKESARI_RIDER", actualDeliveryCostPaise: actual, shopSharePaise: actual - 4000 });
+    const snap = await snapOf(orderId);
+    expect((await getShopPendingPayable(shop.id)).netPaise).toBe(10_000 - snap.commissionPaise - (actual - 4000));
+  });
+
+  it("COD by a rider, shop wallet off: the share still comes off the settlement", async () => {
+    const { shop, orderId } = await place("COD");
+    await riderDelivers(orderId, true);
+    const fee = await feeRow(orderId);
+    expect(fee.shopSharePaise).toBeGreaterThan(0);
+    const snap = await snapOf(orderId);
+    expect(snap.shopDeliveryChargePaise).toBe(0);
+    expect((await getShopPendingPayable(shop.id)).netPaise).toBe(10_000 - snap.commissionPaise - fee.shopSharePaise!);
+  });
+
+  it("COD by a rider, shop wallet on: the share comes from the wallet, once, instead of the old charge", async () => {
+    const { shop, orderId } = await place("COD", true);
+    await riderDelivers(orderId, true);
+    const fee = await feeRow(orderId);
+    const snap = await snapOf(orderId);
+    expect(snap.shopDeliveryChargePaise).toBe(fee.shopSharePaise);
+    expect(await getShopWalletBalance(shop.id)).toBe(100_000 - snap.commissionPaise - fee.shopSharePaise!);
+    expect((await getShopPendingPayable(shop.id)).netPaise).toBe(10_000);
+  });
+
+  it("COD delivered by the shop: after handing over the cash it keeps its goods money and the delivery fee", async () => {
+    const { a, shop, orderId } = await place("COD");
+    await updateOrderStatus(orderId, "DELIVERED", a);
+    expect(await feeRow(orderId)).toMatchObject({ deliveredBy: "SHOP", shopSharePaise: 0 });
+    const snap = await snapOf(orderId);
+    // Holds ₹145 in cash and owes GoKesari the commission and the ₹5 platform fee only.
+    expect(14_500 + (await getShopPendingPayable(shop.id)).netPaise).toBe(10_000 - snap.commissionPaise + 4000);
+  });
+
+  it("a courier trip with no fee on record gives the shop neither the fee nor a share", async () => {
+    const { a, orderId } = await place("WALLET");
+    const [o] = await db.select().from(orders).where(eq(orders.id, orderId));
+    await db.insert(deliveryBookings).values({ orderId, shopId: o.shopId, channel: "EXTERNAL", status: "DELIVERED", idempotencyKey: `dg-courier-${orderId}` });
+    await updateOrderStatus(orderId, "DELIVERED", a);
+    expect(await feeRow(orderId)).toMatchObject({ deliveredBy: "COURIER", actualDeliveryCostPaise: null, shopSharePaise: 0, gokesariDeliveryMarginPaise: 0 });
+    expect(await deliveryAdjustment(orderId)).toBeUndefined();
+  });
+
+  it("statement and admin report show a rider delivery; the platform keeps commission + platform fee", async () => {
+    const { shop, orderId } = await place("WALLET");
+    await riderDelivers(orderId, false);
+    const fee = await feeRow(orderId);
+    const [line] = await listOrderFinancialsForShop(shop.id, 5);
+    expect(line.delivery).toMatchObject({ customerDeliveryFeePaise: 4000, platformFeePaise: 500, shopSharePaise: fee.shopSharePaise, deliveredBy: "GOKESARI_RIDER" });
+    const summary = await getFinanceSummary(day(-1), day(2));
+    expect(summary).toMatchObject({ platformFeePaise: 500, shopDeliverySharePaise: fee.shopSharePaise, deliveryFeesToShopsPaise: 0, deliveryMarginPaise: 0, courierCostPaise: 0 });
+    expect(summary.platformNetPaise).toBe((await snapOf(orderId)).commissionPaise + 500);
+  });
+
+  it("admin report, COD by the shop: its delivery fee is not platform revenue", async () => {
+    const { a, orderId } = await place("COD");
+    await updateOrderStatus(orderId, "DELIVERED", a);
+    const summary = await getFinanceSummary(day(-1), day(2));
+    expect(summary).toMatchObject({ platformFeePaise: 500, deliveryFeesToShopsPaise: 4000 });
+    expect(summary.platformNetPaise).toBe((await snapOf(orderId)).commissionPaise + 500);
+  });
+
+  it("the invoice names the platform fee as GoKesari's, outside the shop's total", async () => {
+    const { a, orderId } = await place("WALLET");
+    await updateOrderStatus(orderId, "DELIVERED", a);
+    const invoice = await issueInvoiceForOrder(orderId, undefined, { force: true });
+    const snapshot = invoice!.snapshot as unknown as InvoiceSnapshot;
+    expect(snapshot.payment.platformFeePaise).toBe(500);
+    expect(snapshot.totals.totalPaise).toBe(10_000);
+    expect(JSON.stringify(invoiceTextLines(snapshot))).toContain("Platform fee (charged by GoKesari");
   });
 });

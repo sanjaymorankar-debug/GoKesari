@@ -1,7 +1,7 @@
 # Testing report — delivery groups, shop share, platform fee
 
 Environment: **local** (PostgreSQL 18 on the developer Mac, database `gk_delivery_groups_test`, all migrations 0001–0254 applied).
-Run: 15-Dec-2026, 17.00–17.20 IST. Branch `feat/delivery-groups-fees` (from `origin/staging` 69db5034).
+Run: 15-Dec-2026, 17.00–18.45 IST. Branch `feat/delivery-groups-fees` (from `origin/staging` 69db5034).
 
 **Not run:** test.gokesari.com (staging) and gokesari.com (production). Nothing is deployed. Sections "Staging" and "Production" below are empty on purpose.
 
@@ -10,8 +10,8 @@ Run: 15-Dec-2026, 17.00–17.20 IST. Branch `feat/delivery-groups-fees` (from `o
 | Suite | Cases | Result |
 |---|---|---|
 | `tests/unit/delivery-fee-calc.test.ts` (pure rules) | 28 | all pass |
-| `tests/integration/delivery-groups-fees.test.ts` (real database) | 14 | all pass |
-| Regression: 34 existing cart / checkout / finance / wallet / refund / cancellation / invoice / fulfilment files | 343 | all pass (rule off) |
+| `tests/integration/delivery-groups-fees.test.ts` (real database) | 25 | all pass |
+| Regression: 34 existing cart / checkout / finance / wallet / refund / cancellation / invoice / fulfilment files | 343 | all pass (rule off; run before the 15-Dec evening settlement changes — the full suite runs again in CI on PR #868) |
 | `tsc --noEmit` | — | no errors from changed files (only the pre-existing missing-package errors of this checkout) |
 | ESLint on new files | — | clean |
 
@@ -22,18 +22,26 @@ Run: 15-Dec-2026, 17.00–17.20 IST. Branch `feat/delivery-groups-fees` (from `o
 | Pickup = ₹0 delivery, platform fee kept | unit; integration `pickupAtShop` |
 | Actual > fee / = fee / < fee | unit `shopShare`; integration (rider ₹70 and ₹30 vs fee ₹40) |
 | Wallet too low disables GoKesari delivery with a reason | unit `fulfilmentChoices` |
-| COD vs online | unit `orderLedger` (cash vs settlement vs wallet) |
+| COD vs online | unit `orderLedger`; integration through `markDelivered` / `updateOrderStatus` (COD by rider with the shop wallet on and off, COD by the shop) |
 | Cancellation before packing = full refund incl. both fees, no shop share | unit; existing `cancellation-before-packing` suite still passes (refund = order total, which now includes the platform fee) |
 | Fallback own → GoKesari delivery | unit `fallbackToGokesari` |
 | Fee change inside the 15-minute lock | integration (cart and checkout keep ₹40 + ₹5; after expiry the new ₹60 + ₹7 apply) |
-| Commission on item value only | unit + integration (payable = goods − commission + fee) |
+| Commission on item value only | unit + integration (payable = goods − commission; the fee is a separate credit) |
 | ₹5 platform fee, per order | integration (two shops pay it twice) |
 | Admin: mapping, override, unmapped list, audit (who, old → new) | integration |
 | Orders placed before the rule are not recalculated | integration (no fee row, settlement unchanged) |
 
 ## Defects found and fixed during this run
 1. Integration test isolation: a shop-type mapping created by one test survived the database reset → test now cleans it. (Test-only.)
+2. Rider deliveries were booked as the shop's own delivery, because the rider is credited after the order turns DELIVERED: the shop got the fee and paid no share. Earlier tests missed it by inserting the rider's pay first. Fixed; now tested through the real delivery call.
+3. COD delivered by the shop: the whole cash amount was recovered, so the shop lost its delivery fee. Fixed.
+4. COD by a rider with the shop wallet off: the share was recorded but never taken. Fixed.
+5. Payout cycle with wallet-collected commission ignored the fee and the share. Fixed: both are now `SHOP_ADJUSTMENT` rows. (The cycle itself was not run with such an order.)
+6. A courier trip with no fee on record credited the shop with the fee. Fixed.
+7. CI: "Delivery groups" was an eighth entry in the admin Settings menu (limit seven). Moved to Settings → more.
+
+All seven were found before any deployment; the rule has never been on outside the local tests.
 
 ## Open / not covered
-* Not tested: the GoKesari-delivery **COD** share-from-wallet path end to end (unit-tested only); courier (Shiprocket/Shadowfax) actual cost; the shop's choice screen (API exists, UI not built); mobile apps.
+* Not tested: the payout cycle end to end with these orders; a real courier (Shiprocket / Shadowfax) final fee; the new screens in a browser; mobile apps.
 * Staging: 3 groups × 3 options × online/COD end-to-end, and production smoke — **pending**.

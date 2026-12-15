@@ -3,9 +3,13 @@
  * order is DELIVERED — i.e. after the delivery OTP — inside recordOrderFinancials (finance.ts). Orders without an
  * `order_delivery_fees` row (placed before the rule was on) are untouched.
  *
- *   own delivery        online: customer fee goes to the shop's settlement; COD: the shop's person keeps it in cash
- *   GoKesari delivery   rider / courier is paid the actual cost; the shop pays max(0, actual − customer fee),
- *                       from settlement (online) or its wallet (COD); a fee above the cost is GoKesari's margin
+ *   own delivery        the customer's fee is credited to the shop. COD too: cod.ts recovers the whole cash amount
+ *                       from the shop, so the credit is what lets it keep the fee it collected at the door
+ *   GoKesari delivery   rider / courier is paid the actual cost; the shop pays max(0, actual − customer fee), from
+ *                       its wallet (COD, when the order's commission is wallet-collected) or else its settlement;
+ *                       a fee above the cost is GoKesari's margin
+ *   settlement part     a PENDING SHOP_ADJUSTMENT, which both the weekly settlement and the payout cycle pay out;
+ *                       order_financials.shop_payable_paise stays goods − commission
  *   commission          on item value only; the platform fee is GoKesari revenue
  */
 import { and, eq } from "drizzle-orm";
@@ -14,7 +18,7 @@ import { db, type DbClient } from "@/server/db";
 import { deliveryBookings } from "@/server/db/hdms-schema";
 import {
   deliveryOrders,
-  deliveryPartnerEarnings,
+  financialAdjustments,
   orderDeliveryFees,
   orderFinancials,
   orderFulfilmentArrangements,
@@ -37,8 +41,11 @@ export async function deliveryFactsFor(orderId: string, hasAddress: boolean, cli
     .from(deliveryOrders)
     .where(and(eq(deliveryOrders.orderId, orderId), eq(deliveryOrders.status, "DELIVERED")));
   if (rider) {
-    const [earning] = await client.select({ total: deliveryPartnerEarnings.totalPaise }).from(deliveryPartnerEarnings).where(eq(deliveryPartnerEarnings.deliveryOrderId, rider.id));
-    return { option: "GOKESARI_DELIVERY", courier: false, actualCostPaise: earning?.total ?? null };
+    // The order turns DELIVERED before delivery-assignment.ts credits the rider, so credit the trip here (idempotent,
+    // same transaction): the later call returns this same earning.
+    const { creditDeliveryEarnings } = await import("./delivery-earnings");
+    const earning = await creditDeliveryEarnings(rider.id, client);
+    return { option: "GOKESARI_DELIVERY", courier: false, actualCostPaise: earning.totalPaise };
   }
   const [booking] = await client
     .select({ finalFeePaise: deliveryBookings.finalFeePaise, quotedFeePaise: deliveryBookings.quotedFeePaise, pricing: deliveryBookings.pricing })
@@ -65,8 +72,9 @@ export async function settleDeliveryFees(orderId: string, client: DbClient = db)
   if (!order || !snap) return null;
 
   const facts = await deliveryFactsFor(orderId, order.deliveryAddressSnapshot != null, client);
-  // A GoKesari trip whose cost is not known yet is booked as a no-share trip rather than guessed.
-  const option = facts.option === "GOKESARI_DELIVERY" && facts.actualCostPaise == null ? "SHOP_DELIVERY" : facts.option;
+  // A courier trip with no fee on record: no share and no margin are booked rather than guessed, and the cost stays empty.
+  const costUnknown = facts.option === "GOKESARI_DELIVERY" && facts.actualCostPaise == null;
+  const option = facts.option;
   const ledger = orderLedger({
     itemsPaise: snap.goodsPaise,
     commissionBp: snap.commissionRateBp,
@@ -74,29 +82,41 @@ export async function settleDeliveryFees(orderId: string, client: DbClient = db)
     platformFeePaise: fee.platformFeePaise,
     option,
     paymentMethod: order.paymentMethod === "COD" ? "COD" : "ONLINE",
-    actualCostPaise: facts.actualCostPaise,
+    actualCostPaise: costUnknown ? fee.customerDeliveryFeePaise : facts.actualCostPaise,
     courier: facts.courier,
   });
 
-  // Settlement: goods (less commission unless the wallet paid it) + fee credited to the shop − share taken from it.
-  const viaWallet = snap.commissionCollection === "SHOP_WALLET";
-  const base = viaWallet ? snap.goodsPaise : snap.goodsPaise - snap.commissionPaise;
-  const settlementRoom = Math.max(0, base + ledger.shopDeliveryCreditPaise);
-  const fromSettlement = Math.min(ledger.shopShareFromSettlementPaise, settlementRoom);
-  // What settlement cannot cover (a tiny order) is taken from the wallet instead.
-  const fromWallet = ledger.shopShareFromWalletPaise + (ledger.shopShareFromSettlementPaise - fromSettlement);
+  const creditPaise = ledger.shopDeliveryCreditPaise + ledger.shopCashCollectedPaise;
+  // The wallet is only charged for orders whose commission it pays (shop-wallet.ts).
+  const fromWallet = snap.commissionCollection === "SHOP_WALLET" ? ledger.shopShareFromWalletPaise : 0;
+  const fromSettlement = ledger.shopSharePaise - fromWallet;
 
-  await client
-    .update(orderFinancials)
-    .set({ shopPayablePaise: base + ledger.shopDeliveryCreditPaise - fromSettlement, shopDeliveryChargePaise: fromWallet })
-    .where(eq(orderFinancials.orderId, orderId));
+  // Replaces the old per-trip delivery charge for these orders.
+  await client.update(orderFinancials).set({ shopDeliveryChargePaise: fromWallet }).where(eq(orderFinancials.orderId, orderId));
+
+  const settlementPaise = creditPaise - fromSettlement;
+  if (settlementPaise !== 0) {
+    await client
+      .insert(financialAdjustments)
+      .values({
+        type: "SHOP_ADJUSTMENT",
+        party: "SHOP",
+        status: "PENDING",
+        shopId: order.shopId,
+        orderId,
+        amountPaise: settlementPaise,
+        reason: settlementPaise > 0 ? `Delivery fee for your own delivery of order ${order.orderNumber}` : `Your share of GoKesari delivery for order ${order.orderNumber}`,
+        idempotencyKey: `delivery-fees:${orderId}`,
+      })
+      .onConflictDoNothing();
+  }
 
   await client
     .update(orderDeliveryFees)
     .set({
       fulfilmentOption: option,
       commissionPaise: ledger.commissionPaise,
-      actualDeliveryCostPaise: ledger.actualDeliveryCostPaise,
+      actualDeliveryCostPaise: costUnknown ? null : ledger.actualDeliveryCostPaise,
       shopSharePaise: ledger.shopSharePaise,
       gokesariDeliveryMarginPaise: ledger.gokesariDeliveryMarginPaise,
       deliveredBy: ledger.deliveredBy,
@@ -109,8 +129,8 @@ export async function settleDeliveryFees(orderId: string, client: DbClient = db)
   await postLedger(
     [
       // The customer's fee belongs to the shop that delivered: pass it through from the platform.
-      { ...entry, entityType: "SHOP", entityId: order.shopId, direction: "CREDIT", amountPaise: ledger.shopDeliveryCreditPaise, key: `order:${orderId}:own-delivery-fee:shop` },
-      { ...entry, entityType: "PLATFORM", direction: "DEBIT", amountPaise: ledger.shopDeliveryCreditPaise, key: `order:${orderId}:own-delivery-fee:platform` },
+      { ...entry, entityType: "SHOP", entityId: order.shopId, direction: "CREDIT", amountPaise: creditPaise, key: `order:${orderId}:own-delivery-fee:shop` },
+      { ...entry, entityType: "PLATFORM", direction: "DEBIT", amountPaise: creditPaise, key: `order:${orderId}:own-delivery-fee:platform` },
       // The share withheld from settlement (the wallet part is journaled by the wallet charge).
       { ...entry, entityType: "SHOP", entityId: order.shopId, direction: "DEBIT", amountPaise: fromSettlement, key: `order:${orderId}:delivery-share:shop` },
       { ...entry, entityType: "PLATFORM", direction: "CREDIT", amountPaise: fromSettlement, key: `order:${orderId}:delivery-share:platform` },
