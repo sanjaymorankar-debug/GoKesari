@@ -347,7 +347,16 @@ const SHIPROCKET_QUICK: ConnectorPreset = {
         name: "track by shipment",
         method: "GET",
         path: "/v1/external/courier/track/shipment/{{booking.ref}}",
-        result: { status: "tracking_data.shipment_track[0].current_status", eta: "tracking_data.etd", etaUnit: "DATETIME" },
+        // courier_agent_details as seen on the first live delivery (15-Dec-2026); not in the document.
+        result: {
+          status: "tracking_data.shipment_track[0].current_status",
+          riderName: "tracking_data.shipment_track[0].courier_agent_details.rider_name",
+          riderPhone: "tracking_data.shipment_track[0].courier_agent_details.rider_contact",
+          lat: "tracking_data.shipment_track[0].courier_agent_details.rider_lat",
+          lng: "tracking_data.shipment_track[0].courier_agent_details.rider_long",
+          eta: "tracking_data.etd",
+          etaUnit: "DATETIME",
+        },
       },
       cancel: {
         name: "cancel order",
@@ -367,6 +376,7 @@ const SHIPROCKET_QUICK: ConnectorPreset = {
       { value: "PICKED UP", status: "PICKED_UP" },
       { value: "OUT FOR DELIVERY", status: "IN_TRANSIT" },
       { value: "RIDER REACHED DROP", status: "IN_TRANSIT" },
+      { value: "RIDER REACHED AT DROP", status: "IN_TRANSIT" },
       { value: "DELIVERED", status: "DELIVERED" },
       { value: "RTO OFD", status: "RETURNING" },
       { value: "RTO IN TRANSIT", status: "RETURNING" },

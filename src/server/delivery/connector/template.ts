@@ -101,7 +101,8 @@ export function feeToPaise(v: unknown, unit: "RUPEES" | "PAISE"): number | null 
 export function etaToMinutes(v: unknown, unit: "MINUTES" | "HOURS" | "DAYS" | "DATETIME", now = new Date()): number | null {
   if (unit === "DATETIME") {
     const d = parseTime(v, "ISO");
-    if (!d) return null;
+    // "0001-01-01 01:00:00" is a partner's empty date (Shiprocket), not an arrival "now".
+    if (!d || d.getUTCFullYear() < 2000) return null;
     return Math.max(0, Math.round((d.getTime() - now.getTime()) / 60_000));
   }
   const n = toNumber(v);
