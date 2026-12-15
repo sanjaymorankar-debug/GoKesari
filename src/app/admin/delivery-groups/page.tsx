@@ -3,10 +3,11 @@ import { redirect } from "next/navigation";
 
 import { DeliveryGroupsAdmin } from "@/components/admin/delivery-groups-admin";
 import { PageHeader } from "@/components/ui";
+import { describeGroupChange } from "@/lib/delivery-group-log";
 import { SHOP_TYPES } from "@/lib/shop-types";
 import { getCurrentUser } from "@/server/authz/guards";
 import { db } from "@/server/db";
-import { auditLogs, shopTypes, shops } from "@/server/db/schema";
+import { auditLogs, shopTypes, shops, users } from "@/server/db/schema";
 import { getDeliveryFeeConfig, listGroups, listOverrides, listShopTypeMappings, listUnmappedShops } from "@/server/services/delivery-groups";
 
 export const metadata = { title: "Delivery groups" };
@@ -28,14 +29,18 @@ export default async function DeliveryGroupsPage() {
     db.select({ key: shopTypes.key, label: shopTypes.label }).from(shopTypes).where(eq(shopTypes.status, "ACTIVE")),
     db.select({ id: shops.id, name: shops.name }).from(shops).where(inArray(shops.status, ["APPROVED"])).orderBy(asc(shops.name)),
     db
-      .select({ action: auditLogs.action, entityId: auditLogs.entityId, previousValue: auditLogs.previousValue, newValue: auditLogs.newValue, createdAt: auditLogs.createdAt, actorId: auditLogs.actorId })
+      .select({ action: auditLogs.action, entityId: auditLogs.entityId, previousValue: auditLogs.previousValue, newValue: auditLogs.newValue, createdAt: auditLogs.createdAt, byName: users.name, byEmail: users.email })
       .from(auditLogs)
+      .leftJoin(users, eq(users.id, auditLogs.actorId))
       .where(inArray(auditLogs.action, ["delivery_group.updated", "delivery_group.shop_type_mapped", "delivery_group.shop_overridden"]))
       .orderBy(desc(auditLogs.createdAt))
       .limit(30),
   ]);
   const types = new Map<string, string>(SHOP_TYPES.map((t) => [t.key, t.label]));
   for (const t of customTypes) types.set(t.key, t.label);
+  const groupNames = new Map(groups.map((g) => [g.id, g.name]));
+  const shopNames = new Map(shopList.map((s) => [s.id, s.name]));
+  const entityName = (id: string | null) => (id ? (groupNames.get(id) ?? types.get(id) ?? shopNames.get(id) ?? id) : "");
   return (
     <div className="mx-auto max-w-5xl space-y-4">
       <PageHeader
@@ -52,11 +57,9 @@ export default async function DeliveryGroupsPage() {
         shops={shopList}
         log={log.map((l) => ({
           when: ISTF.format(l.createdAt) + " IST",
-          action: l.action,
-          entity: l.entityId ?? "",
-          from: JSON.stringify(l.previousValue ?? null),
-          to: JSON.stringify(l.newValue ?? null),
-          by: l.actorId ?? "",
+          entity: entityName(l.entityId),
+          change: describeGroupChange(l.previousValue, l.newValue, groupNames),
+          by: l.byName ?? l.byEmail ?? "system",
         }))}
       />
     </div>

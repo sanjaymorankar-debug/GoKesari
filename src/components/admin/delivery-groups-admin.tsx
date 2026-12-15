@@ -19,7 +19,7 @@ export function DeliveryGroupsAdmin(props: {
   overrides: { shopId: string; shopName: string; groupId: string }[];
   unmapped: { id: string; name: string; shopType: string }[];
   shops: { id: string; name: string }[];
-  log: { when: string; action: string; entity: string; from: string; to: string; by: string }[];
+  log: { when: string; entity: string; change: string; by: string }[];
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -54,11 +54,21 @@ export function DeliveryGroupsAdmin(props: {
       <Card className="space-y-3 p-4">
         <h2 className="text-base font-semibold">Groups and customer delivery fee</h2>
         {props.groups.map((g) => (
-          <div key={g.id} className="grid gap-2 border-b border-cream-200 pb-3 sm:grid-cols-[1fr_2fr_7rem_auto]" data-testid={`group-${g.id}`}>
-            <input className={inputClass} aria-label="Group name" value={edit[g.id].name} onChange={(e) => setEdit({ ...edit, [g.id]: { ...edit[g.id], name: e.target.value } })} />
-            <input className={inputClass} aria-label="Description" value={edit[g.id].description} onChange={(e) => setEdit({ ...edit, [g.id]: { ...edit[g.id], description: e.target.value } })} />
-            <input className={inputClass} aria-label="Customer fee in rupees" inputMode="decimal" value={edit[g.id].fee} onChange={(e) => setEdit({ ...edit, [g.id]: { ...edit[g.id], fee: e.target.value } })} />
+          <div key={g.id} className="grid gap-2 border-b border-cream-200 pb-3 sm:grid-cols-[1fr_2fr_9rem_auto] sm:items-end" data-testid={`group-${g.id}`}>
+            <label className="block text-xs text-ink-600">
+              Group name
+              <input className={inputClass} value={edit[g.id].name} onChange={(e) => setEdit({ ...edit, [g.id]: { ...edit[g.id], name: e.target.value } })} />
+            </label>
+            <label className="block text-xs text-ink-600">
+              Description
+              <input className={inputClass} value={edit[g.id].description} onChange={(e) => setEdit({ ...edit, [g.id]: { ...edit[g.id], description: e.target.value } })} />
+            </label>
+            <label className="block text-xs text-ink-600">
+              Customer fee (₹)
+              <input className={inputClass} inputMode="decimal" value={edit[g.id].fee} onChange={(e) => setEdit({ ...edit, [g.id]: { ...edit[g.id], fee: e.target.value } })} />
+            </label>
             <Button
+              aria-label={`Save ${edit[g.id].name}`}
               disabled={busy}
               onClick={() => void put({ action: "group", id: g.id, name: edit[g.id].name, description: edit[g.id].description, customerFlatFeePaise: Math.round(Number(edit[g.id].fee) * 100) })}
             >
@@ -128,7 +138,7 @@ export function DeliveryGroupsAdmin(props: {
         <h2 className="text-base font-semibold">Change log (IST)</h2>
         {props.log.length === 0 ? <p className="text-sm text-ink-600">No changes yet.</p> : null}
         {props.log.map((l, i) => (
-          <p key={i} className="text-xs text-ink-700">{l.when} · {l.action} · {l.entity} · {l.from} → {l.to}</p>
+          <p key={i} className="text-xs text-ink-700">{l.when} · {l.entity}: {l.change} · by {l.by}</p>
         ))}
       </Card>
     </div>

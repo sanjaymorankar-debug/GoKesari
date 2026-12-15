@@ -29,6 +29,12 @@ const T = {
     "{shop} — सामान पर {rate}% कमीशन; डिलीवरी शुल्क प्लेटफ़ॉर्म को जाता है, जो राइडर को भुगतान करता है।",
     "{shop} — मालावर {rate}% कमिशन; डिलिव्हरी शुल्क प्लॅटफॉर्मकडे जाते, जो रायडरला पैसे देतो.",
   ),
+  // docs/delivery-groups-2026-12: with the rule deliveryFees on.
+  descriptionFees: L(
+    "{shop} — commission {rate}% on goods. You keep the delivery fee when you deliver; with GoKesari delivery you pay only what the trip costs above it.",
+    "{shop} — सामान पर {rate}% कमीशन। आप खुद डिलीवरी करें तो डिलीवरी शुल्क आपका; GoKesari डिलीवरी में आप सिर्फ़ शुल्क से ऊपर का खर्च देते हैं।",
+    "{shop} — मालावर {rate}% कमिशन. तुम्ही स्वतः डिलिव्हरी केल्यास डिलिव्हरी शुल्क तुमचे; GoKesari डिलिव्हरीत शुल्कापेक्षा जास्त झालेला खर्चच तुम्ही देता.",
+  ),
   notSettled: L("Not yet settled", "अभी सेटल नहीं हुआ", "अजून सेटल झाले नाही"),
   deliveredOrders: L("{n} delivered orders", "{n} डिलीवर हुए ऑर्डर", "{n} पोहोचलेल्या ऑर्डर"),
   goodsValue: L("Goods value", "सामान का मूल्य", "मालाचे मूल्य"),
@@ -78,6 +84,7 @@ export default async function ShopFinancePage() {
   const shop = await activeShop(shops);
   // Item B: live settlement hold (rule settlement.holdDays).
   const settlementHoldDays = (await getRule("settlement")).holdDays;
+  const deliveryFeesOn = (await getRule("deliveryFees")).enabled;
 
   const [pending, rate, recent, settlements, invoices, lang] = await Promise.all([
     getShopPendingPayable(shop.id),
@@ -92,7 +99,7 @@ export default async function ShopFinancePage() {
     <>
       <PageHeader
         title={tr(T.title, lang)}
-        description={tr(T.description, lang).replace("{shop}", shop.name).replace("{rate}", (rate.rateBp / 100).toFixed(2))}
+        description={tr(deliveryFeesOn ? T.descriptionFees : T.description, lang).replace("{shop}", shop.name).replace("{rate}", (rate.rateBp / 100).toFixed(2))}
       />
 
       <section className="mb-8 grid grid-cols-2 gap-3 lg:grid-cols-4">
