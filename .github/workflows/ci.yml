@@ -51,6 +51,11 @@ jobs:
       - name: Staging queue script tests
         run: bash scripts/release/staging-queue.test.sh
 
+      # The "Production database" checks that a merge into main depends on,
+      # against a fake psql: what must pass and what must stop.
+      - name: Production database check tests
+        run: bash scripts/prod-db/checks.test.sh
+
   # The app is checked by three kinds of job that run side by side (24-Nov-2026:
   # one job doing everything took ~55 minutes, ~40 of them in the tests, which
   # made each PR in the staging queue take ~75 minutes):

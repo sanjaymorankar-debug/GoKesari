@@ -6,10 +6,8 @@ import { HiddenItemsPrompt } from "@/components/ux-audit/hidden-items-prompt";
 import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { hiddenItemCounts } from "@/server/ux-audit/hidden-items";
 import { HashRedirect } from "@/components/board/hash-redirect";
-import { ShopBoard } from "@/components/board/shop-board";
 import { RegisterOptions } from "@/components/seller/register-options";
 import { SellerHome, type ShopAlert } from "@/components/seller/seller-home";
-import { SetupChecklist } from "@/components/seller/setup-checklist";
 import { L, tr, UI, type Lang } from "@/lib/board/i18n";
 import { SHOP_MENUS, visibleMenus } from "@/lib/board/menus";
 import { groupSellerMenus, SELLER_TEXT } from "@/lib/seller/nav";
@@ -18,7 +16,6 @@ import { activeShop } from "@/server/active-shop";
 import { getCurrentUser } from "@/server/authz/guards";
 import { can, PERMISSIONS } from "@/server/authz/permissions";
 import { loadShopBoard } from "@/server/board-data";
-import { getBoardHeaderData } from "@/server/board-header-data";
 import { getBoardLang } from "@/server/board-lang";
 import { defaultWindow, getMarketplaceKpis } from "@/server/services/analytics";
 import { shopBankPrompt } from "@/server/services/bank-accounts";
@@ -32,7 +29,7 @@ import { registrationFeeDue } from "@/server/services/registration-fee-payment";
 import { RegistrationCard } from "@/components/seller/registration-status";
 import { ownerRegistrationStatus } from "@/server/services/shop-registration-subscription";
 import { listShopsForOwner } from "@/server/services/shops";
-import { getShopToday, listNewOrdersForHome } from "@/server/services/shop-today";
+import { getShopSalesByDay, listNewOrdersForHome } from "@/server/services/shop-today";
 
 export const metadata = { title: { absolute: "Seller Central · GoKesari" } };
 export const dynamic = "force-dynamic";
@@ -46,12 +43,8 @@ const OLD_SECTIONS: Record<string, string> = {
 };
 
 /**
- * Seller home (§40, §50). Touch screens keep the approved Tile Board — alerts,
- * "Do now" and all sixteen menus on one screen. Wide screens get the Seller
- * Central home: what needs doing first (account alerts), today's order
- * pipeline, the shop's numbers and account health, and every seller tool
- * grouped by job. Before a shop exists it is the start of
- * registration. The sections of the old long dashboard live on their own
+ * Seller home (§40, §50), one page for phones and wide screens (docs/seller-dashboard-2026-12). Before a
+ * shop exists it is the start of registration. The sections of the old long dashboard live on their own
  * pages under /shop/manage.
  */
 /** Module 6: the welcome before a shop exists (English unchanged). */
@@ -84,9 +77,8 @@ export default async function ShopDashboardPage() {
 
   const shop = await activeShop(shops);
   const window = defaultWindow(30);
-  const [lang, header, board, suspension, onboarding, wallet, legalStatus, bankPrompt, kpis, setup] = await Promise.all([
+  const [lang, board, suspension, onboarding, wallet, legalStatus, bankPrompt, kpis, setup] = await Promise.all([
     getBoardLang(),
-    getBoardHeaderData(user),
     loadShopBoard(shop.id, user),
     shop.status === "SUSPENDED" ? getActiveSuspension(shop.id) : Promise.resolve(null),
     shop.status === "PENDING_APPROVAL" ? getShopOnboarding([shop.id]).then((m) => m.get(shop.id)) : Promise.resolve(undefined),
@@ -100,10 +92,10 @@ export default async function ShopDashboardPage() {
   ]);
 
   const registration = shop.status === "REJECTED" || shop.status === "INACTIVE" ? null : await ownerRegistrationStatus(shop);
-  // Phone home (docs/ux-mobile-2026-11): newest orders to accept, and today's sales for owners who may see reports. Best-effort.
-  const [homeNewOrders, today] = await Promise.all([
+  // The newest orders to accept, and sales by day for owners who may see reports. Best-effort.
+  const [homeNewOrders, sales] = await Promise.all([
     listNewOrdersForHome(shop.id, 2).catch(() => []),
-    can(user.role, PERMISSIONS.REPORT_VIEW_SHOP) ? getShopToday(shop.id).catch(() => null) : Promise.resolve(null),
+    can(user.role, PERMISSIONS.REPORT_VIEW_SHOP) ? getShopSalesByDay(shop.id).catch(() => null) : Promise.resolve(null),
   ]);
 
   const alerts = shopAlerts(lang, {
@@ -116,9 +108,9 @@ export default async function ShopDashboardPage() {
     legalStatus,
     bankPrompt,
   });
-  // "Finish set-up" (onboarding Phase B, G20): one line on the touch-screen board, which must fit one
-  // screen; the whole checklist on wide screens and on its own page.
-  const boardAlerts: ShopAlert[] =
+  // "Finish set-up" (onboarding Phase B, G20): one line of the work list; the
+  // whole checklist is on its own page.
+  const workList: ShopAlert[] =
     setup && !setup.complete
       ? [
           ...alerts.filter((a) => a.tone === "danger"),
@@ -145,29 +137,26 @@ export default async function ShopDashboardPage() {
   return (
     <>
       <HashRedirect map={OLD_SECTIONS} />
-      {/* 0210: the Shop Registration card (status, dates, days left, amount due, Pay / Renew). */}
-      <RegistrationCard view={registration} />
-      {/* docs/ux-audit-2026-11 (B): items customers cannot see, and the one-tap fix (rule uxAudit2026.stockSwitch). */}
-      {buyable != null ? <FirstProductsCard have={buyable} need={ux.minVisibleItems} /> : null}
-      {hidden ? <HiddenItemsPrompt shopId={shop.id} stockZero={hidden.stockZero} needsPrice={hidden.needsPrice} canUndo={hidden.canUndo} /> : null}
-      {/* Touch screens: the approved Tile Board, every menu on one screen. */}
-      <div className="lg:hidden">
-        <ShopBoard lang={lang} user={user} header={header} shop={{ name: shop.name, slug: publicSlug }} data={board} alerts={boardAlerts} newOrders={homeNewOrders} today={today} />
-      </div>
-      {/* Wide screens: the Seller Central home. */}
-      <div className="hidden lg:block">
-        {setup ? <SetupChecklist lang={lang} checklist={setup} shareHref={publicSlug ? `/shops/${publicSlug}` : null} /> : null}
-        <SellerHome
-          lang={lang}
-          userName={user.name}
-          shop={{ name: shop.name, slug: shop.slug, status: shop.status, feeDue: registrationFeeDue(shop) > 0 }}
-          alerts={alerts}
-          counts={board.counts}
-          facts={board.facts}
-          kpis={kpis}
-          legal={legalStatus.enabled ? { blocking: docs.filter((d) => d.blocking).length, dueSoon: docs.filter((d) => !d.blocking && (d.deadline || d.expiringSoon)).length } : null}
-          groups={groupSellerMenus(visibleMenus(SHOP_MENUS, user.role, { shopSlug: publicSlug, features: board.features }, "shop"))}
-        />
+      <SellerHome
+        lang={lang}
+        shop={{ slug: shop.slug, status: shop.status }}
+        alerts={workList}
+        counts={board.counts}
+        facts={board.facts}
+        newOrders={homeNewOrders}
+        sales={sales}
+        kpis={kpis}
+        legal={legalStatus.enabled ? { blocking: docs.filter((d) => d.blocking).length, dueSoon: docs.filter((d) => !d.blocking && (d.deadline || d.expiringSoon)).length } : null}
+        groups={groupSellerMenus(visibleMenus(SHOP_MENUS, user.role, { shopSlug: publicSlug, features: board.features }, "shop"))}
+      >
+        {/* docs/ux-audit-2026-11 (B): items customers cannot see, and the one-tap fix (rule uxAudit2026.stockSwitch). */}
+        {buyable != null ? <FirstProductsCard have={buyable} need={ux.minVisibleItems} /> : null}
+        {hidden ? <HiddenItemsPrompt shopId={shop.id} stockZero={hidden.stockZero} needsPrice={hidden.needsPrice} canUndo={hidden.canUndo} /> : null}
+      </SellerHome>
+      {/* 0210: the Shop Registration card (status, dates, days left, amount due). While something is due, the
+          banner at the top of every page already asks for it, so the card sits below the day's work. */}
+      <div className="mt-6">
+        <RegistrationCard view={registration} />
       </div>
     </>
   );

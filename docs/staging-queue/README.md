@@ -195,6 +195,11 @@ With one PR per change, a PR verified on staging can wait (not approved, or
 approved later, its migration is older than production's newest and would
 be skipped there. The "Production database" check catches this
 (`scripts/prod-db/newer-than-prod.sh`) and stops before touching production.
+A migration production **already ran**, the same file byte for byte, is not
+late and passes: the labels start the check more than once per PR, and the
+second run finds what the first applied (on 15-Dec-2026 that run stopped #871
+and, with it, every merge into `main`). Edited after production ran it, it
+still stops: put the file back and make the change in a new migration.
 The way out, on the same PR:
 
 1. keep the old migration as it is (staging has applied it);
