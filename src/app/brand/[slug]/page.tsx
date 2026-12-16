@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { Pager, paginate } from "@/components/board/list-tabs";
 import { ProductGrid } from "@/components/product-grid";
 import { SafeImage } from "@/components/safe-image";
 import { EmptyState, PageHeader, Section } from "@/components/ui";
@@ -29,10 +28,10 @@ export default async function BrandPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ all?: string; page?: string }>;
+  searchParams: Promise<{ all?: string }>;
 }) {
   if (!(await favouritesOn())) notFound();
-  const [{ slug }, { all, page: pageParam }, lang, user] = await Promise.all([params, searchParams, getBoardLang(), getCurrentUser()]);
+  const [{ slug }, { all }, lang, user] = await Promise.all([params, searchParams, getBoardLang(), getCurrentUser()]);
   const brand = await getPublicBrandBySlug(decodeURIComponent(slug));
   if (!brand) notFound();
 
@@ -48,9 +47,7 @@ export default async function BrandPage({
     const km = (id: string) => distances.get(id) ?? Number.POSITIVE_INFINITY;
     products.sort((a, b) => km(a.shopId) - km(b.shopId));
   }
-  const page = paginate(products, pageParam, 12);
-  const base = `/brand/${encodeURIComponent(brand.slug)}${all === "1" ? "?all=1" : ""}`;
-  const compareCounts = distances ? await nearbyOfferCounts(page.rows.map((p) => p.productId), [...distances.keys()]) : undefined;
+  const compareCounts = distances ? await nearbyOfferCounts(products.map((p) => p.productId), [...distances.keys()]) : undefined;
 
   return (
     <>
@@ -71,9 +68,8 @@ export default async function BrandPage({
         {products.length > 0 ? (
           <>
             <div data-testid="brand-products">
-              <ProductGrid products={page.rows} signedIn={Boolean(user)} cartLines={cartLines} distances={distances} compareCounts={compareCounts} favourites />
+              <ProductGrid products={products} signedIn={Boolean(user)} cartLines={cartLines} distances={distances} compareCounts={compareCounts} favourites />
             </div>
-            <Pager lang={lang} page={page.page} pageCount={page.pageCount} hrefFor={(n) => `${base}${base.includes("?") ? "&" : "?"}page=${n}`} />
           </>
         ) : (
           <EmptyState title={tr(BBF.brandEmpty, lang)} testId="brand-empty" />

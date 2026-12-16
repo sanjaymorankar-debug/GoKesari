@@ -1230,6 +1230,13 @@ interface StorefrontFilters {
   brandId?: string;
   /** docs/ux-audit-2026-11 (A2): also out-of-stock listings (sorted after the buyable ones). */
   includeOutOfStock?: boolean;
+  /**
+   * docs/shop-one-page-2026-12: the search is inside one shop, so the words are matched against the
+   * product only — in "Sarvottam Agarbatti", "agarbatti" must not match every product by shop name.
+   */
+  productWordsOnly?: boolean;
+  /** Only these listings (one page of the shop's list). */
+  shopProductIds?: readonly string[];
   /** Only these catalogue products (favourites, barcode matches). */
   productIds?: readonly string[];
   /** docs/made-in-india-filter-2026-11: only products whose country of origin is India (the /search "Made in India" chip). */
@@ -1304,6 +1311,7 @@ function storefrontConditions(options: StorefrontFilters) {
   if (options.shopIds) conditions.push(inArray(shopProducts.shopId, [...options.shopIds]));
   if (options.productId) conditions.push(eq(shopProducts.productId, options.productId));
   if (options.productIds) conditions.push(inArray(shopProducts.productId, [...options.productIds]));
+  if (options.shopProductIds) conditions.push(inArray(shopProducts.id, [...options.shopProductIds]));
   if (options.brandId) conditions.push(eq(products.brandId, options.brandId));
   if (options.madeInIndia) conditions.push(madeInIndiaOrigin);
   if (options.shopTypes && options.shopTypes.length) {
@@ -1327,10 +1335,9 @@ function storefrontConditions(options: StorefrontFilters) {
         or(
           ilike(products.name, term),
           ilike(productCategories.name, term),
-          ilike(shops.name, term),
-          ilike(shops.ownerName, term),
-          ilike(shops.area, term),
-          eq(shops.pincode, word),
+          ...(options.productWordsOnly
+            ? []
+            : [ilike(shops.name, term), ilike(shops.ownerName, term), ilike(shops.area, term), eq(shops.pincode, word)]),
           // docs/puja-samagri-2026-11: Hindi / Marathi names and synonyms ("kapur" finds camphor, "मोमबत्ती" candles).
           sql`EXISTS (SELECT 1 FROM product_local_names pln WHERE pln.product_id = "products"."id" AND pln.search_text ILIKE ${term})`,
           // docs/search-brand-barcode-favourites-2026-11: "amul" finds every Amul product (flag on only).
@@ -1470,6 +1477,35 @@ export async function listStorefrontProducts(
     mrpPaise: r.shopMrpPaise ?? r.product.mrpPaise,
     packOptions: normalisePacks(r.sp.packOptions),
   }));
+}
+
+/**
+ * docs/shop-one-page-2026-12: every live listing of one shop, with only what filtering and sorting
+ * need, in the shop's order (category, then name). The cards themselves are loaded a screenful at a time.
+ */
+export async function listStorefrontIndex(
+  options: Pick<StorefrontFilters, "query" | "matchBrands" | "includeOutOfStock"> & { shopId: string },
+) {
+  return db
+    .select({
+      shopProductId: shopProducts.id,
+      productId: products.id,
+      name: products.name,
+      categoryId: productCategories.id,
+      categoryName: productCategories.name,
+      onlinePricePaise: shopProducts.onlinePricePaise,
+      offlinePricePaise: shopProducts.offlinePricePaise,
+      packOptions: shopProducts.packOptions,
+      mrpPaise: sql<number | null>`coalesce(${shopListingDetails.mrpPaise}, ${products.mrpPaise})`.mapWith(Number),
+      buyable: storefrontBuyable,
+    })
+    .from(shopProducts)
+    .innerJoin(products, eq(shopProducts.productId, products.id))
+    .innerJoin(productCategories, eq(products.categoryId, productCategories.id))
+    .innerJoin(shops, eq(shopProducts.shopId, shops.id))
+    .leftJoin(shopListingDetails, eq(shopListingDetails.shopProductId, shopProducts.id))
+    .where(and(...storefrontConditions({ ...options, productWordsOnly: true })))
+    .orderBy(asc(productCategories.sortOrder), asc(productCategories.name), asc(products.name), asc(shopProducts.id));
 }
 
 /** The best offer of one catalogue product, and how many shops list it (favourites, barcode search). */

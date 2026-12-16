@@ -2,6 +2,7 @@ import { ProductCard } from "@/components/product-card";
 import type { CartLineQuantity } from "@/server/services/cart";
 import type { listStorefrontProducts } from "@/server/services/catalogue";
 import type { Lang } from "@/lib/board/i18n";
+import type { ProductView } from "@/lib/shop-browse";
 import { cartLineKey } from "@/lib/pack-options";
 
 /** Product cards grid shared by home, search, category, shop and product pages. */
@@ -14,7 +15,13 @@ export function ProductGrid({
   compareCounts,
   lang = "en",
   favourites = false,
+  view = "grid",
+  inShop = false,
 }: {
+  /** docs/shop-one-page-2026-12: icons (two a row on phones) or one product a line. */
+  view?: ProductView;
+  /** The products all belong to the shop whose page this is: the cards leave out what the page already says. */
+  inShop?: boolean;
   /** Module 6: the tiles' language. */
   lang?: Lang;
   /** F8: a product may carry a live shop offer's price and title. */
@@ -43,11 +50,13 @@ export function ProductGrid({
 }) {
   return (
     // Phones: two products a row (it was one, so a category ran to 13 screens).
-    <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
+    <div className={view === "list" ? "grid gap-2 lg:grid-cols-2 lg:gap-3" : "grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4"} data-view={view}>
       {products.map((p) => (
         <ProductCard
           key={p.shopProductId}
           signedIn={signedIn}
+          layout={view}
+          inShop={inShop}
           lang={lang}
           cartLine={cartLines?.get(p.shopProductId) ?? null}
           packCartLines={p.packOptions ? packLinesOf(cartLines, p.shopProductId, p.packOptions) : undefined}
