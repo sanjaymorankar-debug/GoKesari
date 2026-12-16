@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+
+import { browseProducts, browseQueryString, nameTokens, parseBrowseFilters, parsePriceRange, type BrowseIndexRow } from "@/lib/shop-browse";
+
+const row = (name: string, rupees: number | null = 50, more: Partial<BrowseIndexRow> = {}): BrowseIndexRow => ({
+  shopProductId: name,
+  name,
+  categoryName: "General",
+  pricePaise: rupees == null ? null : rupees * 100,
+  percentOff: 0,
+  buyable: true,
+  ...more,
+});
+const none = parseBrowseFilters({});
+
+/** The shop of the owner's video (16-Dec-2026): everything in one category, so only the names tell products apart. */
+const agarbatti = [
+  row("Sarvottam 2 in 1 Agarbatti 100g", 65),
+  row("Sarvottam 2 in 1 Agarbatti 33g", 25),
+  row("Sarvottam Chandan Agarbatti 100g", 65),
+  row("Sarvottam Chandan Agarbatti 33g", 25),
+  row("Sarvottam Chandan Dhoop Stick 50 g", 50),
+  row("Sarvottam Fantasy Dhoop Stick 50g", 50),
+  row("Sarvottam Deep Batti (Cotton) Pack", 60),
+  row("Sarvottam Ful Batti (Cotton) Pack", 60),
+];
+
+describe("shop browse address", () => {
+  it("reads and writes the same filters, and ignores what it does not know", () => {
+    const f = parseBrowseFilters({ q: " dhoop ", cat: "General", type: "stick", size: "50g", price: "50-100", stock: "1", sort: "price_asc", page: "3" });
+    expect(parseBrowseFilters(Object.fromEntries(new URLSearchParams(browseQueryString(f))))).toEqual(f);
+    expect(browseQueryString(none)).toBe("");
+    expect(parseBrowseFilters({ sort: "evil", price: "9-1", q: ["a", "b"] })).toMatchObject({ sort: "shop", price: null, q: "a" });
+  });
+  it("price ranges", () => {
+    expect(parsePriceRange("500-")).toEqual({ min: 500, max: null });
+    expect(parsePriceRange("50-50")).toBeNull();
+    expect(parsePriceRange("x")).toBeNull();
+  });
+});
+
+describe("filters read from product names", () => {
+  it("splits words and pack sizes", () => {
+    const t = nameTokens("Chandan Dhoop Stick 50 GM (1.5 kg) Pack");
+    expect([...t.sizes]).toEqual([["50g", "50 g"], ["1.5kg", "1.5 kg"]]);
+    expect([...t.words.keys()]).toEqual(["chandan", "dhoop", "stick"]);
+    expect([...nameTokens("5 in 1 Gold").sizes]).toEqual([]);
+    expect([...nameTokens("शुद्ध तूप 500 g").words.keys()]).toEqual(["शुद्ध", "तूप"]);
+  });
+  it("offers the kinds of product, not the maker's name on every one", () => {
+    const { facets } = browseProducts(agarbatti, none);
+    const labels = facets.types.map((f) => `${f.label} ${f.count}`);
+    expect(labels).toContain("Agarbatti 4");
+    expect(labels).toContain("Dhoop 2");
+    expect(labels.join()).not.toContain("Sarvottam");
+    // "Dhoop Stick" always go together: one choice.
+    expect(labels.join()).not.toContain("Stick");
+    expect(facets.sizes.map((f) => `${f.label} ${f.count}`)).toEqual(["33 g 2", "50 g 2", "100 g 2"]);
+  });
+  it("a filter's own choices stay open while the others narrow", () => {
+    const { ids, facets } = browseProducts(agarbatti, { ...none, type: "agarbatti", size: "33g" });
+    expect(ids).toEqual(["Sarvottam 2 in 1 Agarbatti 33g", "Sarvottam Chandan Agarbatti 33g"]);
+    expect(facets.sizes.map((f) => f.label)).toEqual(["33 g", "100 g"]);
+    expect(facets.types.find((f) => f.value === "agarbatti")?.count).toBe(2);
+  });
+});
+
+describe("filtering and sorting", () => {
+  const rows = [
+    row("Out", 10, { buyable: false, categoryName: "A" }),
+    row("Cheap", 20, { categoryName: "A" }),
+    row("Dear", 200, { categoryName: "B", percentOff: 10 }),
+    row("No price", null, { categoryName: "B", buyable: false }),
+    row("Middle", 100, { categoryName: "B", percentOff: 30 }),
+  ];
+  const ids = (f: Partial<typeof none>) => browseProducts(rows, { ...none, ...f }).ids;
+  it("the shop's order keeps each category together, buyable first", () => {
+    expect(ids({})).toEqual(["Cheap", "Out", "Dear", "Middle", "No price"]);
+  });
+  it("sorts by price, discount and name with what cannot be bought last", () => {
+    expect(ids({ sort: "price_asc" })).toEqual(["Cheap", "Middle", "Dear", "Out", "No price"]);
+    expect(ids({ sort: "price_desc" })).toEqual(["Dear", "Middle", "Cheap", "Out", "No price"]);
+    expect(ids({ sort: "discount" }).slice(0, 2)).toEqual(["Middle", "Dear"]);
+    expect(ids({ sort: "name" }).slice(0, 3)).toEqual(["Cheap", "Dear", "Middle"]);
+  });
+  it("filters by price, stock, offer and category", () => {
+    expect(ids({ price: "100-200" })).toEqual(["Middle"]);
+    expect(ids({ inStock: true })).not.toContain("Out");
+    expect(ids({ offer: true })).toEqual(["Dear", "Middle"]);
+    expect(ids({ cat: "A" })).toEqual(["Cheap", "Out"]);
+  });
+  it("offers no price filter when all prices are in one band", () => {
+    expect(browseProducts([row("a", 10), row("b", 20)], none).facets.prices).toEqual([]);
+  });
+});

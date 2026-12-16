@@ -200,12 +200,10 @@ async function shopCard(page: Page, shopId: string, slug: string, productName: s
     if (list.length < 100) break;
   }
   if (!cat) blocked(`"${productName}" is not on shop A's shelf`);
-  for (let n = 1; n <= 10; n++) {
-    await page.goto(`/shops/${slug}?cat=${encodeURIComponent(cat)}&page=${n}`);
-    const card = page.getByTestId("product-card").and(page.locator(`[data-product-name=${attr(productName)}]`));
-    if (await card.count()) return card.first();
-    if (!(await page.locator('[data-testid="pager"] a[rel="next"]').count())) break;
-  }
+  // docs/shop-one-page-2026-12: the shop page is one list with its own search.
+  await page.goto(`/shops/${slug}?q=${encodeURIComponent(productName)}`);
+  const card = page.getByTestId("product-card").and(page.locator(`[data-product-name=${attr(productName)}]`));
+  if (await card.count()) return card.first();
   blocked(`the card of "${productName}" is not on /shops/${slug} (category "${cat}")`);
 }
 

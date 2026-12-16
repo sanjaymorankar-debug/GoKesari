@@ -297,14 +297,11 @@ async function saving(page: Page, listId: string, act: () => Promise<void>) {
   expect(res.status(), `PATCH ${res.url()}`).toBe(200);
 }
 
-/** The product's card on its shop's page (by category tab, page by page). */
+/** The product's card on its shop's page, found with the shop's own search (docs/shop-one-page-2026-12). */
 async function productCard(page: Page, row: Row): Promise<Locator> {
-  for (let n = 1; n <= 12; n++) {
-    await page.goto(`/shops/${row.shopSlug}?cat=${encodeURIComponent(row.categoryName)}&page=${n}`);
-    const card = page.getByTestId("product-card").and(page.locator(`[data-product-name=${attr(row.productName)}]`));
-    if (await card.count()) return card.first();
-    if (!(await page.locator('[data-testid="pager"] a[rel="next"]').count())) break;
-  }
+  await page.goto(`/shops/${row.shopSlug}?q=${encodeURIComponent(row.productName)}`);
+  const card = page.getByTestId("product-card").and(page.locator(`[data-product-name=${attr(row.productName)}]`));
+  if (await card.count()) return card.first();
   blocked(`the card of "${row.productName}" is not on /shops/${row.shopSlug} (category "${row.categoryName}")`);
 }
 
