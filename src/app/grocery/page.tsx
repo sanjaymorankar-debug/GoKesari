@@ -6,7 +6,7 @@ import { Icon } from "@/components/board/icons";
 import { ShopBrowser } from "@/components/shop-browse/shop-browser";
 import { EmptyState } from "@/components/ui";
 import { tr, type Lang, type Text } from "@/lib/board/i18n";
-import { GROCERY_ZONES, sectionName } from "@/lib/grocery/sections";
+import { GROCERY_ZONES, matchSections, sectionName, type GrocerySection } from "@/lib/grocery/sections";
 import { BROWSE_CHUNK, browseQueryString, parseBrowseFilters, parseProductView, PRODUCT_VIEW_COOKIE } from "@/lib/shop-browse";
 import { getCurrentUser } from "@/server/authz/guards";
 import { getBoardLang } from "@/server/board-lang";
@@ -38,6 +38,8 @@ const T = {
   nearYou: { en: "From shops that deliver to you", hi: "आप तक डिलीवरी करने वाली दुकानों से", mr: "तुमच्यापर्यंत डिलिव्हरी करणाऱ्या दुकानांतून" },
   everyShop: { en: "From every grocery shop", hi: "हर किराना दुकान से", mr: "प्रत्येक किराणा दुकानातून" },
   showAll: { en: "Show all shops", hi: "सभी दुकानें दिखाएँ", mr: "सर्व दुकाने दाखवा" },
+  matching: { en: "Sections", hi: "विभाग", mr: "विभाग" },
+  noneHere: { en: "Nothing listed in this section yet.", hi: "इस विभाग में अभी कुछ नहीं है।", mr: "या विभागात अजून काही नाही." },
   noneYet: { en: "No grocery products near you yet.", hi: "आपके पास अभी कोई किराना सामान नहीं है।", mr: "तुमच्या जवळ अजून किराणा सामान नाही." },
 } as const satisfies Record<string, Text>;
 
@@ -67,6 +69,34 @@ export default async function GroceryPage({ searchParams }: { searchParams: Prom
   ]);
   const everything = filters.q ? await countGroceryProducts({ shopIds, includeOutOfStock: ux.showOutOfStock }) : browse.searched;
   const qs = browseQueryString(filters);
+  const all = query.all === "1" ? "all=1&" : "";
+  const active = filters.cat ? sections.find((s) => (s.categoryName ?? s.en) === filters.cat) : undefined;
+  // A section nobody near lists yet still opens: its name, the way to the other sections, and why it is empty.
+  const emptySection = active && !filters.q && browse.total === 0;
+  const matching = filters.q ? matchSections(filters.q) : [];
+  const about = (
+    <>
+      {active ? (
+        <div className="flex items-center gap-3" data-testid="grocery-section-head">
+          <span aria-hidden className="text-3xl">{active.emoji}</span>
+          <div className="min-w-0">
+            <h2 className="text-lg font-bold text-ink-900">{sectionName(active, lang)}</h2>
+            <p className="text-sm text-ink-700">
+              {lang === "en" ? `${active.hi} · ${active.mr}` : active.en} · {tr(active.examples, lang)}
+            </p>
+          </div>
+        </div>
+      ) : null}
+      {matching.length ? (
+        <div className="flex flex-wrap items-center gap-2" data-testid="grocery-matching-sections">
+          <span className="text-sm font-semibold text-ink-800">{t("matching", lang)}:</span>
+          {matching.map((s) => (
+            <SectionLink key={s.slug} section={s} lang={lang} href={`/grocery?${all}section=${s.slug}`} />
+          ))}
+        </div>
+      ) : null}
+    </>
+  );
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-4" data-testid="grocery-page">
@@ -88,7 +118,7 @@ export default async function GroceryPage({ searchParams }: { searchParams: Prom
       </header>
 
       {/* Open only while there is no product at all; a new choice closes it again, so the products are in view. */}
-      <details key={qs} open={everything === 0} className="group rounded-2xl border border-[var(--gk-line)] bg-white" data-testid="grocery-sections">
+      <details key={qs} open={everything === 0 && !active && !matching.length} className="group rounded-2xl border border-[var(--gk-line)] bg-white" data-testid="grocery-sections">
         <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-2 px-4 text-base font-bold text-ink-900 [&::-webkit-details-marker]:hidden">
           <span>🗂️ {t("sections", lang)}</span>
           <Icon name="chevron-down" size={20} className="text-ink-600 transition-transform group-open:rotate-180" />
@@ -98,8 +128,21 @@ export default async function GroceryPage({ searchParams }: { searchParams: Prom
         </div>
       </details>
 
-      {everything === 0 ? (
+      {emptySection ? (
+        <>
+          <nav aria-label={t("sections", lang)} className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" data-testid="grocery-section-bar">
+            {sections.map((s) => (
+              <SectionLink key={s.slug} section={s} lang={lang} count={s.count} on={s.slug === active.slug} href={`/grocery?${all}section=${s.slug}`} />
+            ))}
+          </nav>
+          {about}
+          <EmptyState title={t("noneHere", lang)} action={shopIds ? <ShowAll lang={lang} href={`/grocery?all=1&section=${active.slug}`} /> : undefined} />
+        </>
+      ) : everything === 0 ? (
+        <>
+        {about}
         <EmptyState title={t("noneYet", lang)} action={shopIds ? <ShowAll lang={lang} href="/grocery?all=1" /> : undefined} />
+        </>
       ) : (
         <ShopBrowser
           lang={lang}
@@ -109,6 +152,8 @@ export default async function GroceryPage({ searchParams }: { searchParams: Prom
           searchLabel={t("search", lang)}
           note={
             <>
+              {about}
+              <p>
               {t(shopIds ? "nearYou" : "everyShop", lang)}
               {shopIds ? (
                 <>
@@ -116,8 +161,10 @@ export default async function GroceryPage({ searchParams }: { searchParams: Prom
                   <ShowAll lang={lang} href={`/grocery?all=1${qs ? `&${qs}` : ""}`} />
                 </>
               ) : null}
+              </p>
             </>
           }
+          quickTestId="grocery-section-bar"
           filters={filters}
           first={browse.items}
           firstSize={BROWSE_CHUNK}
@@ -132,6 +179,21 @@ export default async function GroceryPage({ searchParams }: { searchParams: Prom
         />
       )}
     </div>
+  );
+}
+
+function SectionLink({ section, lang, href, count, on = false }: { section: GrocerySection; lang: Lang; href: string; count?: number; on?: boolean }) {
+  return (
+    <Link
+      href={href}
+      aria-current={on ? "page" : undefined}
+      className={`inline-flex min-h-10 shrink-0 items-center gap-1 rounded-full border px-3 text-sm font-semibold ${
+        on ? "border-kesari-700 bg-kesari-700 text-white" : "border-[var(--gk-line)] bg-white text-ink-900 hover:bg-kesari-50"
+      }`}
+    >
+      <span aria-hidden>{section.emoji}</span> {sectionName(section, lang)}
+      {count ? <span className="text-xs">{count}</span> : null}
+    </Link>
   );
 }
 

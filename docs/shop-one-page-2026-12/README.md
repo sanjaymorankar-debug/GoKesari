@@ -34,6 +34,8 @@ to the same place, English / Hindi / Marathi.
 
 - Products first: the 33 grocery sections are chips over the list (those with products) and a
   closed "All 33 sections" panel above it; `?section=…` links still open a section.
+  Near a customer no shop serves yet, a section still opens with its name, the other sections and why it is empty;
+  a search names the matching sections.
 - Puja adds festival and loose / packed filters; its old links (`cat=<slug>`, `min`, `max`) still work.
   Items without a price sit in their category with "Ask price". A live festival's kits come first.
 - Shops that deliver to the customer, or every shop with "Show all shops" (`all=1`).
