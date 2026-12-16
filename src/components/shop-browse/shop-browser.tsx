@@ -109,6 +109,7 @@ export function ShopBrowser({
   inShop = false,
   searchLabel,
   note,
+  quickTestId = "shop-quick-filters",
   filters,
   first,
   firstSize,
@@ -133,6 +134,8 @@ export function ShopBrowser({
   searchLabel?: string;
   /** Under the count: which shops the products come from. */
   note?: ReactNode;
+  /** The row of categories (or kinds of product) under the search. */
+  quickTestId?: string;
   /** As the address says. */
   filters: BrowseFilters;
   first: ShopBrowseItem[];
@@ -347,12 +350,12 @@ export function ShopBrowser({
             {filterCount ? <span className="grid h-5 min-w-5 place-items-center rounded-full bg-kesari-700 px-1 text-xs text-white">{filterCount}</span> : null}
           </button>
         </div>
-        {quick.length > 1 ? (
+        {quick.length > 1 || wanted[quickKey] ? (
           <div
             role="group"
             aria-label={tr(byCategory ? T.category : T.type, lang)}
             className="-mx-4 mt-2 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            data-testid="shop-quick-filters"
+            data-testid={quickTestId}
           >
             <Chip on={!wanted[quickKey]} label={tr(T.all, lang)} onClick={() => set(byCategory ? { cat: null, type: null, size: null } : { type: null })} />
             {quick.map((f) => (
@@ -411,7 +414,7 @@ export function ShopBrowser({
         </div>
       </div>
 
-      {note ? <p className="-mt-2 mb-3 text-sm text-ink-700" data-testid="shop-list-note">{note}</p> : null}
+      {note ? <div className="-mt-2 mb-3 space-y-2 text-sm text-ink-700" data-testid="shop-list-note">{note}</div> : null}
 
       {applied.length ? (
         <ul className="mb-3 flex flex-wrap gap-2" data-testid="shop-applied-filters">
