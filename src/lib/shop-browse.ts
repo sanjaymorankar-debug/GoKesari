@@ -1,6 +1,6 @@
 /**
- * Browsing one shop's products (docs/shop-one-page-2026-12): every product on one page, with a
- * search inside the shop, filters, sorting and an icon / list view.
+ * Browsing one shop's products, or /grocery and /puja (docs/shop-one-page-2026-12): every product
+ * on one page, with a search inside the list, filters, sorting and an icon / list view.
  *
  * Pure — no server imports — so the shop page, its "more products" endpoint, the client toolbar
  * and the unit tests share one reading of the address (?q=…&cat=…&type=…) and one set of rules.
@@ -27,6 +27,9 @@ export interface BrowseFilters {
   size: string | null;
   /** "0-50", "500-" — whole rupees, the upper end excluded. */
   price: string | null;
+  /** /puja only: a festival's key, and loose or packed goods. */
+  festival: string | null;
+  kind: "loose" | "packed" | null;
   inStock: boolean;
   offer: boolean;
   sort: BrowseSort;
@@ -42,17 +45,23 @@ export function parseBrowseFilters(raw: RawParams): BrowseFilters {
   };
   const price = one("price", 24);
   const sort = one("sort");
+  const kind = one("kind");
   return {
     q: one("q", 80),
     cat: one("cat"),
     type: one("type", 60),
     size: one("size", 24),
     price: price && parsePriceRange(price) ? price : null,
+    festival: one("festival", 40),
+    kind: kind === "loose" || kind === "packed" ? kind : null,
     inStock: one("stock") === "1",
     offer: one("offer") === "1",
     sort: (BROWSE_SORTS as readonly string[]).includes(sort ?? "") ? (sort as BrowseSort) : "shop",
   };
 }
+
+/** `offset` of the next-products endpoints. */
+export const parseOffset = (v: unknown) => Math.min(100_000, Math.max(0, Math.floor(Number(v) || 0)));
 
 /** The address for these filters: only what is set, in a fixed order. */
 export function browseQueryString(f: BrowseFilters): string {
@@ -62,6 +71,8 @@ export function browseQueryString(f: BrowseFilters): string {
   if (f.type) p.set("type", f.type);
   if (f.size) p.set("size", f.size);
   if (f.price) p.set("price", f.price);
+  if (f.festival) p.set("festival", f.festival);
+  if (f.kind) p.set("kind", f.kind);
   if (f.inStock) p.set("stock", "1");
   if (f.offer) p.set("offer", "1");
   if (f.sort !== "shop") p.set("sort", f.sort);
@@ -70,7 +81,7 @@ export function browseQueryString(f: BrowseFilters): string {
 
 /** Filters set in the filter sheet (the search and the sorting have their own controls). */
 export const activeFilterCount = (f: BrowseFilters) =>
-  [f.cat, f.type, f.size, f.price, f.inStock, f.offer].filter(Boolean).length;
+  [f.cat, f.type, f.size, f.price, f.festival, f.kind, f.inStock, f.offer].filter(Boolean).length;
 
 export function parsePriceRange(value: string): { min: number; max: number | null } | null {
   const m = value.match(/^(\d{1,7})-(\d{1,7})?$/);
@@ -90,6 +101,9 @@ export interface BrowseIndexRow {
   /** Off the MRP or the shop's own price, in percent; 0 = none. */
   percentOff: number;
   buyable: boolean;
+  /** /puja only: the festivals it is for, and whether it is sold loose. */
+  festivals?: readonly string[];
+  loose?: boolean;
 }
 
 export interface Facet {
@@ -103,6 +117,9 @@ export interface BrowseFacets {
   types: Facet[];
   sizes: Facet[];
   prices: Facet[];
+  /** /puja only; empty elsewhere. The label is the key: the page knows the names. */
+  festivals: Facet[];
+  kinds: Facet[];
   /** Offered only when they would narrow the list. */
   inStock: number;
   offer: number;
@@ -127,10 +144,13 @@ export function browseProducts(rows: readonly BrowseIndexRow[], f: BrowseFilters
   const size = f.size?.toLowerCase() ?? null;
 
   const inCategory = rows.map((r, i) => ({ r, t: words[i] })).filter(({ r }) => !f.cat || r.categoryName === f.cat);
-  const tests: Record<"type" | "size" | "price" | "stock" | "offer", (x: { r: BrowseIndexRow; t: NameTokens }) => boolean> = {
+  const tests: Record<"type" | "size" | "price" | "festival" | "kind" | "stock" | "offer", (x: { r: BrowseIndexRow; t: NameTokens }) => boolean> = {
     type: ({ t }) => !type || t.words.has(type),
     size: ({ t }) => !size || t.sizes.has(size),
     price: ({ r }) => !range || inRange(r.pricePaise, range),
+    // A list whose products carry neither (a shop's own page) is not narrowed by them.
+    festival: ({ r }) => !f.festival || !r.festivals || r.festivals.includes(f.festival),
+    kind: ({ r }) => !f.kind || r.loose == null || r.loose === (f.kind === "loose"),
     stock: ({ r }) => !f.inStock || r.buyable,
     offer: ({ r }) => !f.offer || r.percentOff > 0,
   };
@@ -150,11 +170,16 @@ export function browseProducts(rows: readonly BrowseIndexRow[], f: BrowseFilters
       types: wordFacets(without("type").map((x) => x.t), type),
       sizes: sizeFacets(without("size").map((x) => x.t), size),
       prices: priceFacets(without("price").map((x) => x.r.pricePaise), f.price),
+      festivals: countFacets(without("festival").flatMap((x) => x.r.festivals ?? [])),
+      kinds: countFacets(without("kind").flatMap((x) => (x.r.loose == null ? [] : x.r.loose ? "loose" : "packed"))),
       inStock: without("stock").filter((x) => x.r.buyable).length,
       offer: without("offer").filter((x) => x.r.percentOff > 0).length,
     },
   };
 }
+
+const countFacets = (values: string[]): Facet[] =>
+  [...new Set(values)].map((value) => ({ value, label: value, count: values.filter((v) => v === value).length }));
 
 function sortRows(rows: BrowseIndexRow[], sort: BrowseSort): BrowseIndexRow[] {
   if (sort === "shop") {
@@ -192,7 +217,7 @@ interface NameTokens {
 const SIZE = /(\d+(?:\.\d+)?)\s?(kgs?|gms?|grams?|g|ml|ltrs?|litres?|liters?|l|pcs|pieces?)(?![\p{L}\p{M}\p{N}])/giu;
 /** Words that say nothing about what a product is. */
 const PLAIN_WORDS = new Set(
-  "and the for with from per pack packs packet packets box boxes pouch bottle jar piece pieces pcs set new best special premium super extra fresh pure quality small medium large big mini size rs mrp free combo".split(" "),
+  "and the for with from per pack packs packet packets box boxes pouch bottle jar piece pieces pcs set new best special premium super extra fresh pure quality small medium large big mini size rs mrp free combo loose packed".split(" "),
 );
 
 const unitOf = (u: string) => {

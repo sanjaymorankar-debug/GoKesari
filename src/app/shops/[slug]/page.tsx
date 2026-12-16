@@ -331,7 +331,9 @@ export default async function ShopPage({
       {categories.length > 0 ? (
         <ShopBrowser
           lang={lang}
-          shop={{ id: shop.id, slug: shop.slug }}
+          path={`/shops/${shop.slug}`}
+          api={`/api/shops/${shop.id}/browse`}
+          inShop
           filters={filters}
           first={browse.items}
           firstSize={BROWSE_CHUNK}

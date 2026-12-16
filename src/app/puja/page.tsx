@@ -1,36 +1,23 @@
+import { cookies } from "next/headers";
 import Link from "next/link";
 
-import { Pager } from "@/components/board/list-tabs";
-import { ProductGrid } from "@/components/product-grid";
-import { AskPriceButton } from "@/components/puja/ask-price-button";
+import { ShopBrowser } from "@/components/shop-browse/shop-browser";
 import { EmptyState } from "@/components/ui";
-import { formatRupees } from "@/lib/board/format";
 import { PUJA_FESTIVALS, PUJA_SHOP_TYPE_KEY, festivalLabel, formatIst } from "@/lib/puja";
+import { BROWSE_CHUNK, browseQueryString, parseBrowseFilters, parseProductView, PRODUCT_VIEW_COOKIE } from "@/lib/shop-browse";
 import { getCurrentUser } from "@/server/authz/guards";
 import { getBoardLang } from "@/server/board-lang";
-import { getCustomerLocation } from "@/server/location";
 import { liveFestivalCollections } from "@/server/puja/admin";
 import { listPujaCategories } from "@/server/puja/service";
 import { listPujaStorefront } from "@/server/puja/storefront";
 import { getCartLineQuantities } from "@/server/services/cart";
-import { serviceableShopIds } from "@/server/services/serviceability";
+import { favouritesOn } from "@/server/services/favourites-flag";
+import { browsePuja, nearbyScope } from "@/server/services/shop-browse";
 
 export const metadata = { title: "Puja Samagri" };
 export const dynamic = "force-dynamic";
 
-const PAGE_SIZE = 24;
-
-type Query = {
-  q?: string;
-  cat?: string;
-  festival?: string;
-  kind?: string;
-  min?: string;
-  max?: string;
-  stock?: string;
-  all?: string;
-  page?: string;
-};
+type Query = Partial<Record<string, string | string[]>>;
 
 const T = {
   title: { en: "Puja Samagri", hi: "पूजा सामग्री", mr: "पूजा साहित्य" },
@@ -41,59 +28,52 @@ const T = {
   },
   nearby: { en: "Puja shops near me", hi: "पास की पूजा दुकानें", mr: "जवळची पूजा दुकाने" },
   search: { en: "Search kapur, agarbatti, दीया, कुंकू…", hi: "कपूर, अगरबत्ती, दीया खोजें…", mr: "कापूर, अगरबत्ती, पणती शोधा…" },
-  poc: { en: "Price on confirmation", hi: "कीमत पुष्टि पर", mr: "किंमत खात्रीनंतर" },
+  nearYou: { en: "From shops that deliver to you", hi: "आप तक डिलीवरी करने वाली दुकानों से", mr: "तुमच्यापर्यंत डिलिव्हरी करणाऱ्या दुकानांतून" },
+  everyShop: { en: "From every puja shop", hi: "हर पूजा दुकान से", mr: "प्रत्येक पूजा दुकानातून" },
+  showAll: { en: "Show all shops", hi: "सभी दुकानें दिखाएँ", mr: "सर्व दुकाने दाखवा" },
+  festivalFirst: { en: "Festival kits first", hi: "त्योहार किट पहले", mr: "सणाचे किट आधी" },
+  none: { en: "No puja items near you yet.", hi: "आपके पास अभी कोई पूजा सामग्री नहीं है।", mr: "तुमच्या जवळ अजून पूजा साहित्य नाही." },
 } as const;
 
 function pick<K extends keyof typeof T>(key: K, lang: "en" | "hi" | "mr"): string {
   return T[key][lang];
 }
 
-/** Customer storefront for the Puja Samagri shop type (docs/puja-samagri-2026-11, brief §7). */
+/**
+ * Customer storefront for the Puja Samagri shop type (docs/puja-samagri-2026-11, brief §7): every
+ * puja product on one page (docs/shop-one-page-2026-12).
+ */
 export default async function PujaPage({ searchParams }: { searchParams: Promise<Query> }) {
-  const [query, lang, user] = await Promise.all([searchParams, getBoardLang(), getCurrentUser()]);
-  const page = Math.max(1, Math.floor(Number(query.page) || 1));
-  const [categories, live, location] = await Promise.all([
+  const [query, lang, user, cookieStore] = await Promise.all([searchParams, getBoardLang(), getCurrentUser(), cookies()]);
+  // Shops that deliver to the customer first; "all=1" (or no location / none nearby) shows every puja shop.
+  const all = query.all === "1";
+  const [categories, live, shopIds] = await Promise.all([
     listPujaCategories().catch(() => []),
     liveFestivalCollections(),
-    getCustomerLocation(user?.id).catch(() => null),
+    nearbyScope(user?.id, all),
   ]);
-  const category = categories.find((c) => c.slug === query.cat) ?? null;
-  const festival = PUJA_FESTIVALS.some((f) => f.key === query.festival) ? query.festival! : null;
-  const kind = query.kind === "loose" || query.kind === "packed" ? query.kind : null;
-  const rupees = (v?: string) => (v && Number(v) >= 0 ? Math.round(Number(v) * 100) : null);
-  // Shops that deliver to the customer first; "all=1" (or no location / none nearby) shows every puja shop.
-  const served = location && query.all !== "1" ? await serviceableShopIds(location).catch(() => null) : null;
-  const shopIds = served && served.size > 0 ? [...served.keys()] : null;
-
+  const parsed = parseBrowseFilters(query);
   const filters = {
-    q: query.q?.trim() || null,
-    categoryId: category?.id ?? null,
-    festival,
-    kind,
-    minPricePaise: rupees(query.min),
-    maxPricePaise: rupees(query.max),
-    inStock: query.stock === "1",
-    shopIds,
-    liveFestivals: live.map((l) => l.festivalKey),
-  } as const;
-  const [{ items, total }, cartLines] = await Promise.all([
-    listPujaStorefront({ ...filters, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE }).catch(() => ({ items: [], total: 0 })),
-    user ? getCartLineQuantities(user.id) : null,
-  ]);
-  const priced = items.filter((i) => !i.priceOnConfirmation);
-  const poc = items.filter((i) => i.priceOnConfirmation);
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const href = (extra: Partial<Query>) => {
-    const next = new URLSearchParams();
-    for (const [k, v] of Object.entries({ ...query, page: undefined, ...extra })) if (v) next.set(k, String(v));
-    const s = next.toString();
-    return s ? `/puja?${s}` : "/puja";
+    ...parsed,
+    // Links made before this page was one list name the category by its slug, and the price as min / max.
+    cat: categories.find((c) => c.slug === parsed.cat)?.name ?? parsed.cat,
+    price: parsed.price ?? parseBrowseFilters({ price: query.min || query.max ? `${query.min || 0}-${query.max || ""}` : undefined }).price,
+    festival: PUJA_FESTIVALS.some((f) => f.key === parsed.festival) ? parsed.festival : null,
   };
-  const localName = (i: { nameHi: string | null; nameMr: string | null }) => (lang === "hi" ? i.nameHi : lang === "mr" ? i.nameMr : null);
-  const chip = (active: boolean) =>
-    `inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border px-3 text-sm font-semibold ${
-      active ? "border-kesari-600 bg-kesari-600 text-white" : "border-[var(--gk-line)] bg-white text-ink-800 hover:border-kesari-400"
-    }`;
+  const [browse, cartLines, favourites] = await Promise.all([
+    browsePuja(shopIds, filters, { userId: user?.id, liveFestivals: live.map((l) => l.festivalKey) }),
+    user ? getCartLineQuantities(user.id) : null,
+    favouritesOn(),
+  ]);
+  const everything = filters.q ? (await listPujaStorefront({ shopIds, limit: 1 })).total : browse.searched;
+  const keep = all ? "all=1" : "";
+  const qs = browseQueryString(filters);
+  const festivalHref = (key: string) => `/puja?${keep ? `${keep}&` : ""}festival=${key}`;
+  const showAll = (href: string) => (
+    <Link href={href} className="font-semibold text-kesari-800 underline">
+      {pick("showAll", lang)}
+    </Link>
+  );
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-4" data-testid="puja-page">
@@ -112,7 +92,7 @@ export default async function PujaPage({ searchParams }: { searchParams: Promise
           {live.map((c) => (
             <Link
               key={c.id}
-              href={href({ festival: c.festivalKey, cat: undefined })}
+              href={festivalHref(c.festivalKey)}
               className="flex items-center gap-3 rounded-2xl bg-gradient-to-r from-kesari-600 to-orange-500 p-4 text-white shadow-sm"
             >
               <span aria-hidden className="text-3xl">🎉</span>
@@ -127,107 +107,35 @@ export default async function PujaPage({ searchParams }: { searchParams: Promise
         </section>
       ) : null}
 
-      <nav aria-label="Puja categories" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" data-testid="puja-categories">
-        <Link href={href({ cat: undefined })} className={chip(!category)}>
-          {lang === "hi" ? "सभी" : lang === "mr" ? "सर्व" : "All"}
-        </Link>
-        {categories.map((c) => (
-          <Link key={c.id} href={href({ cat: c.slug })} className={chip(category?.id === c.id)}>
-            <span aria-hidden>{c.emoji}</span> {lang === "hi" ? c.nameHi : lang === "mr" ? c.nameMr : c.name}
-          </Link>
-        ))}
-      </nav>
-
-      <form action="/puja" method="get" className="grid grid-cols-2 gap-2 rounded-2xl border border-[var(--gk-line)] bg-white p-3 sm:grid-cols-6" data-testid="puja-filters">
-        {category ? <input type="hidden" name="cat" value={category.slug} /> : null}
-        <label className="col-span-2 text-xs font-medium text-ink-700 sm:col-span-2">
-          Search
-          <input name="q" defaultValue={query.q ?? ""} placeholder={pick("search", lang)} className="mt-1 min-h-10 w-full rounded-lg border border-cream-200 px-2 text-sm" />
-        </label>
-        <label className="text-xs font-medium text-ink-700">
-          Festival
-          <select name="festival" defaultValue={festival ?? ""} className="mt-1 min-h-10 w-full rounded-lg border border-cream-200 px-2 text-sm">
-            <option value="">Any</option>
-            {PUJA_FESTIVALS.map((f) => (
-              <option key={f.key} value={f.key}>
-                {f[lang]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-xs font-medium text-ink-700">
-          Loose / packed
-          <select name="kind" defaultValue={kind ?? ""} className="mt-1 min-h-10 w-full rounded-lg border border-cream-200 px-2 text-sm">
-            <option value="">Both</option>
-            <option value="packed">Packed</option>
-            <option value="loose">Loose</option>
-          </select>
-        </label>
-        <div className="flex gap-2">
-          <label className="w-1/2 text-xs font-medium text-ink-700">
-            Min ₹
-            <input name="min" inputMode="numeric" defaultValue={query.min ?? ""} className="mt-1 min-h-10 w-full rounded-lg border border-cream-200 px-2 text-sm" />
-          </label>
-          <label className="w-1/2 text-xs font-medium text-ink-700">
-            Max ₹
-            <input name="max" inputMode="numeric" defaultValue={query.max ?? ""} className="mt-1 min-h-10 w-full rounded-lg border border-cream-200 px-2 text-sm" />
-          </label>
-        </div>
-        <div className="flex items-end justify-between gap-2">
-          <label className="flex min-h-10 items-center gap-2 text-sm text-ink-800">
-            <input type="checkbox" name="stock" value="1" defaultChecked={query.stock === "1"} className="h-4 w-4" /> In stock
-          </label>
-          <button type="submit" className="min-h-10 rounded-xl bg-kesari-600 px-4 text-sm font-semibold text-white">
-            Apply
-          </button>
-        </div>
-      </form>
-
-      <p className="text-sm text-ink-700" data-testid="puja-result-count">
-        {total} {total === 1 ? "item" : "items"}
-        {shopIds ? " from shops that deliver to you" : location ? " from all puja shops" : ""}
-        {shopIds ? (
-          <>
-            {" · "}
-            <Link href={href({ all: "1" })} className="font-semibold text-kesari-800 underline">
-              show all shops
-            </Link>
-          </>
-        ) : null}
-        {live.length && !festival ? " · festival kits first" : ""}
-      </p>
-
-      {items.length === 0 ? (
-        <EmptyState title="No puja items match these filters yet." />
+      {everything === 0 ? (
+        <EmptyState title={pick("none", lang)} action={shopIds ? showAll("/puja?all=1") : undefined} />
       ) : (
-        <>
-          {priced.length ? <ProductGrid lang={lang} products={priced} signedIn={Boolean(user)} cartLines={cartLines} /> : null}
-          {poc.length ? (
-            <section aria-labelledby="puja-poc" className="space-y-2">
-              <h2 id="puja-poc" className="text-lg font-bold text-ink-900">
-                {pick("poc", lang)}
-              </h2>
-              <p className="text-sm text-ink-700">Loose and fresh items: the shop confirms today&apos;s price, then you can order.</p>
-              <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4" data-testid="puja-poc-list">
-                {poc.map((i) => (
-                  <li key={i.shopProductId} className="flex flex-col gap-2 rounded-2xl border border-[var(--gk-line)] bg-white p-3">
-                    <div className="min-w-0">
-                      <p className="line-clamp-2 text-sm font-semibold text-ink-900">{localName(i) ?? i.productName}</p>
-                      {localName(i) ? <p className="line-clamp-1 text-xs text-ink-600">{i.productName}</p> : null}
-                      <p className="mt-1 text-xs text-ink-700">{i.shopName}</p>
-                    </div>
-                    <p className="text-sm font-bold text-kesari-800" data-testid="poc-label">
-                      {pick("poc", lang)}
-                      {i.mrpPaise ? <span className="ml-1 text-xs font-normal text-ink-600">MRP {formatRupees(i.mrpPaise)}</span> : null}
-                    </p>
-                    <AskPriceButton shopProductId={i.shopProductId} signedIn={Boolean(user)} unit={i.unit} />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-          <Pager lang={lang} page={page} pageCount={pageCount} hrefFor={(n) => `${href({})}${href({}).includes("?") ? "&" : "?"}page=${n}`} />
-        </>
+        <ShopBrowser
+          lang={lang}
+          path="/puja"
+          api="/api/puja/browse"
+          keep={keep}
+          searchLabel={pick("search", lang)}
+          note={
+            <>
+              {pick(shopIds ? "nearYou" : "everyShop", lang)}
+              {shopIds ? <> · {showAll(`/puja?all=1${qs ? `&${qs}` : ""}`)}</> : null}
+              {live.length && !filters.festival && filters.sort === "shop" ? ` · ${pick("festivalFirst", lang)}` : ""}
+            </>
+          }
+          filters={filters}
+          first={browse.items}
+          firstSize={BROWSE_CHUNK}
+          total={browse.total}
+          shopTotal={everything}
+          facets={browse.facets}
+          categoryLabels={Object.fromEntries(categories.map((c) => [c.name, `${c.emoji ?? ""} ${(lang === "hi" ? c.nameHi : lang === "mr" ? c.nameMr : null) ?? c.name}`.trim()]))}
+          festivalLabels={Object.fromEntries(PUJA_FESTIVALS.map((f) => [f.key, f[lang]]))}
+          signedIn={Boolean(user)}
+          cartLines={cartLines}
+          favourites={favourites}
+          initialView={parseProductView(cookieStore.get(PRODUCT_VIEW_COOKIE)?.value)}
+        />
       )}
     </div>
   );

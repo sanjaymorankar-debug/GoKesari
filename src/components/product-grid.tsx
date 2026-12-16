@@ -1,4 +1,5 @@
 import { ProductCard } from "@/components/product-card";
+import { PriceOnConfirmationCard } from "@/components/puja/price-on-confirmation-card";
 import type { CartLineQuantity } from "@/server/services/cart";
 import type { listStorefrontProducts } from "@/server/services/catalogue";
 import type { Lang } from "@/lib/board/i18n";
@@ -28,6 +29,10 @@ export function ProductGrid({
   products: (Awaited<ReturnType<typeof listStorefrontProducts>>[number] & {
     offerPricePaise?: number | null;
     offerTitle?: string | null;
+    /** /puja: no price yet — the card asks the shop for one. */
+    priceOnConfirmation?: boolean;
+    nameHi?: string | null;
+    nameMr?: string | null;
   })[];
   signedIn: boolean;
   /**
@@ -51,7 +56,9 @@ export function ProductGrid({
   return (
     // Phones: two products a row (it was one, so a category ran to 13 screens).
     <div className={view === "list" ? "grid gap-2 lg:grid-cols-2 lg:gap-3" : "grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4"} data-view={view}>
-      {products.map((p) => (
+      {products.map((p) => p.priceOnConfirmation ? (
+        <PriceOnConfirmationCard key={p.shopProductId} product={p} signedIn={signedIn} lang={lang} view={view} />
+      ) : (
         <ProductCard
           key={p.shopProductId}
           signedIn={signedIn}
