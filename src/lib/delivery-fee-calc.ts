@@ -3,7 +3,7 @@
  * No database, no clock except what is passed in, so every rule is unit-tested.
  * All amounts are paise (integers). Times are instants; show them in IST.
  *
- * Customer pays:  items + delivery fee (the shop's delivery-group flat fee, 0 on pickup)
+ * Customer pays:  items + delivery fee (by the order's value, see feeSlab; 0 on pickup)
  *                 + platform fee (flat, every order) + tax added on top (existing logic, 0 today).
  * Shop pays (GoKesari delivery only): share = max(0, actual delivery cost − customer delivery fee).
  *   actual < fee  → the difference is GoKesari's delivery margin (ledgered).
@@ -15,6 +15,41 @@ export type PaymentMethodKind = "ONLINE" | "COD";
 
 export const QUOTE_LOCK_MINUTES_DEFAULT = 15;
 export const PLATFORM_FEE_PAISE_DEFAULT = 500;
+
+/* ------------------------------------------------------------ fee by order value (owner 16-Dec-2026) */
+
+export interface FeeRates {
+  flatFeePaise: number;
+  /** Items up to this: the customer pays the actual delivery cost. null = no such slab. */
+  smallOrderMaxPaise: number | null;
+  /** Items above this: free for the customer, the shop pays the whole cost. null = never free. */
+  freeAbovePaise: number | null;
+}
+/** ACTUAL customer pays the trip · FLAT customer pays the flat fee, the shop the rest · FREE the shop pays it all. */
+export type FeeSlab = "ACTUAL" | "FLAT" | "FREE";
+
+/** Both limits belong to the lower slab: exactly ₹199 pays the actual cost, exactly ₹1,000 pays the flat fee. */
+export function feeSlab(itemsPaise: number, rates: FeeRates): FeeSlab {
+  if (rates.smallOrderMaxPaise != null && itemsPaise <= rates.smallOrderMaxPaise) return "ACTUAL";
+  if (rates.freeAbovePaise != null && itemsPaise > rates.freeAbovePaise) return "FREE";
+  return "FLAT";
+}
+
+/** The customer's delivery fee; null while a small order's trip has no price yet (no address chosen). */
+export function customerDeliveryFee(itemsPaise: number, rates: FeeRates, actualCostPaise: number | null): { slab: FeeSlab; feePaise: number | null } {
+  const slab = feeSlab(itemsPaise, rates);
+  return { slab, feePaise: slab === "ACTUAL" ? actualCostPaise : slab === "FREE" ? 0 : rates.flatFeePaise };
+}
+
+/** "₹40 · actual cost up to ₹199 · free above ₹1,000" — the same words on the shop page and in admin. */
+export function describeFeeRates(rates: FeeRates): string {
+  const r = (p: number) => `₹${(p / 100).toLocaleString("en-IN")}`;
+  return [
+    r(rates.flatFeePaise),
+    ...(rates.smallOrderMaxPaise != null ? [`actual delivery cost on orders up to ${r(rates.smallOrderMaxPaise)}`] : []),
+    ...(rates.freeAbovePaise != null ? [`free above ${r(rates.freeAbovePaise)}`] : []),
+  ].join(", ");
+}
 
 export interface CustomerChargeInput {
   itemsPaise: number;
@@ -94,13 +129,18 @@ export function amountsToCharge(locked: LockedQuote | null, fresh: CustomerCharg
 export interface ShopShare {
   /** What the shop pays towards the delivery. */
   sharePaise: number;
-  /** Customer fee above the actual cost: stays with GoKesari. */
+  /** Customer fee above the actual cost: stays with GoKesari. Below 0 only for a small order (customerPaysActual). */
   gokesariMarginPaise: number;
 }
 
-export function shopShare(actualCostPaise: number, customerFeePaise: number): ShopShare {
+/**
+ * `customerPaysActual` (slab ACTUAL): the customer paid the price quoted at checkout, so the shop never pays; a trip
+ * that ends up dearer or cheaper than its quote is GoKesari's difference.
+ */
+export function shopShare(actualCostPaise: number, customerFeePaise: number, customerPaysActual = false): ShopShare {
   const actual = whole(actualCostPaise, "actualCostPaise");
   const fee = whole(customerFeePaise, "customerFeePaise");
+  if (customerPaysActual) return { sharePaise: 0, gokesariMarginPaise: fee - actual };
   return { sharePaise: Math.max(0, actual - fee), gokesariMarginPaise: Math.max(0, fee - actual) };
 }
 
@@ -127,6 +167,7 @@ export function fulfilmentChoices(input: {
   /** COD: the shop's delivery person collects the fee in cash, so nothing is credited at settlement. */
   paymentMethod: PaymentMethodKind;
   hasDeliveryAddress: boolean;
+  customerPaysActual?: boolean;
 }): FulfilmentChoiceView[] {
   const { customerFeePaise, actualCostPaise } = input;
   const out: FulfilmentChoiceView[] = [
@@ -144,11 +185,13 @@ export function fulfilmentChoices(input: {
     out.push({ option: "GOKESARI_DELIVERY", label: "GoKesari delivery: price not available yet", shopReceivesPaise: 0, shopPaysPaise: 0, enabled: false, disabledReason: "No delivery quote for this address yet." });
     return out;
   }
-  const { sharePaise } = shopShare(actualCostPaise, customerFeePaise);
+  const { sharePaise } = shopShare(actualCostPaise, customerFeePaise, input.customerPaysActual);
   const short = sharePaise > 0 && input.walletBalancePaise - sharePaise < input.minWalletBalancePaise;
   out.push({
     option: "GOKESARI_DELIVERY",
-    label: `GoKesari delivery: actual ${rupees(actualCostPaise)} − customer paid ${rupees(customerFeePaise)} = you pay ${rupees(sharePaise)}`,
+    label: input.customerPaysActual
+      ? `GoKesari delivery: the customer paid the delivery cost (${rupees(customerFeePaise)}) = you pay ₹0`
+      : `GoKesari delivery: actual ${rupees(actualCostPaise)} − customer paid ${rupees(customerFeePaise)} = you pay ${rupees(sharePaise)}`,
     shopReceivesPaise: 0,
     shopPaysPaise: sharePaise,
     enabled: input.hasDeliveryAddress && !short,
@@ -175,6 +218,8 @@ export interface OrderLedgerInput {
   /** Rider pay / courier quote for the trip; needed for GOKESARI_DELIVERY. */
   actualCostPaise: number | null;
   courier?: boolean;
+  /** Slab ACTUAL: the shop pays no share. */
+  customerPaysActual?: boolean;
 }
 
 export interface OrderLedger {
@@ -241,7 +286,7 @@ export function orderLedger(input: OrderLedgerInput): OrderLedger {
     };
   }
   if (input.actualCostPaise == null) throw new RangeError("GoKesari delivery needs the actual delivery cost");
-  const { sharePaise, gokesariMarginPaise } = shopShare(input.actualCostPaise, input.customerFeePaise);
+  const { sharePaise, gokesariMarginPaise } = shopShare(input.actualCostPaise, input.customerFeePaise, input.customerPaysActual);
   return {
     ...base,
     ...none,

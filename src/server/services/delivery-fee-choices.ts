@@ -64,6 +64,7 @@ export async function getShopDeliveryChoices(orderId: string): Promise<ShopDeliv
       minWalletBalancePaise: wallet.enabled ? wallet.minBalancePaise : 0,
       paymentMethod: order.paymentMethod === "COD" ? "COD" : "ONLINE",
       hasDeliveryAddress: order.address != null,
+      customerPaysActual: fee.feeSlab === "ACTUAL",
   });
   const g = choices.find((c) => c.option === "GOKESARI_DELIVERY");
   return {

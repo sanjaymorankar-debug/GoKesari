@@ -21,6 +21,8 @@ import { getCurrentUser } from "@/server/authz/guards";
 import { getBoardLang } from "@/server/board-lang";
 import { getCartLineQuantities } from "@/server/services/cart";
 import { listStorefrontCategories } from "@/server/services/catalogue";
+import { describeFeeRates } from "@/lib/delivery-fee-calc";
+import { shopFeeRates } from "@/server/services/delivery-groups";
 import { browseShop } from "@/server/services/shop-browse";
 import { listLiveOffersForShop } from "@/server/services/shop-offers";
 import { listGalleryPhotos } from "@/server/services/shop-gallery";
@@ -64,6 +66,8 @@ export default async function ShopPage({
   // Paused by the owner, below its wallet minimum or missing a legal document: still shown, with a notice.
   const [{ ordersPaused: paused }] = await withWalletGate([shop]);
 
+  // docs/delivery-groups-2026-12: the fee by order value while the rule is on; null = the shop's own fee.
+  const feeRates = await shopFeeRates(shop.id);
   const ux = await uxAuditFlags();
   const [user, categories, galleryPhotos] = await Promise.all([
     getCurrentUser(),
@@ -131,7 +135,7 @@ export default async function ShopPage({
           ) : null}
           <p className="mt-2 text-sm font-medium text-ink-700" data-testid="shop-delivery-line">
             {shop.deliveryAvailable
-              ? `Delivery ₹${(shop.deliveryFeePaise / 100).toFixed(0)}${
+              ? feeRates ? `Delivery ${describeFeeRates(feeRates)}` : `Delivery ₹${(shop.deliveryFeePaise / 100).toFixed(0)}${
                   shop.freeDeliveryAbovePaise ? `, free above ₹${(shop.freeDeliveryAbovePaise / 100).toFixed(0)}` : ""
                 }`
               : "Pickup only"}
@@ -254,7 +258,7 @@ export default async function ShopPage({
               <dt className="font-medium text-ink-700">Delivery</dt>
               <dd className="text-ink-500">
                 {shop.deliveryAvailable
-                  ? `₹${(shop.deliveryFeePaise / 100).toFixed(0)} delivery fee${
+                  ? feeRates ? describeFeeRates(feeRates) : `₹${(shop.deliveryFeePaise / 100).toFixed(0)} delivery fee${
                       shop.freeDeliveryAbovePaise
                         ? `, free above ₹${(shop.freeDeliveryAbovePaise / 100).toFixed(0)}`
                         : ""

@@ -7,7 +7,8 @@
  *                       from the shop, so the credit is what lets it keep the fee it collected at the door
  *   GoKesari delivery   rider / courier is paid the actual cost; the shop pays max(0, actual − customer fee), from
  *                       its wallet (COD, when the order's commission is wallet-collected) or else its settlement;
- *                       a fee above the cost is GoKesari's margin
+ *                       a fee above the cost is GoKesari's margin. Small orders (slab ACTUAL): the customer paid the
+ *                       quoted trip, the shop pays nothing and GoKesari keeps or bears any difference
  *   settlement part     a PENDING SHOP_ADJUSTMENT, which both the weekly settlement and the payout cycle pay out;
  *                       order_financials.shop_payable_paise stays goods − commission
  *   commission          on item value only; the platform fee is GoKesari revenue
@@ -84,6 +85,7 @@ export async function settleDeliveryFees(orderId: string, client: DbClient = db)
     paymentMethod: order.paymentMethod === "COD" ? "COD" : "ONLINE",
     actualCostPaise: costUnknown ? fee.customerDeliveryFeePaise : facts.actualCostPaise,
     courier: facts.courier,
+    customerPaysActual: fee.feeSlab === "ACTUAL",
   });
 
   const creditPaise = ledger.shopDeliveryCreditPaise + ledger.shopCashCollectedPaise;

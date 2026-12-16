@@ -14242,6 +14242,10 @@ export const deliveryGroups = pgTable("delivery_groups", {
   name: text("name").notNull(),
   description: text("description").notNull().default(""),
   customerFlatFeePaise: bigint("customer_flat_fee_paise", { mode: "number" }).notNull(),
+  /** 0255: items up to this pay the actual delivery cost (null = no such slab). */
+  smallOrderMaxPaise: bigint("small_order_max_paise", { mode: "number" }),
+  /** 0255: items above this are delivered free to the customer, the shop pays the whole cost (null = never free). */
+  freeAbovePaise: bigint("free_above_paise", { mode: "number" }),
   isActive: boolean("is_active").notNull().default(true),
   createdBy: uuid("created_by"),
   updatedBy: uuid("updated_by"),
@@ -14278,6 +14282,9 @@ export const orderDeliveryFees = pgTable(
     itemValuePaise: bigint("item_value_paise", { mode: "number" }).notNull(),
     customerDeliveryFeePaise: bigint("customer_delivery_fee_paise", { mode: "number" }).notNull(),
     platformFeePaise: bigint("platform_fee_paise", { mode: "number" }).notNull(),
+    /** 0255: which slab set the customer's fee (null on pickup), and the trip price it was based on (ACTUAL). */
+    feeSlab: text("fee_slab", { enum: ["ACTUAL", "FLAT", "FREE"] }),
+    quotedCostPaise: bigint("quoted_cost_paise", { mode: "number" }),
     quoteLockedAt: timestamp("quote_locked_at", { withTimezone: true }).notNull(),
     quoteExpiresAt: timestamp("quote_expires_at", { withTimezone: true }).notNull(),
     // Set when the shop picks how the order is delivered, and at delivery.
@@ -14302,6 +14309,11 @@ export const cartFeeQuotes = pgTable(
     groupId: text("group_id").notNull().references(() => deliveryGroups.id, { onDelete: "restrict" }),
     deliveryFeePaise: bigint("delivery_fee_paise", { mode: "number" }).notNull(),
     platformFeePaise: bigint("platform_fee_paise", { mode: "number" }).notNull(),
+    /** 0255: the slabs in force when locked; the fee follows the cart's value by these until the quote ends. */
+    rates: jsonb("rates").$type<{ flatFeePaise: number; smallOrderMaxPaise: number | null; freeAbovePaise: number | null } | null>(),
+    /** 0255: the trip price asked for the place `dropKey`. */
+    actualCostPaise: bigint("actual_cost_paise", { mode: "number" }),
+    dropKey: text("drop_key"),
     lockedAt: timestamp("locked_at", { withTimezone: true }).notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   },

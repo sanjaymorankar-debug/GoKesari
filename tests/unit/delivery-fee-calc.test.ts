@@ -10,6 +10,9 @@ import {
   lockQuote,
   orderLedger,
   shopShare,
+  customerDeliveryFee,
+  describeFeeRates,
+  feeSlab,
 } from "@/lib/delivery-fee-calc";
 
 const ITEMS = 50_000; // ₹500
@@ -152,5 +155,27 @@ describe("15-minute quote lock", () => {
   });
   it("uses the fresh amounts when there is no lock", () => {
     expect(amountsToCharge(null, raised, now).grandTotalPaise).toBe(ITEMS + 6_700);
+  });
+});
+
+describe("fee by order value", () => {
+  const rates = { flatFeePaise: 4000, smallOrderMaxPaise: 19_900, freeAbovePaise: 100_000 };
+  it.each([
+    [19_900, "ACTUAL"], [19_901, "FLAT"], [100_000, "FLAT"], [100_001, "FREE"],
+  ])("%i paise → %s", (items, slab) => expect(feeSlab(items, rates)).toBe(slab));
+  it("a missing limit switches its slab off", () => {
+    expect(feeSlab(100, { ...rates, smallOrderMaxPaise: null })).toBe("FLAT");
+    expect(feeSlab(9_999_999, { ...rates, freeAbovePaise: null })).toBe("FLAT");
+  });
+  it("a small order has no fee until its trip is priced", () => {
+    expect(customerDeliveryFee(10_000, rates, null)).toEqual({ slab: "ACTUAL", feePaise: null });
+    expect(customerDeliveryFee(10_000, rates, 5230)).toEqual({ slab: "ACTUAL", feePaise: 5230 });
+    expect(customerDeliveryFee(200_000, rates, 5230)).toEqual({ slab: "FREE", feePaise: 0 });
+  });
+  it("the shop never pays for a small order; GoKesari bears a dearer trip", () => {
+    expect(shopShare(6000, 5000, true)).toEqual({ sharePaise: 0, gokesariMarginPaise: -1000 });
+  });
+  it("is described in one line", () => {
+    expect(describeFeeRates(rates)).toBe("₹40, actual delivery cost on orders up to ₹199, free above ₹1,000");
   });
 });

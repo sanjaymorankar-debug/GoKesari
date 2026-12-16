@@ -25,6 +25,7 @@ import {
   type ProductKind,
 } from "@/lib/stock-quantity";
 import { db, type DbClient } from "@/server/db";
+import type { DropPoint } from "@/server/services/delivery-cost-estimate";
 import { feesForOrder, loadFeeContext, quotedFees } from "@/server/services/delivery-groups";
 import {
   cartItems,
@@ -89,6 +90,10 @@ export interface CartShopGroup {
   deliveryFeePaise: number;
   /** docs/delivery-groups-2026-12: flat platform fee; 0 while the rule `deliveryFees` is off. */
   platformFeePaise: number;
+  /** A small order pays the actual delivery cost, and no delivery place is known yet: the fee above is still 0. */
+  deliveryFeePending?: boolean;
+  /** A small order: the customer pays the actual delivery cost. */
+  deliveryAtActualCost?: boolean;
   taxPaise: number;
   totalPaise: number;
 }
@@ -380,8 +385,11 @@ export const getCartItemCount = cache(getCartItemCountUncached);
  * Builds the full cart view, grouped by shop with live prices and per-shop
  * delivery fees. Unpurchasable lines are retained but flagged, so the customer
  * sees *why* something cannot be ordered rather than having it vanish (§53).
+ *
+ * `drop` = the delivery place, so a small order shows its actual delivery cost (rule deliveryFees). It may ask a
+ * delivery partner for a price, so only the cart page and its re-check pass it.
  */
-export async function getCart(userId: string): Promise<CartSummary> {
+export async function getCart(userId: string, opts: { drop?: DropPoint | null } = {}): Promise<CartSummary> {
   const cart = await getOrCreateCart(userId);
 
   const rows = await db
@@ -401,7 +409,7 @@ export async function getCart(userId: string): Promise<CartSummary> {
 
   const priced = await priceLines(
     rows.map((row) => ({ lineId: row.item.id, quantity: row.item.quantity, packKey: row.item.packKey, sp: row.sp, product: row.product, category: row.category, shop: row.shop })),
-    { lockForUserId: userId },
+    { lockForUserId: userId, drop: opts.drop },
   );
   return { cartId: cart.id, ...priced };
 }
@@ -424,7 +432,7 @@ export interface LineToPrice {
  * shop's delivery fee — the cart's totals, and a purchase list's "check"
  * (docs/purchase-lists-2026-10), so the two can never disagree.
  */
-export async function priceLines(rows: LineToPrice[], opts: { lockForUserId?: string } = {}): Promise<Omit<CartSummary, "cartId">> {
+export async function priceLines(rows: LineToPrice[], opts: { lockForUserId?: string; drop?: DropPoint | null } = {}): Promise<Omit<CartSummary, "cartId">> {
   const byShop = new Map<string, CartShopGroup>();
   // F8: live shop offers (none unless the rule is on) — checkout prices the same way.
   const offers = await getLiveOffers(rows.map((r) => r.shop.id));
@@ -517,10 +525,12 @@ export async function priceLines(rows: LineToPrice[], opts: { lockForUserId?: st
     );
     // A signed-in customer's quote is locked for the rule's minutes (guests and lists see the fresh fees).
     const fees = opts.lockForUserId
-      ? await quotedFees(opts.lockForUserId, group.shop.id, group.shop.deliveryAvailable, group.subtotalPaise, { lock: true, ctx: feeCtx })
+      ? await quotedFees(opts.lockForUserId, group.shop.id, group.shop.deliveryAvailable, group.subtotalPaise, { lock: true, ctx: feeCtx, drop: opts.drop })
       : feesForOrder(feeCtx, group.shop.id, group.shop.deliveryAvailable, group.subtotalPaise);
     group.deliveryFeePaise = fees ? fees.deliveryFeePaise : computeDeliveryFee(group.shop, group.subtotalPaise);
     group.platformFeePaise = fees ? fees.platformFeePaise : 0;
+    if (fees?.pending) group.deliveryFeePending = true;
+    if (fees?.slab === "ACTUAL") group.deliveryAtActualCost = true;
     // Dairy and bakery staples are zero-rated; the field exists so GST can be
     // introduced later without reshaping orders.
     group.taxPaise = 0;

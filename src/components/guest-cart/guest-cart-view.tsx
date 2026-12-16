@@ -198,7 +198,7 @@ export function GuestCartView({
               </div>
               <div className="flex justify-between">
                 <dt className="text-ink-600">Delivery</dt>
-                <dd>{group.deliveryFeePaise > 0 ? <Money paise={group.deliveryFeePaise} /> : "Free"}</dd>
+                <dd>{group.deliveryFeePaise > 0 ? <Money paise={group.deliveryFeePaise} /> : group.deliveryFeePending ? "Actual cost, shown once you give your address" : "Free"}</dd>
               </div>
               {group.platformFeePaise > 0 ? (
                 <div className="flex justify-between">
@@ -213,7 +213,7 @@ export function GuestCartView({
 
       <Card className="sticky bottom-20 p-4 sm:bottom-4" data-testid="guest-cart-summary">
         <div className="flex items-center justify-between text-base font-bold">
-          <span>Total</span>
+          <span>{data?.groups.some((g) => g.deliveryFeePending) ? "Total before delivery" : "Total"}</span>
           {data ? <Money paise={data.grandTotalPaise} className={stale ? "opacity-60" : undefined} /> : <span>…</span>}
         </div>
         {data?.hasUnavailableItems ? (

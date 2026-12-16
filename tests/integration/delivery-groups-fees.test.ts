@@ -5,8 +5,10 @@ import { eq, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { db } from "@/server/db";
-import { deliveryBookings } from "@/server/db/hdms-schema";
-import { auditLogs, cartFeeQuotes, deliveryEarningsConfig, deliveryGroups, deliveryOrders, deliveryPartnerEarnings, financialAdjustments, orderDeliveryFees, orderFinancials, orders, shops } from "@/server/db/schema";
+import { resetMock, setMockBehaviour } from "@/server/delivery/providers/mock";
+import { ownRiderCostPaise } from "@/server/delivery/options";
+import { deliveryBookings, deliveryProviders, deliveryZones } from "@/server/db/hdms-schema";
+import { addresses, auditLogs, cartFeeQuotes, deliveryEarningsConfig, deliveryGroups, deliveryOrders, deliveryPartnerEarnings, featureFlags, financialAdjustments, orderDeliveryFees, orderFinancials, orders, shopProducts, shops } from "@/server/db/schema";
 import { addToCart, getCart } from "@/server/services/cart";
 import {
   listUnmappedShops,
@@ -15,6 +17,7 @@ import {
   setShopOverride,
   updateGroup,
 } from "@/server/services/delivery-groups";
+import { estimateDeliveryCost } from "@/server/services/delivery-cost-estimate";
 import { applyShopWalletEntry, getShopWalletBalance } from "@/server/services/shop-wallet";
 import { getShopDeliveryChoices } from "@/server/services/delivery-fee-choices";
 import { getFinanceSummary, getShopPendingPayable, listOrderFinancialsForShop, recordOrderFinancials } from "@/server/services/finance";
@@ -22,6 +25,7 @@ import { invoiceTextLines, issueInvoiceForOrder, type InvoiceSnapshot } from "@/
 import { markDelivered } from "@/server/services/delivery-assignment";
 import { planFulfilment } from "@/server/services/fulfilment-options";
 import { checkout, updateOrderStatus } from "@/server/services/orders";
+import { clearFeatureFlagCache } from "@/server/services/feature-flags";
 import { clearRuleCache, setRule } from "@/server/services/settings";
 import {
   createCategory,
@@ -39,10 +43,10 @@ import type { ShopTypeKey } from "@/lib/shop-types";
 beforeEach(async () => {
   await resetDatabase();
   await db.execute(sql`DELETE FROM delivery_group_shop_types WHERE shop_type = 'SOMETHING_NEW'`);
-  // The groups' fees may have been edited by an earlier test: back to the seeded placeholders.
-  await db.update(deliveryGroups).set({ customerFlatFeePaise: 4000 }).where(eq(deliveryGroups.id, "DAILY_NEEDS"));
-  await db.update(deliveryGroups).set({ customerFlatFeePaise: 2500 }).where(eq(deliveryGroups.id, "FOOD_CLOUD"));
-  await db.update(deliveryGroups).set({ customerFlatFeePaise: 3000 }).where(eq(deliveryGroups.id, "SPECIALITY"));
+  // The groups' fees may have been edited by an earlier test: back to one flat fee each, no slabs (the slabs have their own tests below).
+  await db.update(deliveryGroups).set({ customerFlatFeePaise: 4000, smallOrderMaxPaise: null, freeAbovePaise: null }).where(eq(deliveryGroups.id, "DAILY_NEEDS"));
+  await db.update(deliveryGroups).set({ customerFlatFeePaise: 2500, smallOrderMaxPaise: null, freeAbovePaise: null }).where(eq(deliveryGroups.id, "FOOD_CLOUD"));
+  await db.update(deliveryGroups).set({ customerFlatFeePaise: 3000, smallOrderMaxPaise: null, freeAbovePaise: null }).where(eq(deliveryGroups.id, "SPECIALITY"));
 });
 
 async function admin() {
@@ -421,5 +425,149 @@ describe("the real delivery path (nothing prepared by hand)", () => {
     expect(snapshot.payment.platformFeePaise).toBe(500);
     expect(snapshot.totals.totalPaise).toBe(10_000);
     expect(JSON.stringify(invoiceTextLines(snapshot))).toContain("Platform fee (charged by GoKesari");
+  });
+});
+
+/* ------------------------------------------------------------ fee by order value (owner 16-Dec-2026) */
+
+describe("fee by order value", () => {
+  const SLABS = { customerFlatFeePaise: 4000, smallOrderMaxPaise: 19_900 };
+  beforeEach(async () => {
+    await db.update(deliveryGroups).set({ ...SLABS, freeAbovePaise: 100_000 });
+    await db.update(deliveryGroups).set({ freeAbovePaise: 50_000 }).where(eq(deliveryGroups.id, "FOOD_CLOUD"));
+  });
+
+  /** A cart worth exactly `paise`, and an address the trip can be priced to. */
+  async function cartOf(type: ShopTypeKey, paise: number) {
+    const a = await admin();
+    await turnOn(a);
+    const s = await setup(type);
+    await db.update(shopProducts).set({ onlinePricePaise: paise }).where(eq(shopProducts.id, s.sp.id));
+    await addToCart(s.customer.id, s.sp.id, 1);
+    const addressId = await deliveryAddressId(s.customer.id);
+    // Rider pay ₹30 + ₹10 a km, and both places on the map.
+    await db.insert(deliveryEarningsConfig).values({ baseFeePaise: 3000, perKmFeePaise: 1000, isActive: true });
+    await db.update(shops).set({ latitude: "18.5500", longitude: "73.9400" }).where(eq(shops.id, s.shop.id));
+    await db.update(addresses).set({ latitude: "18.5600", longitude: "73.9500" }).where(eq(addresses.id, addressId));
+    const address = (await db.select().from(addresses).where(eq(addresses.id, addressId)))[0];
+    const drop = { latitude: Number(address.latitude), longitude: Number(address.longitude), pincode: address.pincode };
+    return { ...s, a, addressId, drop };
+  }
+
+  it.each([
+    ["GROCERY_KIRANA", 19_901, 4000],
+    ["GROCERY_KIRANA", 100_000, 4000],
+    ["GROCERY_KIRANA", 100_001, 0],
+    ["GIFT_SHOP", 100_001, 0],
+    ["BAKERY", 19_901, 4000],
+    ["BAKERY", 50_000, 4000],
+    ["BAKERY", 50_001, 0],
+  ] as [ShopTypeKey, number, number][])("%s with items of %i paise: the customer pays %i for delivery, plus the platform fee", async (type, items, fee) => {
+    const { customer, addressId, drop } = await cartOf(type, items);
+    const cart = await getCart(customer.id, { drop });
+    expect(cart.groups[0]).toMatchObject({ deliveryFeePaise: fee, platformFeePaise: 500, totalPaise: items + fee + 500 });
+    const { orders: placed } = await checkout({ userId: customer.id, addressId, requestId: `slab-${type}-${items}`, expectedCartTotalPaise: cart.grandTotalPaise });
+    expect(placed[0]).toMatchObject({ deliveryFeePaise: fee, totalPaise: items + fee + 500 });
+    const [row] = await db.select().from(orderDeliveryFees).where(eq(orderDeliveryFees.orderId, placed[0].id));
+    expect(row).toMatchObject({ feeSlab: fee === 0 ? "FREE" : "FLAT", quotedCostPaise: null });
+  });
+
+  it("up to ₹199 the customer pays the actual cost: shown once the place is known, then charged exactly", async () => {
+    const { customer, shop, addressId, drop } = await cartOf("GROCERY_KIRANA", 19_900);
+    const before = await getCart(customer.id);
+    expect(before.groups[0]).toMatchObject({ deliveryFeePaise: 0, deliveryFeePending: true });
+    const cost = await estimateDeliveryCost(shop.id, drop, 19_900);
+    expect(cost).toBeGreaterThan(0);
+    const cart = await getCart(customer.id, { drop });
+    expect(cart.groups[0].deliveryFeePending).toBeUndefined();
+    expect(cart.groups[0].deliveryFeePaise).toBe(cost);
+    // Every other look at the cart keeps that price without asking again.
+    expect((await getCart(customer.id)).grandTotalPaise).toBe(cart.grandTotalPaise);
+    const { orders: placed } = await checkout({ userId: customer.id, addressId, requestId: "slab-actual-1", expectedCartTotalPaise: cart.grandTotalPaise });
+    expect(placed[0].totalPaise).toBe(19_900 + cost! + 500);
+    const [row] = await db.select().from(orderDeliveryFees).where(eq(orderDeliveryFees.orderId, placed[0].id));
+    expect(row).toMatchObject({ feeSlab: "ACTUAL", quotedCostPaise: cost, customerDeliveryFeePaise: cost });
+  });
+
+  it("with partners first, the price is the live quote of the partner that would be booked, asked once per place", async () => {
+    const { customer, shop, a, addressId, drop } = await cartOf("GROCERY_KIRANA", 10_000);
+    await db.insert(featureFlags).values({ key: "hdms_enabled", enabled: true }).onConflictDoUpdate({ target: featureFlags.key, set: { enabled: true } });
+    clearFeatureFlagCache();
+    await setRule("deliveryAllocation", { channelOrder: ["SHOP_RIDER", "EXTERNAL"], quoteTimeoutMs: 800 }, a);
+    clearRuleCache();
+    await db.execute(sql`DELETE FROM delivery_providers`);
+    await db.execute(sql`DELETE FROM delivery_zones`);
+    await db.insert(deliveryZones).values({ code: "PUN-FEES", name: "Fees zone", city: "Pune", centerLat: "18.55", centerLng: "73.94", radiusM: 3000 });
+    await db.insert(deliveryProviders).values({ code: "MOCK", name: "Sandbox simulator", enabled: true, priority: 10, timeoutMs: 800, capabilities: { integrated: true, maxDistanceKm: 20, maxWeightKg: 25, refrigerated: true, sandboxOnly: true } });
+    resetMock();
+    try {
+      const own = await ownRiderCostPaise(shop, 1.5, 10_000, null);
+      const fee = (await getCart(customer.id, { drop })).groups[0].deliveryFeePaise;
+      expect(fee).toBeGreaterThan(3000);
+      expect(fee).not.toBe(own);
+      setMockBehaviour({ unavailableOn: "quote" }); // the partner is down now: the locked price still stands
+      expect((await getCart(customer.id, { drop })).groups[0].deliveryFeePaise).toBe(fee);
+      const { orders: placed } = await checkout({ userId: customer.id, addressId, requestId: "slab-partner-1" });
+      expect(placed[0].deliveryFeePaise).toBe(fee);
+    } finally {
+      resetMock();
+      await db.execute(sql`DELETE FROM delivery_providers`);
+      await db.execute(sql`DELETE FROM delivery_zones`);
+      await db.update(featureFlags).set({ enabled: false }).where(eq(featureFlags.key, "hdms_enabled"));
+      clearFeatureFlagCache();
+    }
+  });
+
+  it("another address gets its own price, and no map point falls back to the flat fee", async () => {
+    const { customer, drop } = await cartOf("GROCERY_KIRANA", 10_000);
+    const near = (await getCart(customer.id, { drop })).groups[0].deliveryFeePaise;
+    const far = (await getCart(customer.id, { drop: { ...drop, latitude: drop.latitude + 0.09 } })).groups[0].deliveryFeePaise;
+    expect(far).toBeGreaterThan(near);
+    expect((await getCart(customer.id, { drop: { latitude: null, longitude: null, pincode: "411014" } })).groups[0].deliveryFeePaise).toBe(4000);
+  });
+
+  it("the fee follows the cart's value while the quote is locked, by the slabs that were locked", async () => {
+    const { customer, sp, a, drop } = await cartOf("GROCERY_KIRANA", 15_000);
+    await getCart(customer.id, { drop });
+    await updateGroup("DAILY_NEEDS", { customerFlatFeePaise: 9000, freeAbovePaise: 25_000 }, a);
+    await addToCart(customer.id, sp.id, 1); // ₹300
+    expect((await getCart(customer.id, { drop })).groups[0].deliveryFeePaise).toBe(4000);
+  });
+
+  it("a total that is not the one on the customer's screen is refused, and nothing is ordered", async () => {
+    const { customer, addressId } = await cartOf("GROCERY_KIRANA", 10_000);
+    const seen = await getCart(customer.id); // no place yet: delivery not in the total
+    await expect(checkout({ userId: customer.id, addressId, requestId: "slab-seen-1", expectedCartTotalPaise: seen.grandTotalPaise })).rejects.toThrow(/total is now/);
+    expect(await db.select().from(orders)).toHaveLength(0);
+  });
+
+  it("pickup pays no delivery whatever the value, and is never asked for a trip price", async () => {
+    const { customer } = await cartOf("GROCERY_KIRANA", 10_000);
+    const { orders: placed } = await checkout({ userId: customer.id, addressId: null, pickupAtShop: true, requestId: "slab-pickup-1" });
+    expect(placed[0]).toMatchObject({ deliveryFeePaise: 0, totalPaise: 10_500 });
+  });
+
+  it("who pays the trip at delivery: small order → shop ₹0, middle → the rest, large → all of it", async () => {
+    for (const [items, cost, share, margin] of [
+      [10_000, 9000, 0, null],
+      [30_000, 5500, 1500, 0],
+      [120_000, 5500, 5500, 0],
+    ] as [number, number, number, number | null][]) {
+      const { customer, shop, addressId } = await cartOf("GROCERY_KIRANA", items);
+      const { orders: placed } = await checkout({ userId: customer.id, addressId, requestId: `slab-settle-${items}`, paymentMethod: "WALLET" });
+      const id = placed[0].id;
+      await db.insert(deliveryBookings).values({ orderId: id, shopId: shop.id, channel: "EXTERNAL", status: "DELIVERED", quotedFeePaise: cost, finalFeePaise: cost, idempotencyKey: `slab-${id}` });
+      await db.update(orders).set({ status: "DELIVERED" }).where(eq(orders.id, id));
+      await recordOrderFinancials(id);
+      const [row] = await db.select().from(orderDeliveryFees).where(eq(orderDeliveryFees.orderId, id));
+      expect(row).toMatchObject({ actualDeliveryCostPaise: cost, shopSharePaise: share, gokesariDeliveryMarginPaise: margin ?? row.customerDeliveryFeePaise - cost });
+      expect((await deliveryAdjustment(id))?.amountPaise ?? 0).toBe(share === 0 ? 0 : -share);
+    }
+  });
+
+  it("admin: free delivery cannot start at or below the actual-cost limit; a step can be switched off", async () => {
+    const a = await admin();
+    await expect(updateGroup("DAILY_NEEDS", { freeAbovePaise: 19_900 }, a)).rejects.toThrow(/above the actual-cost limit/);
+    expect(await updateGroup("DAILY_NEEDS", { smallOrderMaxPaise: null, freeAbovePaise: null }, a)).toMatchObject({ smallOrderMaxPaise: null, freeAbovePaise: null });
   });
 });

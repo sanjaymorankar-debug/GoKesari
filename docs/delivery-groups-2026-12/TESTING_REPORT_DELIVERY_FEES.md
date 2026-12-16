@@ -61,3 +61,22 @@ No page was wider than the screen and no page raised a script error. Fixed: the 
 ## Open / not covered
 * Not tested: the payout cycle end to end with these orders; a real courier (Shiprocket / Shadowfax) final fee; the installed app on a real phone (below: the same pages at phone size with the app's user agent).
 * Staging: 3 groups × 3 options × online/COD end-to-end, and production smoke — **pending**.
+
+## Delivery fee by order value (16-Dec-2026, local)
+
+`tests/integration/delivery-groups-fees.test.ts` (15 new cases, 40 in all) and `tests/unit/delivery-fee-calc.test.ts`:
+
+| Checked | Result |
+|---|---|
+| Both edges of every slab, Daily Needs, Speciality and Food: ₹199.01, ₹1,000 / ₹500 → ₹40; ₹1,000.01 / ₹500.01 → free; ₹5 platform fee on each | pass |
+| ₹199: "set by your address" until a place is known, then the trip price; checkout charges exactly that | pass |
+| Partner-first: the simulated partner's live quote is used, kept while the partner is down, and charged | pass |
+| Another address is priced again; no map point → ₹40 | pass |
+| The fee follows the cart within the 15-minute quote, by the slabs locked then | pass |
+| A total different from the customer's screen is refused and nothing is ordered | pass |
+| At delivery: small order shop ₹0; ₹300 order, ₹55 trip → shop ₹15; ₹1,200 order → shop ₹55 | pass |
+| Admin: free-delivery limit must be above the actual-cost limit; a step can be switched off | pass |
+
+In a local browser (390 px): ₹150 cart ₹36 near, ₹56 at a farther address, ₹300 → ₹40, ₹1,050 → Free; a ₹211 order was charged ₹211; no sideways overflow; the shop page names the three steps; a change in the admin page is saved and logged.
+
+Not tested yet: test.gokesari.com, a real delivery partner's quote before the order, an installed app on a phone.
