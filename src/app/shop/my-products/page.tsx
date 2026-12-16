@@ -5,7 +5,7 @@ import { hiddenItemCounts } from "@/server/ux-audit/hidden-items";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { AddProductPanel } from "@/components/add-product-panel";
+import { AddProducts } from "@/components/shop-setup/add-products";
 import { BulkPanel } from "@/components/shop-setup/bulk-panel";
 import { DeletedProducts } from "@/components/shop-setup/deleted-products";
 import { StockEditor } from "@/components/shop-setup/stock-editor";
@@ -79,13 +79,28 @@ export default async function MyProductsPage({ searchParams }: { searchParams: P
   const setupHref = `/shop/product-categories${shops.length > 1 ? `?shop=${shop.id}` : ""}`;
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      <PageHeader title={tr(T.title, lang)} description={shop.name} action={<LinkButton href={setupHref} variant="secondary">{tr(T.add, lang)}</LinkButton>} />
+    <div className="mx-auto max-w-5xl space-y-4">
+      <PageHeader title={tr(T.title, lang)} description={shop.name} />
 
       {/* Owner, 12-Dec-2026: add one product of your own (name, category, unit, price) without the bulk file. */}
-      <div id="add-product" className="scroll-mt-24" data-testid="add-single-product">
-        <AddProductPanel shopId={shop.id} applyPriceImmediately initialMode="new" />
-      </div>
+      <AddProducts shopId={shop.id} catalogueHref={setupHref} lang={lang} />
+
+      <details className="rounded-lg border border-slate-200 bg-white px-4">
+        <summary className="flex min-h-12 cursor-pointer items-center text-sm font-semibold text-kesari-800">{tr(T.excel, lang)}</summary>
+        <div className="pb-4">
+          <BulkPanel
+            shopId={shop.id}
+            kind="mine"
+            maxRows={limits.maxRows}
+            maxFileMb={Math.round(limits.maxFileBytes / (1024 * 1024))}
+            hasCategories
+            chooseHref={setupHref}
+            needsHref={href("NEEDS_STOCK")}
+            productsHref={href(null)}
+            addProductHref={addProductPath(shops.length > 1 ? shop.id : null)}
+          />
+        </div>
+      </details>
 
       {hidden ? <HiddenItemsPrompt shopId={shop.id} stockZero={hidden.stockZero} needsPrice={0} canUndo={hidden.canUndo} /> : null}
 
@@ -121,23 +136,6 @@ export default async function MyProductsPage({ searchParams }: { searchParams: P
         // Remounted per filter, so it starts from what is saved now.
         <StockEditor key={status ?? "all"} shopId={shop.id} rows={rows} mode="manage" mrpOptional={ux.stockSwitch} foodShop={await shopSellsFood(shop)} needsHref={href("NEEDS_STOCK")} productsHref={href(null)} />
       )}
-
-      <details className="rounded-2xl border border-cream-200 bg-cream-50 p-4">
-        <summary className="min-h-6 cursor-pointer font-medium text-ink-900">{tr(T.excel, lang)}</summary>
-        <div className="mt-4">
-          <BulkPanel
-            shopId={shop.id}
-            kind="mine"
-            maxRows={limits.maxRows}
-            maxFileMb={Math.round(limits.maxFileBytes / (1024 * 1024))}
-            hasCategories
-            chooseHref={setupHref}
-            needsHref={href("NEEDS_STOCK")}
-            productsHref={href(null)}
-            addProductHref={addProductPath(shops.length > 1 ? shop.id : null)}
-          />
-        </div>
-      </details>
     </div>
   );
 }
