@@ -395,6 +395,10 @@ export const AUDIT_ACTIONS = {
   SHOP_WALLET_TOPUP_VERIFIED: "shop_wallet.topup_verified",
   SHOP_WALLET_ORDER_CHARGED: "shop_wallet.order_charged",
   SHOP_WALLET_ADJUSTED: "shop_wallet.adjusted",
+  /* ----------------------------- delivery groups (docs/delivery-groups-2026-12) */
+  DELIVERY_GROUP_UPDATED: "delivery_group.updated",
+  DELIVERY_GROUP_SHOP_TYPE_MAPPED: "delivery_group.shop_type_mapped",
+  DELIVERY_GROUP_SHOP_OVERRIDDEN: "delivery_group.shop_overridden",
   /* ----------------------------------------------------- delivery code */
   DELIVERY_CODE_SENT: "delivery_order.code_sent",
   DELIVERY_CODE_WRONG: "delivery_order.code_wrong",

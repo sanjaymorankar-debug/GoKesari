@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { after } from "next/server";
 
-import { ListTabs, Pager, paginate } from "@/components/board/list-tabs";
+import { ListTabs } from "@/components/board/list-tabs";
 import { ProductGrid } from "@/components/product-grid";
 import { EmptyIllustration } from "@/components/empty-illustrations";
 import { SearchBox } from "@/components/home/search-box";
@@ -99,7 +99,7 @@ export default async function SearchPage({
         listStorefrontProducts({
           query: brandOwnsQuery || !v ? undefined : v,
           shopIds,
-          limit: 40,
+          limit: 100,
           madeInIndia: india,
           ...(bbf ? { matchBrands: true } : {}),
           ...(activeBrand ? { brandId: activeBrand.id } : {}),
@@ -113,7 +113,7 @@ export default async function SearchPage({
     user ? getCartLineQuantities(user.id) : null,
   ]);
   const uniqueBy = <T,>(rows: T[], key: (r: T) => string) => [...new Map(rows.map((r) => [key(r), r])).values()];
-  const products = uniqueBy(productLists.flat(), (p) => p.shopProductId).slice(0, 40);
+  const products = uniqueBy(productLists.flat(), (p) => p.shopProductId).slice(0, 100);
   const foundShops = uniqueBy([...shopLists.flat(), ...typeShops.flat()], (s) => s.id).slice(0, 24);
   const byDistance = (a: string, b: string) =>
     (distances?.get(a) ?? Number.POSITIVE_INFINITY) - (distances?.get(b) ?? Number.POSITIVE_INFINITY);
@@ -122,14 +122,12 @@ export default async function SearchPage({
     .sort((a, b) => byDistance(a.id, b.id));
   if (nearOnly) products.sort((a, b) => byDistance(a.shopId, b.shopId));
   const tab = view === "shops" && shops.length > 0 ? "shops" : products.length > 0 ? "products" : "shops";
-  const productPage = paginate(products, tab === "products" ? pageParam : 1, 6);
-  const shopPage = paginate(shops, tab === "shops" ? pageParam : 1, 6);
   const base = `/search?q=${encodeURIComponent(query)}${all === "1" ? "&all=1" : ""}${wide && deliver === "1" ? "&deliver=1" : ""}${activeBrand ? `&brand=${encodeURIComponent(activeBrand.slug)}` : ""}`;
   const unfiltered = `/search?q=${encodeURIComponent(query)}${all === "1" ? "&all=1" : ""}${iq}`;
   const indiaToggle = india ? base : `${base}&india=1`;
   const pageBase = `${base}${iq}`;
   // "Compare N prices" on cards sold by two or more shops near the customer (F4).
-  const compareCounts = distances ? await nearbyOfferCounts(productPage.rows.map((p) => p.productId), [...distances.keys()]) : undefined;
+  const compareCounts = distances ? await nearbyOfferCounts(products.map((p) => p.productId), [...distances.keys()]) : undefined;
 
   return (
     <>
@@ -214,7 +212,7 @@ export default async function SearchPage({
 
       {products.length > 0 || shops.length > 0 ? (
         <>
-          {/* Products or shops, six at a time: the results used to run to several phone screens. */}
+          {/* Products or shops, each one list to scroll (owner, 16-Dec-2026: no pages). */}
           <h2 className="sr-only">{tab === "products" ? "Products" : "Shops"}</h2>
           <ListTabs
             label="Results"
@@ -225,16 +223,10 @@ export default async function SearchPage({
             ]}
           />
           {tab === "products" ? (
-            <ProductGrid lang={lang} products={productPage.rows} signedIn={Boolean(user)} cartLines={cartLines} distances={distances} compareCounts={compareCounts} favourites={bbf} />
+            <ProductGrid lang={lang} products={products} signedIn={Boolean(user)} cartLines={cartLines} distances={distances} compareCounts={compareCounts} favourites={bbf} />
           ) : (
-            <ShopGrid shops={shopPage.rows} />
+            <ShopGrid shops={shops} />
           )}
-          <Pager
-            lang={lang}
-            page={tab === "products" ? productPage.page : shopPage.page}
-            pageCount={tab === "products" ? productPage.pageCount : shopPage.pageCount}
-            hrefFor={(n) => `${pageBase}&view=${tab}&page=${n}`}
-          />
         </>
       ) : null}
 

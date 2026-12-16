@@ -373,7 +373,7 @@ export function SearchBox({
               void loadFocusLists();
             }}
             onKeyDown={onKeyDown}
-            className="h-full min-w-0 flex-1 bg-transparent text-base text-ink-900 placeholder:text-ink-600 focus:outline-none focus-visible:outline-none [&::-webkit-search-cancel-button]:hidden"
+            className="h-full min-w-0 flex-1 bg-transparent text-base text-ink-900 placeholder:text-ink-600 focus:outline-none focus-visible:outline-none! [&::-webkit-search-cancel-button]:hidden"
           />
           {query ? (
             <button

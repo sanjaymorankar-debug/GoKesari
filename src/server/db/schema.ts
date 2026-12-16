@@ -14234,3 +14234,79 @@ export const dataFixProposals = pgTable(
 );
 export type DataFixProposal = typeof dataFixProposals.$inferSelect;
 /* <<< docs/ux-audit-2026-11 (0235) */
+
+/* >>> docs/delivery-groups-2026-12 (0254) — delivery groups, per-shop override, per-order delivery ledger */
+/** Exactly three groups (seeded); admin renames and changes the customer flat fee. Fees in paise. */
+export const deliveryGroups = pgTable("delivery_groups", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  description: text("description").notNull().default(""),
+  customerFlatFeePaise: bigint("customer_flat_fee_paise", { mode: "number" }).notNull(),
+  isActive: boolean("is_active").notNull().default(true),
+  createdBy: uuid("created_by"),
+  updatedBy: uuid("updated_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** The shop-type default: every shop type maps to one group. A type with no row falls back to the first group. */
+export const deliveryGroupShopTypes = pgTable("delivery_group_shop_types", {
+  shopType: text("shop_type").primaryKey(),
+  groupId: text("group_id").notNull().references(() => deliveryGroups.id, { onDelete: "restrict" }),
+  updatedBy: uuid("updated_by"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Admin override for one shop; beats the shop-type default. */
+export const deliveryGroupShopOverrides = pgTable("delivery_group_shop_overrides", {
+  shopId: uuid("shop_id").primaryKey().references(() => shops.id, { onDelete: "cascade" }),
+  groupId: text("group_id").notNull().references(() => deliveryGroups.id, { onDelete: "restrict" }),
+  updatedBy: uuid("updated_by"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * One row per order placed under the delivery-groups rules (orders before release have none and are never
+ * recalculated). Written at checkout (customer lines, locked quote) and completed at delivery (the money lines).
+ */
+export const orderDeliveryFees = pgTable(
+  "order_delivery_fees",
+  {
+    orderId: uuid("order_id").primaryKey().references(() => orders.id, { onDelete: "restrict" }),
+    shopId: uuid("shop_id").notNull().references(() => shops.id, { onDelete: "restrict" }),
+    groupId: text("group_id").references(() => deliveryGroups.id, { onDelete: "restrict" }),
+    itemValuePaise: bigint("item_value_paise", { mode: "number" }).notNull(),
+    customerDeliveryFeePaise: bigint("customer_delivery_fee_paise", { mode: "number" }).notNull(),
+    platformFeePaise: bigint("platform_fee_paise", { mode: "number" }).notNull(),
+    quoteLockedAt: timestamp("quote_locked_at", { withTimezone: true }).notNull(),
+    quoteExpiresAt: timestamp("quote_expires_at", { withTimezone: true }).notNull(),
+    // Set when the shop picks how the order is delivered, and at delivery.
+    fulfilmentOption: text("fulfilment_option", { enum: ["PICKUP", "SHOP_DELIVERY", "GOKESARI_DELIVERY"] }),
+    commissionPaise: bigint("commission_paise", { mode: "number" }),
+    actualDeliveryCostPaise: bigint("actual_delivery_cost_paise", { mode: "number" }),
+    shopSharePaise: bigint("shop_share_paise", { mode: "number" }),
+    gokesariDeliveryMarginPaise: bigint("gokesari_delivery_margin_paise", { mode: "number" }),
+    deliveredBy: text("delivered_by", { enum: ["NONE", "SHOP", "GOKESARI_RIDER", "COURIER"] }),
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("order_delivery_fees_shop_idx").on(t.shopId), index("order_delivery_fees_group_idx").on(t.groupId)],
+);
+/** The customer's locked fees per shop for `quoteLockMinutes` (rule deliveryFees). */
+export const cartFeeQuotes = pgTable(
+  "cart_fee_quotes",
+  {
+    userId: uuid("user_id").notNull(),
+    shopId: uuid("shop_id").notNull().references(() => shops.id, { onDelete: "cascade" }),
+    groupId: text("group_id").notNull().references(() => deliveryGroups.id, { onDelete: "restrict" }),
+    deliveryFeePaise: bigint("delivery_fee_paise", { mode: "number" }).notNull(),
+    platformFeePaise: bigint("platform_fee_paise", { mode: "number" }).notNull(),
+    lockedAt: timestamp("locked_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.shopId] })],
+);
+export type DeliveryGroup = typeof deliveryGroups.$inferSelect;
+export type OrderDeliveryFee = typeof orderDeliveryFees.$inferSelect;
+/* <<< docs/delivery-groups-2026-12 (0254) */

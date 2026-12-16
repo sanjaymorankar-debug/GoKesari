@@ -60,6 +60,7 @@ import {
   type Shop,
   type ShopSettlement,
   type UserRole,
+  orderDeliveryFees,
 } from "@/server/db/schema";
 import { AUDIT_ACTIONS, recordAudit } from "./audit";
 import { applyWalletMutation } from "./wallet";
@@ -292,6 +293,8 @@ export async function recordOrderFinancials(orderId: string, client: DbClient = 
   if (!snapshot) return;
   // Billing v2 (docs/billing §5.1): who received the money; nothing while billing_v2 is off.
   await recordOrderMoneyFlow(orderId, client);
+  // docs/delivery-groups-2026-12: delivery money for an order placed under the rule `deliveryFees` (no-op otherwise).
+  await (await import("./delivery-fee-settlement")).settleDeliveryFees(orderId, client);
 
   const base = { orderId, sourceType: "order_financials", sourceId: orderId, reference: debit?.id ?? null };
   await postLedger(
@@ -1217,9 +1220,11 @@ export async function getShopPendingPayable(shopId: string) {
 
 export async function listOrderFinancialsForShop(shopId: string, limit = 50) {
   return db
-    .select({ financial: orderFinancials, orderNumber: orders.orderNumber, settlementStatus: shopSettlements.status })
+    .select({ financial: orderFinancials, orderNumber: orders.orderNumber, paymentMethod: orders.paymentMethod, settlementStatus: shopSettlements.status, delivery: orderDeliveryFees })
     .from(orderFinancials)
     .innerJoin(orders, eq(orderFinancials.orderId, orders.id))
+    // docs/delivery-groups-2026-12: null for an order placed before the rule deliveryFees.
+    .leftJoin(orderDeliveryFees, eq(orderDeliveryFees.orderId, orderFinancials.orderId))
     .leftJoin(shopSettlements, eq(orderFinancials.settlementId, shopSettlements.id))
     .where(eq(orderFinancials.shopId, shopId))
     .orderBy(desc(orderFinancials.deliveredAt))
@@ -1324,7 +1329,18 @@ export interface FinanceSummary {
   walletRefundsPaise: number;
   /** Gateway top-ups received (successful payments). */
   gatewayPaymentsPaise: number;
-  /** commission + delivery fees − rider cost − discounts − platform-borne refunds. */
+  /* docs/delivery-groups-2026-12 — delivered orders placed under the rule deliveryFees; all 0 without any. */
+  /** Flat platform fees: GoKesari revenue, not in GMV. */
+  platformFeePaise: number;
+  /** Shop shares of GoKesari deliveries (max(0, actual − customer fee)). */
+  shopDeliverySharePaise: number;
+  /** Customer delivery fees that went to shops delivering themselves (settlement, or kept in cash on COD). */
+  deliveryFeesToShopsPaise: number;
+  /** Customer fee above the actual delivery cost. */
+  deliveryMarginPaise: number;
+  /** Courier fees of delivered orders (a rider's pay is in riderCostPaise). */
+  courierCostPaise: number;
+  /** commission + delivery fees + platform fees + shares from settlement − fees passed to shops − rider and courier cost − discounts − platform-borne refunds. */
   platformNetPaise: number;
   paidOrders: number;
   paidOrderValuePaise: number;
@@ -1350,6 +1366,19 @@ export async function getFinanceSummary(fromDate: string, toDate: string): Promi
     })
     .from(orderFinancials)
     .where(inWindow(orderFinancials.deliveredAt));
+  const [group] = await db
+    .select({
+      platformFee: sql<number>`coalesce(sum(${orderDeliveryFees.platformFeePaise}), 0)::bigint`,
+      share: sql<number>`coalesce(sum(${orderDeliveryFees.shopSharePaise}), 0)::bigint`,
+      // The wallet part is already in `fees` (shop_delivery_charge_paise); this is the rest, withheld from settlement.
+      shareFromSettlement: sql<number>`coalesce(sum(${orderDeliveryFees.shopSharePaise} - ${orderFinancials.shopDeliveryChargePaise}), 0)::bigint`,
+      toShops: sql<number>`coalesce(sum(${orderDeliveryFees.customerDeliveryFeePaise}) filter (where ${orderDeliveryFees.deliveredBy} = 'SHOP'), 0)::bigint`,
+      margin: sql<number>`coalesce(sum(${orderDeliveryFees.gokesariDeliveryMarginPaise}), 0)::bigint`,
+      courier: sql<number>`coalesce(sum(${orderDeliveryFees.actualDeliveryCostPaise}) filter (where ${orderDeliveryFees.deliveredBy} = 'COURIER'), 0)::bigint`,
+    })
+    .from(orderDeliveryFees)
+    .innerJoin(orderFinancials, eq(orderFinancials.orderId, orderDeliveryFees.orderId))
+    .where(and(inWindow(orderFinancials.deliveredAt), sql`${orderDeliveryFees.settledAt} is not null`));
   const [riders] = await db
     .select({ cost: sql<number>`coalesce(sum(${deliveryPartnerEarnings.totalPaise}), 0)::bigint` })
     .from(deliveryPartnerEarnings)
@@ -1397,7 +1426,13 @@ export async function getFinanceSummary(fromDate: string, toDate: string): Promi
     platformRefundCostPaise: platformRefund,
     walletRefundsPaise: Number(walletRefunds.total),
     gatewayPaymentsPaise: Number(gateway.total),
-    platformNetPaise: commission + fees - riderCost - discount - platformRefund,
+    platformFeePaise: Number(group.platformFee),
+    shopDeliverySharePaise: Number(group.share),
+    deliveryFeesToShopsPaise: Number(group.toShops),
+    deliveryMarginPaise: Number(group.margin),
+    courierCostPaise: Number(group.courier),
+    platformNetPaise:
+      commission + fees + Number(group.platformFee) + Number(group.shareFromSettlement) - Number(group.toShops) - riderCost - Number(group.courier) - discount - platformRefund,
     paidOrders: paid.count,
     paidOrderValuePaise: Number(paid.value),
     cancelledOrders: paid.cancelled,

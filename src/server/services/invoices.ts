@@ -24,6 +24,7 @@
  * issuing transaction — a rolled-back issue gives its number back, so there
  * are no gaps and never two invoices for one order.
  */
+import { getOrderPlatformFee } from "@/server/services/delivery-groups";
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { conflict, notFound } from "@/lib/errors";
@@ -115,6 +116,8 @@ export interface InvoiceSnapshot {
     method: string;
     /** GoKesari's delivery fee — not part of the shop's supply. */
     deliveryFeePaise: number;
+    /** docs/delivery-groups-2026-12: GoKesari's platform fee — not part of the shop's supply; absent when none. */
+    platformFeePaise?: number;
     couponPaise: number;
     couponCode: string | null;
     paidByCustomerPaise: number;
@@ -350,6 +353,7 @@ async function buildSnapshot(orderId: string, client: DbClient, issuedAt: Date) 
   if (lines.some((l) => l.rateAssumed)) notes.push("Lines marked * have no GST rate on record for the product; the default rate was applied.");
   if (!sec95 && kind === "TAX_INVOICE") notes.push("Prices are inclusive of GST. Tax is shown as included in each line.");
 
+  const platformFeePaise = await getOrderPlatformFee(orderId, client);
   const snapshot: Omit<InvoiceSnapshot, "invoiceNumber" | "financialYear"> = {
     kind,
     issuedAt: issuedAt.toISOString(),
@@ -386,6 +390,7 @@ async function buildSnapshot(orderId: string, client: DbClient, issuedAt: Date) 
     payment: {
       method: order.paymentMethod,
       deliveryFeePaise: order.deliveryFeePaise,
+      ...(platformFeePaise > 0 ? { platformFeePaise } : {}),
       couponPaise: order.discountPaise,
       couponCode: order.couponCode,
       paidByCustomerPaise: order.totalPaise,
@@ -643,6 +648,9 @@ export function invoiceTextLines(s: InvoiceSnapshot): PdfLine[] {
   add("PAYMENT", true);
   if (s.payment.deliveryFeePaise > 0) {
     pair("Delivery fee (charged by GoKesari, not part of this invoice)", money(s.payment.deliveryFeePaise));
+  }
+  if (s.payment.platformFeePaise) {
+    pair("Platform fee (charged by GoKesari, not part of this invoice)", money(s.payment.platformFeePaise));
   }
   if (s.payment.couponPaise > 0) {
     pair(`Coupon ${s.payment.couponCode ?? ""} (paid by GoKesari)`, money(s.payment.couponPaise));
