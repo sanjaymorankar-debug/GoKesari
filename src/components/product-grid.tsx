@@ -89,6 +89,7 @@ export function ProductGrid({
             detailsHref: `/products/${p.productId}?shop=${encodeURIComponent(p.shopSlug)}`,
             mrpPaise: p.mrpPaise ?? null,
             packOptions: p.packOptions ?? null,
+            photoCount: p.photoCount ?? 0,
             ...(favourites ? { favouriteProductId: p.productId } : {}),
           }}
         />
