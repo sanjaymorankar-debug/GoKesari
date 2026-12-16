@@ -21,7 +21,16 @@ interface ListOption {
  * the page — full width on a phone — so a narrow card or a scrolling row
  * cannot squeeze or clip it.
  */
-export function AddToListButton({ shopProductId, productName }: { shopProductId: string; productName: string }) {
+export function AddToListButton({
+  shopProductId,
+  productName,
+  iconOnly = false,
+}: {
+  shopProductId: string;
+  productName: string;
+  /** A small round button over the photo (the cards of a shop's own page). */
+  iconOnly?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [lists, setLists] = useState<ListOption[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -103,21 +112,21 @@ export function AddToListButton({ shopProductId, productName }: { shopProductId:
   }
 
   return (
-    <div>
+    <div className={iconOnly ? "relative" : undefined}>
       <Button
         size="sm"
         variant="ghost"
-        className="tap-target w-full [--tap-h:44px]"
+        className={iconOnly ? "h-9 w-9 rounded-full border border-cream-200 bg-white/90 !p-0" : "tap-target w-full [--tap-h:44px]"}
         onClick={() => void openPicker()}
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-label={`Add ${productName} to one of my lists`}
         data-testid="add-to-list"
       >
-        <span aria-hidden>📝</span> Add to list
+        <span aria-hidden>📝</span>{iconOnly ? null : " Add to list"}
       </Button>
       {message ? (
-        <p className={`mt-1 text-xs ${message.tone === "ok" ? "text-leaf-700" : "text-red-600"}`} role="status">
+        <p className={`mt-1 text-xs ${iconOnly ? "absolute left-0 top-full z-10 w-36 rounded-lg border border-cream-200 bg-white p-2 shadow " : ""}${message.tone === "ok" ? "text-leaf-700" : "text-red-600"}`} role="status">
           {message.text}
           {message.listId ? (
             <>

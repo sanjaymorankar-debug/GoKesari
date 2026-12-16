@@ -1,38 +1,35 @@
 import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { Icon } from "@/components/board/icons";
 import { deliveryHoursLabel, deliveryHoursSummary, isDeliveryOpenNow, shopHoursLabel } from "@/lib/shop-hours";
+import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 
-import { ListTabs, Pager } from "@/components/board/list-tabs";
 import { PlanCard } from "@/components/plan-cards";
-import { ProductGrid } from "@/components/product-grid";
+import { ShopBrowser } from "@/components/shop-browse/shop-browser";
 import { favouritesOn } from "@/server/services/favourites-flag";
 import { RatingBadge } from "@/components/rating-badge";
-import { Alert, Badge, Card, ClassificationBadge, EmptyState, PageHeader } from "@/components/ui";
+import { Alert, Badge, Card, ClassificationBadge, EmptyState } from "@/components/ui";
 import { tr } from "@/lib/board/i18n";
 import { listShopReviews } from "@/server/services/ratings";
 import { listPublicPlansForShop } from "@/server/services/subscription-plans";
+import { BROWSE_CHUNK, parseBrowseFilters, parseProductView, PRODUCT_VIEW_COOKIE } from "@/lib/shop-browse";
 import { shopTypeLabel } from "@/lib/shop-types";
-import { expandGroceryQuery, grocerySectionForCategory, isGroceryShopType, sectionName } from "@/lib/grocery/sections";
+import { grocerySectionForCategory, isGroceryShopType, sectionName } from "@/lib/grocery/sections";
 import { isFeatureEnabled } from "@/server/services/feature-flags";
 import { getCurrentUser } from "@/server/authz/guards";
 import { getBoardLang } from "@/server/board-lang";
 import { getCartLineQuantities } from "@/server/services/cart";
-import { countStorefrontProducts, listStorefrontCategories, listStorefrontProducts } from "@/server/services/catalogue";
-import { getLiveOffers, listLiveOffersForShop, priceWithOffers } from "@/server/services/shop-offers";
+import { listStorefrontCategories } from "@/server/services/catalogue";
+import { browseShop } from "@/server/services/shop-browse";
+import { listLiveOffersForShop } from "@/server/services/shop-offers";
 import { listGalleryPhotos } from "@/server/services/shop-gallery";
 import { getPublicShopBySlug, getSuspendedShopNameBySlug, isShopOpenNow } from "@/server/services/shops";
-import { getCustomerLocation } from "@/server/location";
-import { nearbyOfferCounts } from "@/server/services/home-discovery";
-import { serviceableShopIds, withWalletGate } from "@/server/services/serviceability";
+import { withWalletGate } from "@/server/services/serviceability";
 
 export const dynamic = "force-dynamic";
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-/** Products a page, within one category. */
-const PAGE_SIZE = 6;
-
 export async function generateMetadata({
   params,
 }: {
@@ -49,7 +46,7 @@ export default async function ShopPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ cat?: string; page?: string; q?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const [{ slug }, query, lang] = await Promise.all([params, searchParams, getBoardLang()]);
   const shop = await getPublicShopBySlug(slug);
@@ -73,42 +70,24 @@ export default async function ShopPage({
     listStorefrontCategories(shop.id, { includeOutOfStock: ux.showOutOfStock }),
     listGalleryPhotos(shop.id),
   ]);
-  // One category at a time, one page at a time, straight from the database: the
-  // page used to load the first 100 products only, so a big shop's later
-  // categories never appeared (TC-CAT-050).
+  // docs/shop-one-page-2026-12: every product on one page — the first screenfuls here, the rest as the
+  // customer scrolls — searched, filtered and sorted over the whole shop (a later category is never cut off, TC-CAT-050).
   // docs/grocery-supermarket-2026-12 (flag grocery_sections_enabled): a grocery / supermarket shop shows
-  // its sections with emoji and names in the chosen language, and a search inside the shop.
+  // its sections with emoji and names in the chosen language, and its search knows their Hindi / Marathi words.
   const grocery = isGroceryShopType(shop.shopType) && (await isFeatureEnabled("grocery_sections_enabled"));
-  const shopQuery = grocery ? query.q?.trim().slice(0, 80) || null : null;
-  const activeEntry = categories.find((c) => c.categoryName === query.cat) ?? categories[0] ?? null;
-  const searchTotal = shopQuery
-    ? await countStorefrontProducts({ shopId: shop.id, query: expandGroceryQuery(shopQuery), includeOutOfStock: ux.showOutOfStock })
-    : 0;
-  const pageCount = Math.max(1, Math.ceil((shopQuery ? searchTotal : (activeEntry?.count ?? 0)) / PAGE_SIZE));
-  // A page number out of range shows the nearest page.
-  const page = Math.min(pageCount, Math.max(1, Math.floor(Number(query.page) || 1)));
-  const [listed, reviews, liveOffers, offerRows, cartLines, plans] = await Promise.all([
-    shopQuery
-      ? listStorefrontProducts({ shopId: shop.id, query: expandGroceryQuery(shopQuery), limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE, includeOutOfStock: ux.showOutOfStock })
-      : activeEntry
-        ? listStorefrontProducts({ shopId: shop.id, categoryId: activeEntry.categoryId, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE, includeOutOfStock: ux.showOutOfStock })
-        : [],
+  const parsed = parseBrowseFilters(query);
+  // An old link to a category the shop no longer has shows the whole shop, not an empty page.
+  const filters = parsed.cat && !categories.some((c) => c.categoryName === parsed.cat) ? { ...parsed, cat: null } : parsed;
+  const [browse, reviews, liveOffers, cartLines, plans, favourites, cookieStore] = await Promise.all([
+    browseShop(shop.id, filters, { userId: user?.id, grocery }),
     listShopReviews(shop.id, 5),
     listLiveOffersForShop(shop.id),
-    getLiveOffers([shop.id]),
     user ? getCartLineQuantities(user.id) : null,
     // docs/subscription-plans-2026-11: the shop's subscription plans.
     listPublicPlansForShop(shop.id).catch(() => []),
+    favouritesOn(),
+    cookies(),
   ]);
-  // F8: live shop offers lower the online price shown (and charged in the cart).
-  const products = listed.map((p) => {
-    const priced = priceWithOffers(
-      p.onlinePricePaise,
-      { shopId: shop.id, shopProductId: p.shopProductId, categoryId: p.categoryId ?? "" },
-      offerRows,
-    );
-    return priced.offer ? { ...p, offerPricePaise: priced.unitPricePaise, offerTitle: priced.offer.title } : p;
-  });
 
   const open = isShopOpenNow(shop);
   // Owner 08-Dec-2026: delivery time, separate from shop time (null = delivers whenever open).
@@ -116,21 +95,16 @@ export default async function ShopPage({
   const deliveringNow = isDeliveryOpenNow(shop);
   // Products are grouped by category, per §16 — generic across all 44 shop
   // types rather than assuming dairy/bakery.
-  const activeCategory = shopQuery ? "" : (activeEntry?.categoryName ?? "");
   const tabLabel = (name: string) => {
     const section = grocery ? grocerySectionForCategory({ name }) : null;
     return section ? `${section.emoji} ${sectionName(section, lang)}` : name;
   };
-  // docs/homepage-uiux-2026-10 (F4): "Compare N prices" when other nearby shops sell the same product.
-  const location = await getCustomerLocation(user?.id).catch(() => null);
-  const nearby = location ? await serviceableShopIds(location).catch(() => null) : null;
-  const compareCounts = nearby ? await nearbyOfferCounts(products.map((p) => p.productId), [...nearby.keys()]) : undefined;
 
   return (
     <>
-      <Card className="mb-6 overflow-hidden">
-        <div className="h-28 bg-gradient-to-br from-kesari-100 via-cream-100 to-leaf-100" />
-        <div className="p-6">
+      <Card className="mb-3 overflow-hidden sm:mb-6">
+        <div className="h-3 bg-gradient-to-br sm:h-20 from-kesari-100 via-cream-100 to-leaf-100" />
+        <div className="p-4 sm:p-6">
           <div className="mb-2 flex flex-wrap items-center gap-2">
             {ux.hideInternalLabels ? null : <ClassificationBadge value={shop.classification} />}
             <Badge>{shopTypeLabel(shop.shopType)}</Badge>
@@ -345,7 +319,7 @@ export default async function ShopPage({
         </section>
       ) : null}
 
-      <div className="mb-6">
+      <div className="mb-2 sm:mb-4">
         <Link prefetch={false}
           href={`/shops/${shop.slug}/contact`}
           className="text-sm font-medium text-kesari-600 hover:underline"
@@ -355,61 +329,21 @@ export default async function ShopPage({
       </div>
 
       {categories.length > 0 ? (
-        <section className="mb-8" data-testid="shop-products">
-          {grocery ? (
-            <form action={`/shops/${shop.slug}`} method="get" role="search" className="mb-3 flex gap-2" data-testid="shop-grocery-search">
-              <label className="sr-only" htmlFor="shop-q">
-                {tr({ en: "Search this shop", hi: "इस दुकान में खोजें", mr: "या दुकानात शोधा" }, lang)}
-              </label>
-              <input
-                id="shop-q"
-                name="q"
-                type="search"
-                defaultValue={shopQuery ?? ""}
-                enterKeyHint="search"
-                placeholder={tr({ en: "Search this shop: atta, दाल, तांदूळ…", hi: "इस दुकान में खोजें: आटा, दाल…", mr: "या दुकानात शोधा: पीठ, डाळ…" }, lang)}
-                className="min-h-11 w-full rounded-xl border border-cream-200 bg-white px-3 text-base"
-              />
-              <button type="submit" className="min-h-11 shrink-0 rounded-xl bg-kesari-600 px-4 text-sm font-semibold text-white">
-                {tr({ en: "Search", hi: "खोजें", mr: "शोधा" }, lang)}
-              </button>
-            </form>
-          ) : null}
-          {shopQuery ? (
-            <p className="mb-3 text-sm text-ink-700" data-testid="shop-search-count">
-              {searchTotal} {tr({ en: "results for", hi: "परिणाम —", mr: "निकाल —" }, lang)} “{shopQuery}” ·{" "}
-              <Link href={`/shops/${shop.slug}`} className="font-semibold text-kesari-800 underline">
-                {tr({ en: "show all sections", hi: "सभी विभाग दिखाएँ", mr: "सर्व विभाग दाखवा" }, lang)}
-              </Link>
-            </p>
-          ) : null}
-          {/* One category at a time, six products a page: the shop page used to list every product. */}
-          {shopQuery ? null : categories.length > 1 ? (
-            <ListTabs
-              label="Product categories"
-              active={activeCategory}
-              tabs={categories.map((c) => ({
-                key: c.categoryName,
-                label: tabLabel(c.categoryName),
-                href: `/shops/${shop.slug}?cat=${encodeURIComponent(c.categoryName)}`,
-                count: c.count,
-              }))}
-            />
-          ) : (
-            <PageHeader title={tabLabel(activeCategory)} />
-          )}
-          <ProductGrid lang={lang} products={products} signedIn={Boolean(user)} cartLines={cartLines} compareCounts={compareCounts} favourites={await favouritesOn()} />
-          <Pager
-            lang={lang}
-            page={page}
-            pageCount={pageCount}
-            hrefFor={(n) =>
-              shopQuery
-                ? `/shops/${shop.slug}?q=${encodeURIComponent(shopQuery)}&page=${n}`
-                : `/shops/${shop.slug}?cat=${encodeURIComponent(activeCategory)}&page=${n}`
-            }
-          />
-        </section>
+        <ShopBrowser
+          lang={lang}
+          shop={{ id: shop.id, slug: shop.slug }}
+          filters={filters}
+          first={browse.items}
+          firstSize={BROWSE_CHUNK}
+          total={browse.total}
+          shopTotal={categories.reduce((n, c) => n + c.count, 0)}
+          facets={browse.facets}
+          categoryLabels={Object.fromEntries(categories.map((c) => [c.categoryName, tabLabel(c.categoryName)]))}
+          signedIn={Boolean(user)}
+          cartLines={cartLines}
+          favourites={favourites}
+          initialView={parseProductView(cookieStore.get(PRODUCT_VIEW_COOKIE)?.value)}
+        />
       ) : null}
 
       {categories.length === 0 ? (
