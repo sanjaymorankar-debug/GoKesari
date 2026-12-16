@@ -12,6 +12,7 @@
 import { and, asc, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 
 import { conflict, forbidden, notFound, validationFailed } from "@/lib/errors";
+import { normalisePacks } from "@/lib/pack-options";
 import { db } from "@/server/db";
 import {
   listingPriceRequests,
@@ -27,7 +28,7 @@ import {
   users,
 } from "@/server/db/schema";
 import { AUDIT_ACTIONS, recordAudit } from "@/server/services/audit";
-import type { StorefrontProduct } from "@/server/services/catalogue";
+import { storefrontBuyable, type StorefrontProduct } from "@/server/services/catalogue";
 import { NOTIFICATION_TYPES, notify } from "@/server/services/notifications";
 import { shopCarriesProductCategory } from "@/server/services/product-categories";
 
@@ -44,6 +45,7 @@ export interface PujaStorefrontFilters {
   inStock?: boolean;
   shopIds?: readonly string[] | null;
   shopId?: string | null;
+  shopProductIds?: readonly string[];
   /** Festivals running now: their items (and the kits) are listed first. */
   liveFestivals?: readonly string[];
   limit?: number;
@@ -88,18 +90,66 @@ function visibleConditions(f: PujaStorefrontFilters): SQL[] {
   if (f.maxPricePaise != null) c.push(sql`COALESCE(${shopProducts.onlinePricePaise}, ${shopProducts.offlinePricePaise}) <= ${f.maxPricePaise}`);
   if (f.shopIds) c.push(f.shopIds.length ? inArray(shopProducts.shopId, [...f.shopIds]) : sql`false`);
   if (f.shopId) c.push(eq(shopProducts.shopId, f.shopId));
+  if (f.shopProductIds) c.push(f.shopProductIds.length ? inArray(shopProducts.id, [...f.shopProductIds]) : sql`false`);
   const search = catalogueSearchCondition(f.q);
   if (search) c.push(search);
   return c;
 }
 
-export async function listPujaStorefront(f: PujaStorefrontFilters): Promise<{ items: PujaListing[]; total: number }> {
+/** A festival is on: ready kits first, then the festival's items. */
+function festivalFirst(f: PujaStorefrontFilters): SQL[] {
   const live = [...(f.liveFestivals ?? [])];
-  const festivalFirst = live.length
-    ? sql`CASE WHEN ${productSubcategories.slug} = 'puja-type-puja-kit' THEN 0
+  if (!live.length) return [];
+  return [
+    asc(sql`CASE WHEN ${productSubcategories.slug} = 'puja-type-puja-kit' THEN 0
                WHEN COALESCE(${productCatalogueAttrs.festivals}, '{}'::text[]) && ARRAY[${sql.join(live.map((x) => sql`${x}`), sql`, `)}]::text[] THEN 1
-               ELSE 2 END`
-    : null;
+               ELSE 2 END`),
+  ];
+}
+
+/** Buyable first, then price on confirmation, then out of stock. */
+const stockOrder = sql`CASE WHEN ${hasPrice} AND ${inStockSql} THEN 0 WHEN NOT ${hasPrice} THEN 1 ELSE 2 END`;
+
+/**
+ * docs/shop-one-page-2026-12: every listing of /puja with only what filtering and sorting need,
+ * category by category; the cards follow a screenful at a time (listPujaCards).
+ */
+export async function listPujaIndex(f: PujaStorefrontFilters & { limit: number }) {
+  if (f.shopIds && f.shopIds.length === 0) return [];
+  const rows = await db
+    .select({
+      shopProductId: shopProducts.id,
+      shopId: shopProducts.shopId,
+      productId: products.id,
+      name: products.name,
+      categoryId: productCategories.id,
+      categoryName: productCategories.name,
+      onlinePricePaise: shopProducts.onlinePricePaise,
+      offlinePricePaise: shopProducts.offlinePricePaise,
+      packOptions: shopProducts.packOptions,
+      mrpPaise: sql<number | null>`coalesce(${shopListingDetails.mrpPaise}, ${products.mrpPaise})`.mapWith(Number),
+      buyable: storefrontBuyable,
+      festivals: productCatalogueAttrs.festivals,
+      kind: products.kind,
+    })
+    .from(shopProducts)
+    .innerJoin(products, eq(products.id, shopProducts.productId))
+    .innerJoin(productCategories, eq(productCategories.id, products.categoryId))
+    .innerJoin(shops, eq(shops.id, shopProducts.shopId))
+    .leftJoin(productSubcategories, eq(productSubcategories.id, products.subcategoryId))
+    .leftJoin(productLocalNames, eq(productLocalNames.productId, products.id))
+    .leftJoin(productCatalogueAttrs, eq(productCatalogueAttrs.productId, products.id))
+    .leftJoin(shopListingDetails, eq(shopListingDetails.shopProductId, shopProducts.id))
+    .where(and(...visibleConditions(f)))
+    .orderBy(...festivalFirst(f), asc(productCategories.sortOrder), stockOrder, asc(products.name), asc(shopProducts.id))
+    .limit(f.limit);
+  return rows.map(({ kind, festivals, ...r }) => ({ ...r, festivals: festivals ?? [], loose: kind === "LOOSE" }));
+}
+
+/** The cards of these listings (at most 100), in no particular order. */
+export const listPujaCards = async (shopProductIds: string[]) => (await listPujaStorefront({ shopProductIds, limit: 100 })).items;
+
+export async function listPujaStorefront(f: PujaStorefrontFilters): Promise<{ items: PujaListing[]; total: number }> {
   const rows = await db
     .select({
       sp: shopProducts,
@@ -124,9 +174,8 @@ export async function listPujaStorefront(f: PujaStorefrontFilters): Promise<{ it
     .leftJoin(shopListingDetails, eq(shopListingDetails.shopProductId, shopProducts.id))
     .where(and(...visibleConditions(f)))
     .orderBy(
-      ...(festivalFirst ? [asc(festivalFirst)] : []),
-      // Buyable first, then price on confirmation, then out of stock.
-      sql`CASE WHEN ${hasPrice} AND ${inStockSql} THEN 0 WHEN NOT ${hasPrice} THEN 1 ELSE 2 END`,
+      ...festivalFirst(f),
+      stockOrder,
       asc(productCategories.sortOrder),
       asc(products.name),
       asc(shopProducts.id),
@@ -136,7 +185,8 @@ export async function listPujaStorefront(f: PujaStorefrontFilters): Promise<{ it
   return {
     total: rows[0]?.total ?? 0,
     items: rows.map((r) => {
-      const poc = r.sp.onlinePricePaise == null && r.sp.offlinePricePaise == null;
+      const packOptions = normalisePacks(r.sp.packOptions);
+      const poc = !packOptions && r.sp.onlinePricePaise == null && r.sp.offlinePricePaise == null;
       return {
         shopProductId: r.sp.id,
         productId: r.product.id,
@@ -170,6 +220,7 @@ export async function listPujaStorefront(f: PujaStorefrontFilters): Promise<{ it
         festivals: r.festivals ?? [],
         perishable: r.perishable ?? false,
         priceOnConfirmation: poc,
+        packOptions,
       };
     }),
   };

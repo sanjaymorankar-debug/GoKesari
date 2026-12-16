@@ -211,14 +211,14 @@ qa("TC-PUJA-014", "the customer finds puja items by English, Hindi, Marathi name
     const counts: string[] = [];
     for (const q of ["कपूर", "कापूर", "camphor", "kapoor"]) {
       await customer.goto(`/puja?all=1&q=${encodeURIComponent(q)}`);
-      const text = await customer.getByTestId("puja-result-count").innerText();
+      const text = await customer.getByTestId("shop-product-count").innerText();
       const n = Number(text.split(" ")[0]);
       expect(n, q).toBeGreaterThan(0);
       await expect(customer.getByText(/Kapur|कपूर/).first()).toBeVisible();
       counts.push(`${q}: ${n}`);
     }
     await customer.goto("/puja?all=1&cat=puja-phool-patte&kind=loose");
-    await expect(customer.getByTestId("puja-poc-list")).toBeVisible();
+    await expect(customer.getByTestId("poc-card").first()).toBeVisible();
     await expect(customer.getByTestId("poc-label").first()).toHaveText(/Price on confirmation/);
     return counts.join(" · ") + "; flowers (loose): price on confirmation";
   } finally {
@@ -312,7 +312,7 @@ qa("TC-PUJA-017", "admin configuration: FSSAI toggle for edible lines and the ty
 qa("TC-PUJA-018", "every role's Puja screen fits a phone and a laptop: tabs and menus visible without scrolling, no sideways scroll", async ({ browser }) => {
   const seen: string[] = [];
   for (const [role, path, first] of [
-    ["customer", "/puja", "puja-categories"],
+    ["customer", "/puja", "shop-products"],
     ["shop", "/shop/puja", "puja-tab-setup"],
     ["admin", "/admin/puja", "puja-admin-tab-catalogue"],
     ["ops", "/admin/puja", "puja-admin-tab-review"],

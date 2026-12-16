@@ -6,7 +6,7 @@ import type { NextRequest } from "next/server";
 
 import { notFound } from "@/lib/errors";
 import { isGroceryShopType } from "@/lib/grocery/sections";
-import { parseBrowseFilters } from "@/lib/shop-browse";
+import { parseBrowseFilters, parseOffset } from "@/lib/shop-browse";
 import { ok, route, type RouteContext } from "@/server/api/handler";
 import { getCurrentUser } from "@/server/authz/guards";
 import { isFeatureEnabled } from "@/server/services/feature-flags";
@@ -22,10 +22,9 @@ export const GET = route(async (request: NextRequest, context: RouteContext<{ id
   const shop = UUID.test(id) ? await getPublicShopById(id) : null;
   if (!shop) throw notFound("Shop");
   const params = Object.fromEntries(new URL(request.url).searchParams);
-  const offset = Math.min(100_000, Math.max(0, Math.floor(Number(params.offset) || 0)));
   const [user, sections] = await Promise.all([getCurrentUser(), isFeatureEnabled("grocery_sections_enabled")]);
   const { items, total } = await browseShop(id, parseBrowseFilters(params), {
-    offset,
+    offset: parseOffset(params.offset),
     userId: user?.id,
     grocery: sections && isGroceryShopType(shop.shopType),
   });

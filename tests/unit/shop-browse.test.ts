@@ -93,3 +93,26 @@ describe("filtering and sorting", () => {
     expect(browseProducts([row("a", 10), row("b", 20)], none).facets.prices).toEqual([]);
   });
 });
+
+describe("festival and loose / packed (/puja)", () => {
+  const rows = [
+    row("Diwali Kit", 200, { festivals: ["diwali"], loose: false }),
+    row("Marigold", null, { festivals: ["diwali", "dasara"], loose: true, buyable: false }),
+    row("Kapur", 50, { festivals: [], loose: false }),
+  ];
+  it("narrows by each, and counts the other choices", () => {
+    const f = parseBrowseFilters({ festival: "diwali", kind: "loose" });
+    const r = browseProducts(rows, f);
+    expect(r.ids).toEqual(["Marigold"]);
+    expect(r.facets.kinds).toEqual([
+      { value: "packed", label: "packed", count: 1 },
+      { value: "loose", label: "loose", count: 1 },
+    ]);
+    expect(browseQueryString(f)).toBe("festival=diwali&kind=loose");
+  });
+  it("leaves a shop's own list alone", () => {
+    const r = browseProducts(agarbatti, parseBrowseFilters({ festival: "diwali", kind: "loose" }));
+    expect(r.ids).toHaveLength(agarbatti.length);
+    expect([r.facets.festivals, r.facets.kinds]).toEqual([[], []]);
+  });
+});

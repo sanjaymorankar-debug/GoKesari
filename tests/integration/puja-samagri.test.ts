@@ -54,9 +54,11 @@ import {
   seedPujaCatalogue,
 } from "@/server/puja/service";
 import { answerPriceRequest, listPujaStorefront, requestListingPrice } from "@/server/puja/storefront";
+import { parseBrowseFilters } from "@/lib/shop-browse";
 import { addToCart } from "@/server/services/cart";
 import { listStorefrontProducts, removeShopProduct } from "@/server/services/catalogue";
 import { findNearbyShops } from "@/server/services/nearby-shops";
+import { browsePuja } from "@/server/services/shop-browse";
 import { cancelOrder, checkout } from "@/server/services/orders";
 import { setShopMrp } from "@/server/services/shop-product-setup";
 import { createShop, createUser, createUserWithWallet, deliveryAddressId, resetDatabase } from "../helpers/fixtures";
@@ -296,6 +298,27 @@ describe("customer search, filters, price on confirmation (§7)", () => {
     const p = await productBySlug("puja-bhimseni-kapur-10-g");
     await db.update(shopProducts).set({ onlineStock: 0 }).where(eq(shopProducts.productId, p.id));
     expect((await listPujaStorefront({ q: "bhimseni", inStock: true, limit: 50 })).items.some((i) => i.productId === p.id)).toBe(false);
+  });
+
+  it("is one list: every item once across the screenfuls, filtered by festival and loose, festival kits first", async () => {
+    const { shop, actor } = await pujaShop();
+    await seedPujaCatalogue(shop.id, {}, actor);
+    const none = parseBrowseFilters({});
+    const { total } = await listPujaStorefront({ limit: 1 });
+    const ids = new Set<string>();
+    let offset = 0;
+    for (; offset < total; offset += 48) for (const i of (await browsePuja(null, none, { offset })).items) ids.add(i.shopProductId);
+    expect(ids.size).toBe(total);
+
+    const loose = await browsePuja(null, parseBrowseFilters({ kind: "loose" }));
+    expect(loose.total).toBe((await listPujaStorefront({ kind: "loose", limit: 1 })).total);
+    expect(loose.items.every((i) => i.priceOnConfirmation)).toBe(true);
+    const diwali = await browsePuja(null, parseBrowseFilters({ festival: "diwali" }));
+    expect(diwali.total).toBe((await listPujaStorefront({ festival: "diwali", limit: 1 })).total);
+    expect(diwali.facets.festivals.find((f) => f.value === "diwali")?.count).toBe(diwali.total);
+
+    expect((await browsePuja(null, none, { liveFestivals: ["diwali"] })).items[0].categoryName).toBe("Ready Puja Kits");
+    expect((await browsePuja([], none)).total).toBe(0);
   });
 
   it("shows loose items as price on confirmation; the shop's answer prices the listing and tells the customer", async () => {
