@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
 
+import { Icon } from "@/components/board/icons";
 import { FavouriteHeart } from "@/components/favourites/favourite-heart";
 import { useGuestCart, useGuestCartEnabled } from "@/components/guest-cart/guest-cart-context";
 import { AddToListButton } from "@/components/purchase-lists/add-to-list-button";
@@ -50,6 +51,7 @@ const T = {
   askShop: L("Ask shop", "दुकान से पूछें", "दुकानाला विचारा"),
   inShopOnly: L("In-shop only", "सिर्फ़ दुकान में", "फक्त दुकानात"),
   unavailable: L("Unavailable", "उपलब्ध नहीं", "उपलब्ध नाही"),
+  photos: L("photos", "फ़ोटो", "फोटो"),
   subscribe: L("Subscribe", "सब्सक्राइब करें", "सदस्यता घ्या"),
 } as const;
 
@@ -97,6 +99,8 @@ export interface ProductCardData {
   favouriteProductId?: string;
   /** docs/food-pack-sizes-2026-12: the packs to pick from; null / absent = an ordinary product. */
   packOptions?: PackOption[] | null;
+  /** Photos on the product's page; from 2, the card's photo says so. */
+  photoCount?: number;
 }
 
 /**
@@ -212,6 +216,17 @@ function PackProductCard({
       cartLine={packCartLines?.[pack.key] ?? null}
       pack={{ key: pack.key, picker, priceSoon: pack.pricePaise == null, outOfStock: !pack.inStock }}
     />
+  );
+}
+
+/** Tapping the photo opens the product, where it can be swiped and zoomed; the name is the link read aloud. */
+function PhotoLink({ href, children }: { href?: string; children: ReactNode }) {
+  return href ? (
+    <Link prefetch={false} href={href} tabIndex={-1} aria-hidden className="block" data-testid="card-photo-link">
+      {children}
+    </Link>
+  ) : (
+    children
   );
 }
 
@@ -392,14 +407,26 @@ function BaseProductCard({
           </p>
         </SellerHeading>
       ) : null}
-      <div className={list ? "shrink-0" : "relative"}>
-        <SafeImage
-          src={product.imageUrl}
-          size="medium"
-          alt={product.productName}
-          fallbackEmoji={categoryEmoji(product.categoryName, product.productName)}
-          className={photoClass}
-        />
+      <div className={list ? "relative shrink-0 self-start" : "relative"}>
+        <PhotoLink href={product.detailsHref}>
+          <SafeImage
+            src={product.imageUrl}
+            size="medium"
+            alt={product.productName}
+            fallbackEmoji={categoryEmoji(product.categoryName, product.productName)}
+            className={photoClass}
+          />
+        </PhotoLink>
+        {(product.photoCount ?? 0) > 1 ? (
+          <span
+            className={`pointer-events-none absolute right-1 flex items-center gap-1 rounded-full bg-black/65 px-1.5 py-0.5 text-xs font-semibold text-white ${list ? "bottom-1" : "bottom-3 sm:bottom-4"}`}
+            data-testid="card-photo-count"
+          >
+            <Icon name="images" size={16} />
+            {product.photoCount}
+            <span className="sr-only"> {tr(T.photos, lang)}</span>
+          </span>
+        ) : null}
         {inShop && signedIn && !list ? (
           <div className="absolute left-1 top-1">
             <AddToListButton shopProductId={product.shopProductId} productName={product.productName} iconOnly />

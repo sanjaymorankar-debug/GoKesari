@@ -1208,7 +1208,16 @@ export interface StorefrontProduct {
   mrpPaise?: number | null;
   /** docs/food-pack-sizes-2026-12: the packs the customer picks from; null = an ordinary listing. */
   packOptions?: PackOption[] | null;
+  /** How many photos the product's page shows (the listing's own, else the product's). */
+  photoCount?: number;
 }
+
+/** The approved photos galleryFor() would show for a listing, counted. */
+const galleryCount = sql<number>`(
+  SELECT coalesce(nullif(count(*) FILTER (WHERE pi.shop_product_id IS NOT NULL), 0), count(*))::int
+    FROM product_images pi
+   WHERE pi.product_id = "products"."id" AND pi.moderation_status = 'APPROVED'
+     AND (pi.shop_product_id IS NULL OR pi.shop_product_id = "shop_products"."id"))`.mapWith(Number);
 
 interface StorefrontFilters {
   department?: Department;
@@ -1427,6 +1436,7 @@ export async function listStorefrontProducts(
       category: productCategories,
       shop: shops,
       shopMrpPaise: shopListingDetails.mrpPaise,
+      photoCount: galleryCount,
     })
     .from(shopProducts)
     .innerJoin(products, eq(shopProducts.productId, products.id))
@@ -1476,6 +1486,7 @@ export async function listStorefrontProducts(
     // A shop's own MRP applies to that shop only.
     mrpPaise: r.shopMrpPaise ?? r.product.mrpPaise,
     packOptions: normalisePacks(r.sp.packOptions),
+    photoCount: r.photoCount,
   }));
 }
 
