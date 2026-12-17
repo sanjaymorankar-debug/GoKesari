@@ -49,7 +49,19 @@ if [ "$status" -ge 400 ]; then
 fi
 if [ -n "$filter" ]; then jq -r "$filter" <<<"$body"; else echo "$body"; fi
 EOF
-chmod +x "$WORK/bin/gh"
+# The test site: /sw.js serves $FAKE_VERSION (a value, or "staging of <repo>":
+# whatever that repository's staging is now) and every page answers 200. Not
+# set = the site does not answer.
+cat > "$WORK/bin/curl" <<'EOF'
+#!/usr/bin/env bash
+v="${FAKE_VERSION:-}"; [ -n "$v" ] || exit 7
+case "$v" in "staging of "*) v="$(git -C "${v#staging of }" rev-parse staging)"; v="${v:0:12}" ;; esac
+case "$*" in
+  */sw.js*) echo "const VERSION = \"$v\";" ;;
+  *) echo "200 0.1" ;;
+esac
+EOF
+chmod +x "$WORK/bin/gh" "$WORK/bin/curl"
 
 # A GitHub that accepts everything, with PR #7 (labelled ready-for-staging,
 # 2 commits behind staging) open. Cases put their own answers in front.
@@ -87,7 +99,7 @@ run_case() { # $1 = name, $2 = answers in front of $GITHUB, then VAR=value… fo
   ${t[@]+"${t[@]}"} env PATH="$WORK/bin:$PATH" FAKE_ROUTES="$dir/routes" FAKE_CALLS="$dir/calls" \
     GH_TOKEN=fake GITHUB_REPOSITORY=acme/shop GITHUB_STEP_SUMMARY="$dir/summary" DRY_RUN=0 \
     QUEUE_SITE=http://127.0.0.1:9 QUEUE_QA_SCRIPT= QUEUE_RUN_URL= QUEUE_CI_WAIT=5 \
-    QUEUE_RUNS_WAIT=5 QUEUE_DEPLOY_WAIT=5 "$@" bash "$QUEUE" > "$dir/out" 2>&1
+    QUEUE_RUNS_WAIT=5 QUEUE_DEPLOY_WAIT=5 QUEUE_CHECK_EVERY=0 "$@" bash "$QUEUE" > "$dir/out" 2>&1
   STATUS=$?
   OUT="$(cat "$dir/out" "$dir/summary")" CALLS="$(cat "$dir/calls")"
 }
@@ -270,7 +282,7 @@ GET repos/acme/shop/actions/runs?head_sha=f971899b7d74979fbe58d6d14b6ad5b2bdfb58
 check "staging not busy with release-PR CI" eval '! said "staging busy"'
 check "passes the merge's push runs" said "staging runs passed: CI, Sandbox payment"
 check "does not wait on the release PR" eval '! said "staging runs still running"'
-check "goes on to the deploy step" said "did not show a new build"
+check "goes on to the deploy step" said "did not serve the merge"
 end_case
 
 # A push run of the merge still running is still waited for.
@@ -401,9 +413,9 @@ PATCH repos/acme/shop/pulls/90 200 {}
 DELETE repos/acme/shop/git/refs/heads/* 204 {}
 GET repos/acme/shop/pulls/90 200 {\"number\":90,\"merge_commit_sha\":\"tttt000\"}
 GET repos/acme/shop/git/commits/tttt000 200 {\"tree\":{\"sha\":\"tree1\"}}
-GET repos/acme/shop/git/commits/mmmm999 200 {\"tree\":{\"sha\":\"tree1\"}}
-PUT repos/acme/shop/pulls/90/merge 200 {\"sha\":\"mmmm999\"}
-GET repos/acme/shop/actions/runs?head_sha=mmmm999* 200 {\"workflow_runs\":[{\"id\":21,\"name\":\"Test database\",\"event\":\"push\",\"status\":\"completed\",\"conclusion\":\"success\"},{\"id\":22,\"name\":\"CI\",\"event\":\"push\",\"status\":\"in_progress\",\"conclusion\":null}]}
+GET repos/acme/shop/git/commits/abcd999 200 {\"tree\":{\"sha\":\"tree1\"}}
+PUT repos/acme/shop/pulls/90/merge 200 {\"sha\":\"abcd999\"}
+GET repos/acme/shop/actions/runs?head_sha=abcd999* 200 {\"workflow_runs\":[{\"id\":21,\"name\":\"Test database\",\"event\":\"push\",\"status\":\"completed\",\"conclusion\":\"success\"},{\"id\":22,\"name\":\"CI\",\"event\":\"push\",\"status\":\"in_progress\",\"conclusion\":null}]}
 PUT repos/acme/shop/pulls/7/merge 405 {\"message\":\"Pull Request is not mergeable\"}
 PUT repos/acme/shop/pulls/8/merge 405 {\"message\":\"Pull Request is not mergeable\"}"
 BATCH_CI_OK='GET repos/acme/shop/commits/*/check-runs* 200 {"check_runs":[{"id":2,"name":"test","status":"completed","conclusion":"success","app":{"slug":"github-actions"}}]}'
@@ -419,7 +431,7 @@ check "opens one batch PR into staging" called '^POST repos/acme/shop/pulls titl
 check "merges the batch PR, not #7 or #8" called '^PUT repos/acme/shop/pulls/90/merge merge_method=merge'
 check "does not merge #7 on its own" not_called '^PUT repos/acme/shop/pulls/7/merge'
 check "skips staging's CI on the tested tree" said "not waiting for staging's CI again"
-check "fails at the deploy, not at the runs" said "did not show a new build"
+check "fails at the deploy, not at the runs" said "did not serve the merge"
 check "labels #7 failed" called '^POST repos/acme/shop/issues/7/labels labels\[\]=staging-failed'
 check "labels #8 failed" called '^POST repos/acme/shop/issues/8/labels labels\[\]=staging-failed'
 check "pauses the queue" called '^POST repos/acme/shop/issues title=Staging queue paused — batch failed'
@@ -451,8 +463,8 @@ end_case
 # Known failures: with QUEUE_CONTINUE_ON_FAIL=1 a failure on staging opens the
 # issue "(queue continues)" and the run goes on instead of stopping.
 run_case continue-on-fail "$UP_TO_DATE
-PUT repos/acme/shop/pulls/7/merge 200 {\"sha\":\"mmmm111\"}
-GET repos/acme/shop/actions/runs?head_sha=mmmm111* 200 {\"workflow_runs\":[{\"id\":1,\"name\":\"CI\",\"event\":\"push\",\"status\":\"completed\",\"conclusion\":\"success\"}]}
+PUT repos/acme/shop/pulls/7/merge 200 {\"sha\":\"abcd111\"}
+GET repos/acme/shop/actions/runs?head_sha=abcd111* 200 {\"workflow_runs\":[{\"id\":1,\"name\":\"CI\",\"event\":\"push\",\"status\":\"completed\",\"conclusion\":\"success\"}]}
 POST repos/acme/shop/issues 201 {\"number\":77}" QUEUE_CONTINUE_ON_FAIL=1
 check "labels #7 failed" called '^POST repos/acme/shop/issues/7/labels labels\[\]=staging-failed'
 check "opens the issue, saying the queue continues" called '^POST repos/acme/shop/issues title=Staging queue: #7 failed on test.gokesari.com \(queue continues\)'
@@ -510,6 +522,41 @@ check "says it stays open" called '^POST repos/acme/shop/issues/12/comments body
 check "labels it failed" called '^POST repos/acme/shop/issues/12/labels labels\[\]=staging-failed'
 check "asks for the fix on the same branch" called '^POST repos/acme/shop/issues/12/comments body=.*on this same branch'
 check "sets no verified status" not_called '^POST repos/acme/shop/statuses/'
+end_case
+
+# The version check (17-Dec-2026): /sw.js serves the merge commit → verified. (A
+# commit id was read as a date, which failed #876 on a good build.)
+git -C "$REMOTE1" update-ref refs/heads/staging "$ST1"
+RUNS_OK='GET repos/acme/shop/actions/runs?head_sha=* 200 {"workflow_runs":[{"id":1,"name":"CI","event":"push","status":"completed","conclusion":"success"}]}'
+run_case one-pr-verified "$(one_pr 12 feature/n "$N_SHA")
+$RUNS_OK" QUEUE_GIT_URL="$REMOTE1" QUEUE_ONE_PR=1 FAKE_VERSION="staging of $REMOTE1"
+check "exits 0" exits 0
+check "labels it verified" called '^POST repos/acme/shop/issues/12/labels labels\[\]=staging-verified'
+check "does not fail it" not_called 'labels\[\]=staging-failed'
+end_case
+
+# The site answers, with another build: a new version that is not this merge
+# (nor contains it) is not a deploy of it.
+git -C "$REMOTE1" update-ref refs/heads/staging "$ST1"
+run_case one-pr-other-build "$(one_pr 12 feature/n "$N_SHA")
+$RUNS_OK" QUEUE_GIT_URL="$REMOTE1" QUEUE_ONE_PR=1 FAKE_VERSION=cd48ed667f94
+check "exits 1 (paused)" exits 1
+check "fails it at the deploy" said "did not serve the merge"
+check "not verified" not_called 'labels\[\]=staging-verified'
+end_case
+
+# Already on staging and tested again: the site must still be serving it.
+s1 fetch -q "$REMOTE1" staging; s1 switch -q --detach "$ST1"; s1 merge -q --no-ff -m "n on staging" feature/n
+s1 push -q -f "$REMOTE1" HEAD:staging
+run_case one-pr-again-not-deployed "$(one_pr 12 feature/n "$N_SHA")
+$RUNS_OK" QUEUE_GIT_URL="$REMOTE1" QUEUE_ONE_PR=1 FAKE_VERSION="${ST1:0:12}"
+check "tests it without a new merge" called 'is already on `staging`'
+check "fails it at the deploy" said "did not serve the merge"
+end_case
+run_case one-pr-again "$(one_pr 12 feature/n "$N_SHA")
+$RUNS_OK" QUEUE_GIT_URL="$REMOTE1" QUEUE_ONE_PR=1 FAKE_VERSION="staging of $REMOTE1"
+check "exits 0" exits 0
+check "labels it verified" called '^POST repos/acme/shop/issues/12/labels labels\[\]=staging-verified'
 end_case
 
 run_case one-pr-conflict "$(one_pr 13 feature/c "$C_SHA")" QUEUE_GIT_URL="$REMOTE1" QUEUE_ONE_PR=1

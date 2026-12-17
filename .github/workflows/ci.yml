@@ -46,6 +46,9 @@ jobs:
           BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
 
+      - name: Post-deploy check script tests
+        run: bash scripts/release/post-deploy-check.test.sh
+
       # The staging queue's error handling against a fake gh: a few seconds,
       # no npm install, so it rides along here instead of in a job of its own.
       - name: Staging queue script tests
