@@ -11,7 +11,7 @@ Audit: [DELIVERY_FEE_AUDIT.md](DELIVERY_FEE_AUDIT.md). Tests: [TESTING_REPORT_DE
 | Cart + checkout | `cart.ts` (`priceLines`), `orders.ts` (`checkout`): group fee, platform fee, 15-minute quote (`cart_fee_quotes`), fee row `order_delivery_fees` |
 | Delivery money at DELIVERED | `delivery-fee-settlement.ts`, called from `recordOrderFinancials` |
 | Shop's choice amounts | `delivery-fee-choices.ts`, API `GET /api/orders/[id]/delivery-choices` |
-| Tables | migration `0254_delivery_groups.sql` (rollback `scripts/rollback-0254-delivery-groups.sql`), `0255_delivery_fee_slabs.sql` (rollback `scripts/rollback-0255-delivery-fee-slabs.sql`) |
+| Tables | migration `0254_delivery_groups.sql` (rollback `scripts/rollback-0254-delivery-groups.sql`), `0255_delivery_fee_slabs.sql` (rollback `scripts/rollback-0255-delivery-fee-slabs.sql`), `0256_delivery_gst_from_shop.sql` (rollback `scripts/rollback-0256-delivery-gst-from-shop.sql`) |
 
 Defaults taken (change on request): platform fee **per order**; the group's fee by order value replaces the shop's own fee and free-above threshold for new orders (the shop page shows it); pickup at the shop pays no delivery fee; platform fee and delivery margin are kept in `order_delivery_fees` (the finance ledger has no platform-fee entry type yet).
 
@@ -38,6 +38,18 @@ Defaults taken (change on request):
 * The quote keeps its slabs for 15 minutes, and the fee follows the cart's value by them.
 * The cart sends the total on the customer's screen. If the server's total differs (the delivery price or the cart changed), nothing is ordered and the new total is shown.
 * Shop delivers a small order itself: it receives the fee the customer paid, as in the other slabs.
+
+## GST on delivery, paid by the shop (owner, 17-Dec-2026)
+
+The customer pays a plain ₹40 with GST inside. The GST GoKesari owes on it is recovered **from the shop**, on top of its share. Setting `deliveryFees.recoverDeliveryGst` (Admin → Settings → Rules), default **OFF**.
+
+* **Amount:** what billing v2 records as GoKesari's s.9(5) GST on the fee (`order_money_flows`), so the shop is never charged a GST that GoKesari does not owe. It needs the flags `billing_v2` and `delivery_9_5`. The rate is the dated row `GST_S95_LOCAL_DELIVERY` (Admin → Statutory): 5% from 1-Nov-2026, not yet confirmed by the CA.
+* **Shop pays** max(0, trip cost + GST − customer's fee). Example: ₹70 + ₹1.90 − ₹40 = ₹31.90. When the customer's fee already covers the trip and the GST, the shop pays nothing.
+* **Small orders** (customer pays the actual cost): the GST is added to the customer's price, ₹70 → ₹73.50, and the shop pays nothing. With no trip price the flat ₹40 stays as it is.
+* **None is taken** when the shop delivers, on pickup, on free delivery (there is no fee to tax) or when a GST-registered rider delivered.
+* Stored in `order_delivery_fees.delivery_gst_paise` and `shop_delivery_gst_paise` (migration `0256`). It is the government's money, so Admin → Finance shows it on its own and keeps it out of the platform net.
+
+**For the CA before it is switched on:** the 5% rate; whether the GST may be recovered from the shop and how to show it on an invoice to the shop; whether GST is also due on the shop's share (₹30 in the example; nothing is charged on it today); deliveries by a company such as Borzo, which billing v2 treats like an unregistered rider.
 
 ## How the money is booked (at DELIVERED, after the delivery code)
 

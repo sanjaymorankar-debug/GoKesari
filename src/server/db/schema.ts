@@ -14293,6 +14293,9 @@ export const orderDeliveryFees = pgTable(
     actualDeliveryCostPaise: bigint("actual_delivery_cost_paise", { mode: "number" }),
     shopSharePaise: bigint("shop_share_paise", { mode: "number" }),
     gokesariDeliveryMarginPaise: bigint("gokesari_delivery_margin_paise", { mode: "number" }),
+    /** 0256: GST GoKesari owes on the customer's fee, and the part of it the shop pays (null: not recovered). */
+    deliveryGstPaise: bigint("delivery_gst_paise", { mode: "number" }),
+    shopDeliveryGstPaise: bigint("shop_delivery_gst_paise", { mode: "number" }),
     deliveredBy: text("delivered_by", { enum: ["NONE", "SHOP", "GOKESARI_RIDER", "COURIER"] }),
     settledAt: timestamp("settled_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

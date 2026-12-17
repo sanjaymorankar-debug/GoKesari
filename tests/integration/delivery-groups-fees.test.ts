@@ -2,13 +2,13 @@
  * Delivery groups + platform fee + locked quote + delivery settlement (docs/delivery-groups-2026-12).
  */
 import { eq, sql } from "drizzle-orm";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { db } from "@/server/db";
 import { resetMock, setMockBehaviour } from "@/server/delivery/providers/mock";
 import { ownRiderCostPaise } from "@/server/delivery/options";
 import { deliveryBookings, deliveryProviders, deliveryZones } from "@/server/db/hdms-schema";
-import { addresses, auditLogs, cartFeeQuotes, deliveryEarningsConfig, deliveryGroups, deliveryOrders, deliveryPartnerEarnings, featureFlags, financialAdjustments, orderDeliveryFees, orderFinancials, orders, shopProducts, shops } from "@/server/db/schema";
+import { addresses, auditLogs, cartFeeQuotes, deliveryEarningsConfig, deliveryGroups, deliveryOrders, deliveryPartnerEarnings, deliveryPartners, featureFlags, financialAdjustments, orderDeliveryFees, orderFinancials, orderMoneyFlows, orders, shopProducts, shops } from "@/server/db/schema";
 import { addToCart, getCart } from "@/server/services/cart";
 import {
   listUnmappedShops,
@@ -569,5 +569,144 @@ describe("fee by order value", () => {
     const a = await admin();
     await expect(updateGroup("DAILY_NEEDS", { freeAbovePaise: 19_900 }, a)).rejects.toThrow(/above the actual-cost limit/);
     expect(await updateGroup("DAILY_NEEDS", { smallOrderMaxPaise: null, freeAbovePaise: null }, a)).toMatchObject({ smallOrderMaxPaise: null, freeAbovePaise: null });
+  });
+});
+
+/* ------------------------------------------------------------ GST on the delivery fee, from the shop (owner 17-Dec-2026) */
+
+describe("delivery GST recovered from the shop", () => {
+  const flag = async (key: "billing_v2" | "delivery_9_5", enabled: boolean) => {
+    await db.insert(featureFlags).values({ key, enabled }).onConflictDoUpdate({ target: featureFlags.key, set: { enabled } });
+    clearFeatureFlagCache();
+  };
+  beforeEach(async () => {
+    await db.update(deliveryGroups).set({ customerFlatFeePaise: 4000, smallOrderMaxPaise: 19_900, freeAbovePaise: 100_000 });
+    await flag("billing_v2", true);
+    await flag("delivery_9_5", true);
+  });
+  afterEach(async () => {
+    await flag("billing_v2", false);
+    await flag("delivery_9_5", false);
+  });
+
+  /** An order of `items` paise placed under the rule, with both places on the map. */
+  async function place(items: number, opts: { recover?: boolean; cod?: boolean; wallet?: number; far?: boolean } = {}) {
+    const a = await admin();
+    await turnOn(a, { recoverDeliveryGst: opts.recover ?? true });
+    if (opts.wallet != null) {
+      await setRule("shopWallet", { enabled: true, minBalancePaise: 0, lowBalanceThresholdPaise: 0 }, a);
+      clearRuleCache();
+    }
+    const s = await setup("GROCERY_KIRANA");
+    await db.update(shopProducts).set({ onlinePricePaise: items }).where(eq(shopProducts.id, s.sp.id));
+    // What a rider earns for the trip (₹70). Quotes before delivery use the default pay plan: ₹20 + ₹8 a km.
+    await db.insert(deliveryEarningsConfig).values({ baseFeePaise: 7000, perKmFeePaise: 0, isActive: true });
+    await db.update(shops).set({ latitude: "18.5500", longitude: "73.9400", codEnabled: true }).where(eq(shops.id, s.shop.id));
+    if (opts.wallet) await applyShopWalletEntry({ shopId: s.shop.id, type: "TOP_UP", amountPaise: opts.wallet, reason: "test", idempotencyKey: `gst-top-${s.shop.id}` });
+    await addToCart(s.customer.id, s.sp.id, 1);
+    const addressId = await deliveryAddressId(s.customer.id);
+    await db.update(addresses).set({ latitude: opts.far ? "18.5900" : "18.5600", longitude: "73.9500" }).where(eq(addresses.id, addressId));
+    const { orders: placed } = await checkout({ userId: s.customer.id, addressId, requestId: `gst-${s.shop.id}`, ...(opts.cod ? { paymentMethod: "COD" as const } : {}) });
+    return { ...s, a, order: placed[0] };
+  }
+  /** Delivered by a courier whose trip cost `cost`. */
+  async function courierDelivers(order: { id: string; shopId: string }, cost: number) {
+    await db.insert(deliveryBookings).values({ orderId: order.id, shopId: order.shopId, channel: "EXTERNAL", status: "DELIVERED", quotedFeePaise: cost, finalFeePaise: cost, idempotencyKey: `gst-${order.id}` });
+    await db.update(orders).set({ status: "DELIVERED" }).where(eq(orders.id, order.id));
+    await recordOrderFinancials(order.id);
+  }
+  const feeRow = async (id: string) => (await db.select().from(orderDeliveryFees).where(eq(orderDeliveryFees.orderId, id)))[0];
+  const gstOwed = async (id: string) => (await db.select().from(orderMoneyFlows).where(eq(orderMoneyFlows.orderId, id)))[0]?.deliveryGstPaise;
+
+  it("₹500 order, ₹70 trip: the shop pays ₹30 + ₹1.90 GST, the customer still ₹40", async () => {
+    const { shop, order } = await place(50_000);
+    expect(order.deliveryFeePaise).toBe(4000);
+    await courierDelivers(order, 7000);
+    expect(await gstOwed(order.id)).toBe(190); // 5% inside ₹40
+    expect(await feeRow(order.id)).toMatchObject({ shopSharePaise: 3000, deliveryGstPaise: 190, shopDeliveryGstPaise: 190, gokesariDeliveryMarginPaise: 0 });
+    const adj = await deliveryAdjustment(order.id);
+    expect(adj).toMatchObject({ amountPaise: -3190 });
+    expect(adj.reason).toContain("GST");
+    const [snap] = await db.select().from(orderFinancials).where(eq(orderFinancials.orderId, order.id));
+    expect((await getShopPendingPayable(shop.id)).netPaise).toBe(50_000 - snap.commissionPaise - 3190);
+    // The GST is the government's: GoKesari's own net is the commission and the platform fee.
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    expect(await getFinanceSummary(day(-1), day(2))).toMatchObject({ shopDeliveryGstPaise: 190, platformNetPaise: snap.commissionPaise + 500 });
+  });
+
+  it("setting off: exactly as before", async () => {
+    const { order } = await place(50_000, { recover: false });
+    await courierDelivers(order, 7000);
+    expect(await feeRow(order.id)).toMatchObject({ shopSharePaise: 3000, deliveryGstPaise: null, shopDeliveryGstPaise: null });
+    expect((await deliveryAdjustment(order.id)).amountPaise).toBe(-3000);
+  });
+
+  it.each(["billing_v2", "delivery_9_5"] as const)("%s off: GoKesari owes no GST, so none is taken", async (key) => {
+    await flag(key, false);
+    const { order } = await place(50_000);
+    await courierDelivers(order, 7000);
+    expect(await feeRow(order.id)).toMatchObject({ deliveryGstPaise: 0, shopDeliveryGstPaise: 0 });
+    expect((await deliveryAdjustment(order.id)).amountPaise).toBe(-3000);
+  });
+
+  it("a GST-registered rider pays his own GST: none is taken from the shop", async () => {
+    const { order } = await place(50_000);
+    await db.update(orders).set({ status: "OUT_FOR_DELIVERY" }).where(eq(orders.id, order.id));
+    const riderUser = await createUser({ role: "DELIVERY_PARTNER" });
+    const rider = await createDeliveryPartner(riderUser.id);
+    await db.update(deliveryPartners).set({ gstRegistered: true }).where(eq(deliveryPartners.id, rider.id));
+    const [job] = await db.insert(deliveryOrders).values({ orderId: order.id, deliveryPartnerId: rider.id, status: "PICKED_UP", pickedUpAt: new Date() }).returning();
+    await markDelivered(job.id, { id: riderUser.id, role: "DELIVERY_PARTNER" });
+    const fee = await feeRow(order.id);
+    expect(fee).toMatchObject({ deliveredBy: "GOKESARI_RIDER", deliveryGstPaise: 0, shopDeliveryGstPaise: 0 });
+    expect((await deliveryAdjustment(order.id)).amountPaise).toBe(-fee.shopSharePaise!);
+  });
+
+  it("free delivery: no fee, so no GST on it; the shop delivering itself pays none", async () => {
+    const free = await place(120_000);
+    await courierDelivers(free.order, 7000);
+    expect(await feeRow(free.order.id)).toMatchObject({ shopSharePaise: 7000, deliveryGstPaise: 0, shopDeliveryGstPaise: 0 });
+    const own = await place(50_000);
+    await db.update(orders).set({ status: "OUT_FOR_DELIVERY" }).where(eq(orders.id, own.order.id));
+    await updateOrderStatus(own.order.id, "DELIVERED", own.a);
+    expect(await feeRow(own.order.id)).toMatchObject({ deliveredBy: "SHOP", deliveryGstPaise: 0, shopDeliveryGstPaise: 0 });
+    expect((await deliveryAdjustment(own.order.id)).amountPaise).toBe(4000);
+  });
+
+  it("small order: the customer's price has the GST in it, and the shop pays nothing", async () => {
+    const { order } = await place(10_000);
+    expect(order.deliveryFeePaise).toBe(3780); // the default rider plan's ₹36 for this trip + 5%
+    await courierDelivers(order, 3600);
+    expect(await gstOwed(order.id)).toBe(180);
+    expect(await feeRow(order.id)).toMatchObject({ shopSharePaise: 0, deliveryGstPaise: 180, shopDeliveryGstPaise: 0, gokesariDeliveryMarginPaise: 0 });
+    expect(await deliveryAdjustment(order.id)).toBeUndefined();
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    const [snap] = await db.select().from(orderFinancials).where(eq(orderFinancials.orderId, order.id));
+    expect((await getFinanceSummary(day(-1), day(2))).platformNetPaise).toBe(snap.commissionPaise + 500);
+  });
+
+  it("COD with the shop wallet: share and GST leave the wallet once; the net is the same", async () => {
+    const { shop, order } = await place(50_000, { cod: true, wallet: 100_000 });
+    await db.update(orders).set({ status: "OUT_FOR_DELIVERY" }).where(eq(orders.id, order.id));
+    const riderUser = await createUser({ role: "DELIVERY_PARTNER" });
+    const rider = await createDeliveryPartner(riderUser.id);
+    const [job] = await db.insert(deliveryOrders).values({ orderId: order.id, deliveryPartnerId: rider.id, status: "PICKED_UP", pickedUpAt: new Date() }).returning();
+    await markDelivered(job.id, { id: riderUser.id, role: "DELIVERY_PARTNER" }, undefined, true);
+    const fee = await feeRow(order.id);
+    expect(fee.shopDeliveryGstPaise).toBe(190);
+    const [snap] = await db.select().from(orderFinancials).where(eq(orderFinancials.orderId, order.id));
+    expect(snap.shopDeliveryChargePaise).toBe(fee.shopSharePaise! + 190);
+    expect(await getShopWalletBalance(shop.id)).toBe(100_000 - snap.commissionPaise - fee.shopSharePaise! - 190);
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    expect((await getFinanceSummary(day(-1), day(2))).platformNetPaise).toBe(snap.commissionPaise + 500);
+  });
+
+  it("the shop sees the GST before it chooses", async () => {
+    const { order } = await place(50_000, { far: true });
+    const view = (await getShopDeliveryChoices(order.id))!;
+    expect(view.actualCostPaise).toBeGreaterThan(4000);
+    const g = view.choices.find((c) => c.option === "GOKESARI_DELIVERY")!;
+    expect(g.shopPaysPaise).toBe(view.actualCostPaise! - 4000 + 190);
+    expect(g.label).toContain("+ GST on delivery ₹1.90 = you pay");
   });
 });

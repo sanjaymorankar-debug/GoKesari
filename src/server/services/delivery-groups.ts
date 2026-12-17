@@ -5,12 +5,13 @@
  */
 import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 
-import { customerDeliveryFee, type FeeRates, type FeeSlab } from "@/lib/delivery-fee-calc";
+import { customerDeliveryFee, withDeliveryGst, type FeeRates, type FeeSlab } from "@/lib/delivery-fee-calc";
 import { notFound, validationFailed } from "@/lib/errors";
 import { db, type DbClient } from "@/server/db";
 import { cartFeeQuotes, deliveryGroupShopOverrides, deliveryGroupShopTypes, deliveryGroups, orderDeliveryFees, shops, type DeliveryGroup, type UserRole } from "@/server/db/schema";
 import { AUDIT_ACTIONS, recordAudit } from "@/server/services/audit";
 import { dropKey, estimateDeliveryCost, type DropPoint } from "@/server/services/delivery-cost-estimate";
+import { recoveredDeliveryGstRateBp } from "@/server/services/delivery-fee-gst";
 import { getRule } from "@/server/services/settings";
 
 export const FALLBACK_GROUP_ID = "DAILY_NEEDS";
@@ -290,7 +291,9 @@ export async function quotedFees(
   let quotedKey = actual != null ? (live?.dropKey ?? null) : null;
   let fees = priceFees(base, delivers, subtotalPaise, actual);
   if (fees.pending && opts.drop && key) {
-    actual = (await estimateDeliveryCost(shopId, opts.drop, subtotalPaise)) ?? base.rates.flatFeePaise;
+    const cost = await estimateDeliveryCost(shopId, opts.drop, subtotalPaise);
+    // The customer pays the trip and, when it is recovered, its GST. The flat fee already includes GST.
+    actual = cost != null ? withDeliveryGst(cost, await recoveredDeliveryGstRateBp(shopId, client, now)) : base.rates.flatFeePaise;
     quotedKey = key;
     fees = priceFees(base, delivers, subtotalPaise, actual);
   }

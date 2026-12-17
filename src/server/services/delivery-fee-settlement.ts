@@ -9,6 +9,9 @@
  *                       its wallet (COD, when the order's commission is wallet-collected) or else its settlement;
  *                       a fee above the cost is GoKesari's margin. Small orders (slab ACTUAL): the customer paid the
  *                       quoted trip, the shop pays nothing and GoKesari keeps or bears any difference
+ *   GST on the fee      with deliveryFees.recoverDeliveryGst: what money-flow.ts booked as GoKesari's s.9(5) GST is a cost
+ *                       of the trip, so the shop pays max(0, actual + GST − customer fee). Small orders: the customer's
+ *                       price included it
  *   settlement part     a PENDING SHOP_ADJUSTMENT, which both the weekly settlement and the payout cycle pay out;
  *                       order_financials.shop_payable_paise stays goods − commission
  *   commission          on item value only; the platform fee is GoKesari revenue
@@ -23,11 +26,13 @@ import {
   orderDeliveryFees,
   orderFinancials,
   orderFulfilmentArrangements,
+  orderMoneyFlows,
   orders,
 } from "@/server/db/schema";
 import { orderLedger, type FulfilmentChoice, type OrderLedger } from "@/lib/delivery-fee-calc";
 
 import { postLedger } from "./finance";
+import { getRule } from "./settings";
 
 export interface DeliveryFacts {
   option: FulfilmentChoice;
@@ -76,6 +81,12 @@ export async function settleDeliveryFees(orderId: string, client: DbClient = db)
   // A courier trip with no fee on record: no share and no margin are booked rather than guessed, and the cost stays empty.
   const costUnknown = facts.option === "GOKESARI_DELIVERY" && facts.actualCostPaise == null;
   const option = facts.option;
+  // Recorded just before this, in the same transaction (finance.ts); no row while billing v2 is off.
+  const recover = (await getRule("deliveryFees")).recoverDeliveryGst;
+  const [flow] = recover
+    ? await client.select({ liable: orderMoneyFlows.deliveryGstLiable, gstPaise: orderMoneyFlows.deliveryGstPaise }).from(orderMoneyFlows).where(eq(orderMoneyFlows.orderId, orderId))
+    : [];
+  const deliveryGstPaise = option === "GOKESARI_DELIVERY" && !costUnknown && flow?.liable === "GOKESARI_S95" ? flow.gstPaise : 0;
   const ledger = orderLedger({
     itemsPaise: snap.goodsPaise,
     commissionBp: snap.commissionRateBp,
@@ -86,12 +97,13 @@ export async function settleDeliveryFees(orderId: string, client: DbClient = db)
     actualCostPaise: costUnknown ? fee.customerDeliveryFeePaise : facts.actualCostPaise,
     courier: facts.courier,
     customerPaysActual: fee.feeSlab === "ACTUAL",
+    deliveryGstPaise,
   });
 
   const creditPaise = ledger.shopDeliveryCreditPaise + ledger.shopCashCollectedPaise;
   // The wallet is only charged for orders whose commission it pays (shop-wallet.ts).
   const fromWallet = snap.commissionCollection === "SHOP_WALLET" ? ledger.shopShareFromWalletPaise : 0;
-  const fromSettlement = ledger.shopSharePaise - fromWallet;
+  const fromSettlement = ledger.shopSharePaise + ledger.shopGstPaise - fromWallet;
 
   // Replaces the old per-trip delivery charge for these orders.
   await client.update(orderFinancials).set({ shopDeliveryChargePaise: fromWallet }).where(eq(orderFinancials.orderId, orderId));
@@ -107,7 +119,7 @@ export async function settleDeliveryFees(orderId: string, client: DbClient = db)
         shopId: order.shopId,
         orderId,
         amountPaise: settlementPaise,
-        reason: settlementPaise > 0 ? `Delivery fee for your own delivery of order ${order.orderNumber}` : `Your share of GoKesari delivery for order ${order.orderNumber}`,
+        reason: settlementPaise > 0 ? `Delivery fee for your own delivery of order ${order.orderNumber}` : `Your share of GoKesari delivery${ledger.shopGstPaise > 0 ? " with GST on the delivery fee" : ""} for order ${order.orderNumber}`,
         idempotencyKey: `delivery-fees:${orderId}`,
       })
       .onConflictDoNothing();
@@ -121,6 +133,8 @@ export async function settleDeliveryFees(orderId: string, client: DbClient = db)
       actualDeliveryCostPaise: costUnknown ? null : ledger.actualDeliveryCostPaise,
       shopSharePaise: ledger.shopSharePaise,
       gokesariDeliveryMarginPaise: ledger.gokesariDeliveryMarginPaise,
+      deliveryGstPaise: recover ? ledger.deliveryGstPaise : null,
+      shopDeliveryGstPaise: recover ? ledger.shopGstPaise : null,
       deliveredBy: ledger.deliveredBy,
       settledAt: new Date(),
       updatedAt: new Date(),

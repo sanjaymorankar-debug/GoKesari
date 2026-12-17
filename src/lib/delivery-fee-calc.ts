@@ -7,6 +7,8 @@
  *                 + platform fee (flat, every order) + tax added on top (existing logic, 0 today).
  * Shop pays (GoKesari delivery only): share = max(0, actual delivery cost − customer delivery fee).
  *   actual < fee  → the difference is GoKesari's delivery margin (ledgered).
+ * GST on delivery (owner 17-Dec-2026, when recovered): the GST GoKesari owes on the customer's fee counts as a cost of
+ *   the trip, so the shop pays max(0, actual + GST − fee). On a small order the customer's price already includes it.
  * Commission is on ITEM value only. The platform fee is GoKesari revenue, never shared.
  */
 
@@ -129,20 +131,31 @@ export function amountsToCharge(locked: LockedQuote | null, fresh: CustomerCharg
 export interface ShopShare {
   /** What the shop pays towards the delivery. */
   sharePaise: number;
-  /** Customer fee above the actual cost: stays with GoKesari. Below 0 only for a small order (customerPaysActual). */
+  /** GST on the customer's fee that the shop pays on top of its share (0 unless it is recovered). */
+  shopGstPaise: number;
+  /** Customer fee above the actual cost (and the recovered GST): stays with GoKesari. Below 0 only for a small order (customerPaysActual). */
   gokesariMarginPaise: number;
 }
 
 /**
  * `customerPaysActual` (slab ACTUAL): the customer paid the price quoted at checkout, so the shop never pays; a trip
  * that ends up dearer or cheaper than its quote is GoKesari's difference.
+ * `deliveryGstPaise`: the GST GoKesari owes on the customer's fee, when it is recovered; 0 otherwise.
  */
-export function shopShare(actualCostPaise: number, customerFeePaise: number, customerPaysActual = false): ShopShare {
+export function shopShare(actualCostPaise: number, customerFeePaise: number, customerPaysActual = false, deliveryGstPaise = 0): ShopShare {
   const actual = whole(actualCostPaise, "actualCostPaise");
   const fee = whole(customerFeePaise, "customerFeePaise");
-  if (customerPaysActual) return { sharePaise: 0, gokesariMarginPaise: fee - actual };
-  return { sharePaise: Math.max(0, actual - fee), gokesariMarginPaise: Math.max(0, fee - actual) };
+  const gst = whole(deliveryGstPaise, "deliveryGstPaise");
+  if (customerPaysActual) return { sharePaise: 0, shopGstPaise: 0, gokesariMarginPaise: fee - actual - gst };
+  const sharePaise = Math.max(0, actual - fee);
+  return { sharePaise, shopGstPaise: Math.max(0, actual + gst - fee) - sharePaise, gokesariMarginPaise: Math.max(0, fee - actual - gst) };
 }
+
+/** The GST inside a tax-inclusive delivery fee. */
+export const gstInsideFee = (feePaise: number, rateBp: number): number => feePaise - Math.round((feePaise * 10_000) / (10_000 + rateBp));
+
+/** A trip's cost with its GST on top: what a small order's customer pays when the GST is recovered. */
+export const withDeliveryGst = (costPaise: number, rateBp: number | null): number => (rateBp ? Math.round((costPaise * (10_000 + rateBp)) / 10_000) : costPaise);
 
 export interface FulfilmentChoiceView {
   option: FulfilmentChoice;
@@ -168,6 +181,8 @@ export function fulfilmentChoices(input: {
   paymentMethod: PaymentMethodKind;
   hasDeliveryAddress: boolean;
   customerPaysActual?: boolean;
+  /** GST on the customer's fee to recover if GoKesari delivers. */
+  deliveryGstPaise?: number;
 }): FulfilmentChoiceView[] {
   const { customerFeePaise, actualCostPaise } = input;
   const out: FulfilmentChoiceView[] = [
@@ -185,20 +200,21 @@ export function fulfilmentChoices(input: {
     out.push({ option: "GOKESARI_DELIVERY", label: "GoKesari delivery: price not available yet", shopReceivesPaise: 0, shopPaysPaise: 0, enabled: false, disabledReason: "No delivery quote for this address yet." });
     return out;
   }
-  const { sharePaise } = shopShare(actualCostPaise, customerFeePaise, input.customerPaysActual);
-  const short = sharePaise > 0 && input.walletBalancePaise - sharePaise < input.minWalletBalancePaise;
+  const { sharePaise, shopGstPaise } = shopShare(actualCostPaise, customerFeePaise, input.customerPaysActual, input.deliveryGstPaise);
+  const paysPaise = sharePaise + shopGstPaise;
+  const short = paysPaise > 0 && input.walletBalancePaise - paysPaise < input.minWalletBalancePaise;
   out.push({
     option: "GOKESARI_DELIVERY",
     label: input.customerPaysActual
       ? `GoKesari delivery: the customer paid the delivery cost (${rupees(customerFeePaise)}) = you pay ₹0`
-      : `GoKesari delivery: actual ${rupees(actualCostPaise)} − customer paid ${rupees(customerFeePaise)} = you pay ${rupees(sharePaise)}`,
+      : `GoKesari delivery: actual ${rupees(actualCostPaise)} − customer paid ${rupees(customerFeePaise)}${shopGstPaise > 0 ? ` + GST on delivery ${rupees(input.deliveryGstPaise ?? 0)}` : ""} = you pay ${rupees(paysPaise)}`,
     shopReceivesPaise: 0,
-    shopPaysPaise: sharePaise,
+    shopPaysPaise: paysPaise,
     enabled: input.hasDeliveryAddress && !short,
     disabledReason: !input.hasDeliveryAddress
       ? "This order has no delivery address."
       : short
-        ? `Your wallet (${rupees(input.walletBalancePaise)}) cannot cover your ${rupees(sharePaise)} share. Top up, use your own delivery, or choose pickup.`
+        ? `Your wallet (${rupees(input.walletBalancePaise)}) cannot cover your ${rupees(paysPaise)} share. Top up, use your own delivery, or choose pickup.`
         : null,
   });
   return out;
@@ -220,6 +236,8 @@ export interface OrderLedgerInput {
   courier?: boolean;
   /** Slab ACTUAL: the shop pays no share. */
   customerPaysActual?: boolean;
+  /** GoKesari delivery: the GST GoKesari owes on the customer's fee, when it is recovered from the shop. */
+  deliveryGstPaise?: number;
 }
 
 export interface OrderLedger {
@@ -229,6 +247,9 @@ export interface OrderLedger {
   platformFeePaise: number;
   actualDeliveryCostPaise: number;
   shopSharePaise: number;
+  /** GST on the customer's fee: all of it, and the part the shop pays. */
+  deliveryGstPaise: number;
+  shopGstPaise: number;
   gokesariDeliveryMarginPaise: number;
   deliveredBy: DeliveredBy;
   /** Paid to the rider / courier when the delivery OTP is entered. */
@@ -237,7 +258,7 @@ export interface OrderLedger {
   shopDeliveryCreditPaise: number;
   /** Cash the shop's delivery person keeps (own delivery, COD). */
   shopCashCollectedPaise: number;
-  /** Shop share taken from settlement (online) … */
+  /** Shop share (with its GST) taken from settlement (online) … */
   shopShareFromSettlementPaise: number;
   /** … or from the shop wallet (COD). */
   shopShareFromWalletPaise: number;
@@ -263,6 +284,8 @@ export function orderLedger(input: OrderLedgerInput): OrderLedger {
   const none = {
     actualDeliveryCostPaise: 0,
     shopSharePaise: 0,
+    deliveryGstPaise: 0,
+    shopGstPaise: 0,
     gokesariDeliveryMarginPaise: 0,
     riderPayoutPaise: 0,
     shopDeliveryCreditPaise: 0,
@@ -286,19 +309,22 @@ export function orderLedger(input: OrderLedgerInput): OrderLedger {
     };
   }
   if (input.actualCostPaise == null) throw new RangeError("GoKesari delivery needs the actual delivery cost");
-  const { sharePaise, gokesariMarginPaise } = shopShare(input.actualCostPaise, input.customerFeePaise, input.customerPaysActual);
+  const { sharePaise, shopGstPaise, gokesariMarginPaise } = shopShare(input.actualCostPaise, input.customerFeePaise, input.customerPaysActual, input.deliveryGstPaise);
+  const shopPaysPaise = sharePaise + shopGstPaise;
   return {
     ...base,
     ...none,
     actualDeliveryCostPaise: input.actualCostPaise,
     shopSharePaise: sharePaise,
+    deliveryGstPaise: input.deliveryGstPaise ?? 0,
+    shopGstPaise,
     gokesariDeliveryMarginPaise: gokesariMarginPaise,
     deliveredBy: input.courier ? "COURIER" : "GOKESARI_RIDER",
     // The rider/courier is paid the actual cost (= customer fee + shop share, or less when the fee is higher).
     riderPayoutPaise: input.actualCostPaise,
-    shopShareFromSettlementPaise: online ? sharePaise : 0,
-    shopShareFromWalletPaise: online ? 0 : sharePaise,
-    shopSettlementPaise: online ? goodsToShop - sharePaise : 0,
+    shopShareFromSettlementPaise: online ? shopPaysPaise : 0,
+    shopShareFromWalletPaise: online ? 0 : shopPaysPaise,
+    shopSettlementPaise: online ? goodsToShop - shopPaysPaise : 0,
     gokesariRevenuePaise: commissionPaise + input.platformFeePaise + gokesariMarginPaise,
   };
 }

@@ -80,3 +80,19 @@ No page was wider than the screen and no page raised a script error. Fixed: the 
 In a local browser (390 px): ₹150 cart ₹36 near, ₹56 at a farther address, ₹300 → ₹40, ₹1,050 → Free; a ₹211 order was charged ₹211; no sideways overflow; the shop page names the three steps; a change in the admin page is saved and logged.
 
 Not tested yet: test.gokesari.com, a real delivery partner's quote before the order, an installed app on a phone.
+
+## GST on delivery, paid by the shop (17-Dec-2026, local)
+
+60 related test files: 1,013 tests, all passing (three of the new tests first failed on their own setup and were corrected; the code did not change). New: 9 integration cases and the unit cases in `delivery-fee-calc.test.ts`.
+
+| Checked | Result |
+|---|---|
+| ₹500 order, ₹70 trip: customer ₹40, shop ₹30 + ₹1.90; every paisa accounted for | pass |
+| Setting off, or `billing_v2` / `delivery_9_5` off: nothing taken | pass |
+| GST-registered rider, own delivery, pickup, free delivery: nothing taken | pass |
+| Small order: ₹36 trip → customer ₹37.80, shop ₹0 | pass |
+| COD from the shop wallet: share and GST leave once | pass |
+| Admin platform net leaves the GST out | pass |
+| The shop sees the GST, and the wallet must cover it, before it chooses | pass |
+
+Not tested yet: the screens in a browser, test.gokesari.com, a weekly settlement end to end.
