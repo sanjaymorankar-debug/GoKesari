@@ -545,6 +545,15 @@ check "fails it at the deploy" said "did not serve the merge"
 check "not verified" not_called 'labels\[\]=staging-verified'
 end_case
 
+# Nothing answers: it says so, not that another build is serving.
+git -C "$REMOTE1" update-ref refs/heads/staging "$ST1"
+run_case one-pr-no-answer "$(one_pr 12 feature/n "$N_SHA")
+$RUNS_OK" QUEUE_GIT_URL="$REMOTE1" QUEUE_ONE_PR=1 FAKE_VERSION=
+check "exits 1 (paused)" exits 1
+check "says nothing answered" said "no answer from"
+check "not verified" not_called 'labels\[\]=staging-verified'
+end_case
+
 # Already on staging and tested again: the site must still be serving it.
 s1 fetch -q "$REMOTE1" staging; s1 switch -q --detach "$ST1"; s1 merge -q --no-ff -m "n on staging" feature/n
 s1 push -q -f "$REMOTE1" HEAD:staging
