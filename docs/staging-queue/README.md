@@ -399,7 +399,10 @@ therefore uses a personal token:
      **read and write** (since 12-Dec-2026: the `staging-queue/verified`
      status on a verified PR; until it has write, the run warns and the
      production gate reads the mark at the end of the queue's comment
-     instead) (Metadata read is added automatically).
+     instead), **Workflows** **read and write** (since 17-Dec-2026: GitHub
+     refuses any push that changes a file in `.github/workflows/` from a token
+     without it, so such a PR, e.g. #883, could not be merged into staging)
+     (Metadata read is added automatically).
    - Expiry: up to 1 year; note the date.
 2. Repository → Settings → Secrets and variables → Actions → New repository
    secret: name **`STAGING_QUEUE_TOKEN`**, value the token.
@@ -408,6 +411,13 @@ Without the secret every run stops with a warning and changes nothing. With a
 token that cannot write (expired, or read-only permissions) every run fails at
 its first step with "STAGING_QUEUE_TOKEN cannot write to …" or "… has no write
 access …": renew the token with the permissions above and update the secret.
+A token without **Workflows** read and write leaves every PR that changes
+`.github/workflows/` queued, with "#N left queued: could not push it to staging —
+the PR changes a file in .github/workflows/ and STAGING_QUEUE_TOKEN lacks the
+Workflows (read and write) permission" in the run's summary. To fix it, edit the
+token (GitHub → Settings → Developer settings → Fine-grained tokens → the token →
+Edit → Repository permissions → Workflows: Read and write). The token's value stays
+the same, so the secret needs no change.
 
 ## Tests
 
