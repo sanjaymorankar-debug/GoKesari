@@ -13,7 +13,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { shrinkImage } from "@/components/image-uploader";
+import { jpegName, shrinkImage } from "@/components/image-uploader";
 import { SafeImage } from "@/components/safe-image";
 import { Alert, Badge, Button, Card, Field, inputClass } from "@/components/ui";
 import type { ListingMediaView } from "@/server/services/shop-media";
@@ -115,13 +115,20 @@ export function ShopProductMediaEditor({ shopId, initial }: { shopId: string; in
     for (const file of list.slice(0, room)) {
       const key = `${file.name}-${file.size}-${Math.random()}`;
       setUploads((u) => [...u, { key, name: file.name, progress: 0, error: null }]);
-      const blob = await shrinkImage(file);
+      let blob: Blob;
+      try {
+        blob = await shrinkImage(file);
+      } catch (caught) {
+        const message = caught instanceof Error ? caught.message : "Could not read this photo.";
+        setUploads((u) => u.map((x) => (x.key === key ? { ...x, error: message } : x)));
+        continue;
+      }
       if (blob.size > maxUploadBytes) {
         setUploads((u) => u.map((x) => (x.key === key ? { ...x, error: `Larger than ${Math.round(maxUploadBytes / (1024 * 1024))} MB.` } : x)));
         continue;
       }
       const form = new FormData();
-      form.append("file", blob, file.name);
+      form.append("file", blob, blob === file ? file.name : jpegName(file.name));
       const res = await postWithProgress(`${base}/photos`, form, (p) =>
         setUploads((u) => u.map((x) => (x.key === key ? { ...x, progress: p } : x))),
       );
@@ -379,7 +386,7 @@ export function ShopProductMediaEditor({ shopId, initial }: { shopId: string; in
             <input
               ref={gallery}
               type="file"
-              accept="image/jpeg,image/png,image/webp"
+              accept="image/*"
               multiple
               className="hidden"
               onChange={(e) => addFiles(e.target.files)}
@@ -394,7 +401,7 @@ export function ShopProductMediaEditor({ shopId, initial }: { shopId: string; in
           watermarks or other websites&apos; logos. Your approved photo replaces GoKesari&apos;s sample picture for your customers.
         </p>
         <p className="text-xs text-ink-500">
-          JPG, PNG or WebP, up to {Math.round(maxUploadBytes / (1024 * 1024))} MB each. Location and camera details are removed from every photo.
+          JPG, PNG, WebP or a phone photo, up to {Math.round(maxUploadBytes / (1024 * 1024))} MB each. Location and camera details are removed from every photo.
         </p>
       </section>
 
