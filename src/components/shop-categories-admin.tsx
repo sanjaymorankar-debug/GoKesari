@@ -29,6 +29,11 @@ export interface CategoryRow {
   groupName: string | null;
   status: string;
   shopCount: number;
+  /** The type behind the category (0256: type and category are one thing). */
+  isFood: boolean;
+  standardGoods: string[];
+  /** Built-in categories' food licence rule and goods are code and cannot change here. */
+  builtIn: boolean;
 }
 export interface UncategorisedShop {
   id: string;
@@ -43,7 +48,12 @@ interface CategoryDraft {
   description: string;
   groupName: string;
   status: "ACTIVE" | "INACTIVE";
+  isFood: boolean;
+  /** Standard goods, comma separated. */
+  goods: string;
 }
+
+const goodsList = (text: string) => text.split(",").map((g) => g.trim()).filter(Boolean);
 
 /** Operations view: create / rename / activate categories, see who uses each, and complete uncategorised shops. */
 export function ShopCategoriesAdmin({
@@ -115,11 +125,12 @@ const CATEGORY_PAGE = 8;
 
 function CreateCategory() {
   const router = useRouter();
-  const empty = { name: "", description: "", groupName: "" };
+  const empty = { name: "", description: "", groupName: "", isFood: false, goods: "" };
   const [draft, setDraft] = useState(empty);
 
   const trimmedName = draft.name.trim();
-  const dirty = draft.name !== empty.name || draft.description !== empty.description || draft.groupName !== empty.groupName;
+  const dirty =
+    draft.name !== empty.name || draft.description !== empty.description || draft.groupName !== empty.groupName || draft.isFood || draft.goods !== "";
   const clientError = dirty && trimmedName.length > 0 && trimmedName.length < 2 ? "A category name needs at least 2 characters." : null;
 
   const save = useSaveChanges({
@@ -130,6 +141,8 @@ function CreateCategory() {
         name: trimmedName,
         description: draft.description.trim() || null,
         groupName: draft.groupName.trim() || null,
+        isFood: draft.isFood,
+        standardGoods: goodsList(draft.goods),
       });
       setDraft(empty);
       router.refresh();
@@ -166,7 +179,18 @@ function CreateCategory() {
               onChange={(e) => setDraft((d) => ({ ...d, groupName: e.target.value }))}
             />
           </Field>
+          <Field label="Standard goods (optional)" hint="What shops in this category usually sell, comma separated. Used for product suggestions.">
+            <input
+              className={inputClass}
+              value={draft.goods}
+              onChange={(e) => setDraft((d) => ({ ...d, goods: e.target.value }))}
+            />
+          </Field>
         </div>
+        <label className="flex items-center gap-2 text-sm text-ink-700">
+          <input type="checkbox" checked={draft.isFood} onChange={(e) => setDraft((d) => ({ ...d, isFood: e.target.checked }))} />
+          Food business — shops in this category need an FSSAI licence
+        </label>
         {clientError ? <Alert tone="danger">{clientError}</Alert> : null}
         <SaveChangesBar
           state={save}
@@ -187,6 +211,8 @@ function CategoryEditRow({ category }: { category: CategoryRow }) {
     description: category.description ?? "",
     groupName: category.groupName ?? "",
     status: category.status === "ACTIVE" ? "ACTIVE" : "INACTIVE",
+    isFood: category.isFood,
+    goods: category.standardGoods.join(", "),
   };
   const [baseline, setBaseline] = useState(initial);
   const [draft, setDraft] = useState(initial);
@@ -200,7 +226,9 @@ function CategoryEditRow({ category }: { category: CategoryRow }) {
     draft.name !== baseline.name ||
     draft.description !== baseline.description ||
     draft.groupName !== baseline.groupName ||
-    draft.status !== baseline.status;
+    draft.status !== baseline.status ||
+    draft.isFood !== baseline.isFood ||
+    draft.goods !== baseline.goods;
 
   const clientError =
     trimmedName.length < 2 || trimmedName.length > 80 ? "A category name needs 2–80 characters." : null;
@@ -227,6 +255,7 @@ function CategoryEditRow({ category }: { category: CategoryRow }) {
         description: draft.description.trim() || null,
         groupName: draft.groupName.trim() || null,
         status: draft.status,
+        ...(category.builtIn ? {} : { isFood: draft.isFood, standardGoods: goodsList(draft.goods) }),
       });
       const settled = { ...draft, name: trimmedName };
       setBaseline(settled);
@@ -257,6 +286,7 @@ function CategoryEditRow({ category }: { category: CategoryRow }) {
         <span>
           <span className="font-medium text-ink-900">{baseline.name}</span>{" "}
           <Badge tone={baseline.status === "ACTIVE" ? "success" : "neutral"}>{baseline.status.toLowerCase()}</Badge>
+          {baseline.isFood ? <Badge tone="warning">FSSAI</Badge> : null}
           {baseline.groupName ? <span className="ml-2 text-xs text-ink-500">· {baseline.groupName}</span> : null}
           {baseline.description ? <span className="ml-2 text-ink-500">{baseline.description}</span> : null}
         </span>
@@ -309,7 +339,25 @@ function CategoryEditRow({ category }: { category: CategoryRow }) {
                 aria-label="Group"
               />
             </Field>
+            <Field label="Standard goods" hint={category.builtIn ? "Built-in category: fixed." : "Comma separated."}>
+              <input
+                className={inputClass}
+                value={draft.goods}
+                disabled={category.builtIn}
+                onChange={(e) => setDraft((d) => ({ ...d, goods: e.target.value }))}
+                aria-label="Standard goods"
+              />
+            </Field>
           </div>
+          <label className="flex items-center gap-2 text-sm text-ink-700">
+            <input
+              type="checkbox"
+              checked={draft.isFood}
+              disabled={category.builtIn}
+              onChange={(e) => setDraft((d) => ({ ...d, isFood: e.target.checked }))}
+            />
+            Food business — needs an FSSAI licence{category.builtIn ? " (built-in: fixed)" : ""}
+          </label>
           <label className="flex items-center gap-2 text-sm text-ink-700">
             <input
               type="checkbox"
@@ -356,5 +404,7 @@ function describeCategoryChange(before: CategoryDraft, after: CategoryDraft): st
   if (before.status !== after.status) parts.push(after.status === "ACTIVE" ? "activated" : "deactivated");
   if (before.description !== after.description) parts.push("description changed");
   if (before.groupName !== after.groupName) parts.push(`group: ${after.groupName || "Shops and stores"}`);
+  if (before.isFood !== after.isFood) parts.push(after.isFood ? "needs FSSAI" : "no FSSAI");
+  if (before.goods !== after.goods) parts.push("standard goods changed");
   return `Category updated: ${parts.length > 0 ? parts.join(", ") : after.name}`;
 }

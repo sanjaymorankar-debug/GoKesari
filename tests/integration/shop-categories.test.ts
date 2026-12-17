@@ -3,7 +3,7 @@
  * uncategorised flagging, independence from products, and (0256) the shop type following the categories.
  */
 import { randomUUID } from "node:crypto";
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { UserRole } from "@/server/db/schema";
@@ -27,7 +27,7 @@ import { PATCH as categoryPatch } from "@/app/api/shop-categories/[id]/route";
 import { PATCH as shopPatch } from "@/app/api/shops/[id]/route";
 import { resetRateLimits } from "@/server/api/rate-limit";
 import { db } from "@/server/db";
-import { shopCategories, shopCategoryMapping, shopProducts, shops } from "@/server/db/schema";
+import { shopCategories, shopCategoryMapping, shopProducts, shops, shopTypes } from "@/server/db/schema";
 import {
   applyShopCategories,
   getShopCategories,
@@ -35,7 +35,7 @@ import {
   listUncategorisedShops,
 } from "@/server/services/shop-categories";
 import { searchShops } from "@/server/services/shops";
-import { createShopType } from "@/server/services/shop-types";
+import { assertShopType, createShopType, listShopTypes } from "@/server/services/shop-types";
 import { call } from "../helpers/http";
 import { createShop, createUser, resetDatabase } from "../helpers/fixtures";
 
@@ -199,6 +199,8 @@ describe("category management (staff)", () => {
   it("creates, renames, deactivates; customers cannot", async () => {
     // shop_categories survives resetDatabase, so clear leftovers from earlier runs.
     await db.delete(shopCategories).where(sql`${shopCategories.slug} in ('pet-supplies-x', 'pet-care-x')`);
+    // 0256: each category has a type behind it; clear those too.
+    await db.delete(shopTypes).where(sql`lower(${shopTypes.label}) in ('pet supplies x', 'pet care x')`);
     const admin = await createUser({ role: "ADMIN" });
     const customer = await createUser();
 
@@ -319,11 +321,7 @@ describe("shop category replaces shop type (0256)", () => {
     const shop = await createShop(owner.id, { shopType: "DAIRY" });
     const dairy = await categoryOfType("DAIRY");
     const bakery = await categoryOfType("BAKERY");
-    const [plain] = await db
-      .select()
-      .from(shopCategories)
-      .where(sql`${shopCategories.shopTypeKey} IS NULL AND ${shopCategories.status} = 'ACTIVE'`)
-      .limit(1);
+    const [ca] = await db.select().from(shopCategories).where(eq(shopCategories.slug, "chartered-accountant"));
     signIn(owner);
     const put = (categoryIds: string[]) =>
       call(shopCategoriesPut, `/api/shops/${shop.id}/categories`, { method: "PUT", params: { id: shop.id }, body: { categoryIds } });
@@ -335,9 +333,9 @@ describe("shop category replaces shop type (0256)", () => {
     expect((await put([bakery.id])).status).toBe(200);
     expect(await typeNow()).toBe("BAKERY");
 
-    // A category that stands for no type leaves the type as it was.
-    expect((await put([plain.id])).status).toBe(200);
-    expect(await typeNow()).toBe("BAKERY");
+    // Every category is a type now (step 4): a professional category moves the shop to its own type.
+    expect((await put([ca.id])).status).toBe(200);
+    expect(await typeNow()).toBe(ca.shopTypeKey);
   });
 
   it("lets an admin change another shop's category, and swaps the category when the type is changed directly", async () => {
@@ -389,5 +387,53 @@ describe("shop description", () => {
     signIn(await createUser({ role: "ADMIN" }));
     expect((await patch(null)).status).toBe(200);
     expect(await descriptionNow()).toBeNull();
+  });
+});
+
+describe("one admin list: a category is a type (0256)", () => {
+  it("links every category to a type after the migration", async () => {
+    // Other test files insert raw category rows later, so check the seeded ones by slug.
+    const slugs = ["chartered-accountant", "advocate-lawyer", "dentist", "cardiologist", "puja-samagri", "doctor-clinic", "dairy", "tent-house"];
+    const rows = await db.select().from(shopCategories).where(inArray(shopCategories.slug, slugs));
+    expect(rows).toHaveLength(slugs.length);
+    for (const r of rows) expect(r.shopTypeKey, r.slug).toBeTruthy();
+  });
+
+  it("creates the category and its type together, and the new category can be chosen at registration", async () => {
+    const admin = await createUser({ role: "ADMIN" });
+    signIn(admin);
+    const name = `Honey Shop ${randomUUID().slice(0, 6)}`;
+    const created = await call(categoriesPost, "/api/shop-categories", {
+      method: "POST",
+      body: { name, isFood: true, standardGoods: ["Honey", "Jaggery"] },
+    });
+    expect(created.status).toBe(201);
+    expect(created.body.shopTypeKey).toMatch(/^HONEY_SHOP_/);
+    const types = await listShopTypes();
+    const t = types.find((x) => x.key === created.body.shopTypeKey);
+    expect(t).toMatchObject({ label: name, isFood: true, standardGoods: ["Honey", "Jaggery"], builtIn: false });
+    await expect(assertShopType(created.body.shopTypeKey)).resolves.toBeUndefined();
+
+    // One save edits both: name, food flag, goods and status.
+    const saved = await call(categoryPatch, `/api/shop-categories/${created.body.id}`, {
+      method: "PATCH",
+      params: { id: created.body.id },
+      body: { name: `${name} & Bees`, isFood: false, standardGoods: ["Honey"], status: "INACTIVE" },
+    });
+    expect(saved.status).toBe(200);
+    const after = (await listShopTypes({ includeInactive: true })).find((x) => x.key === created.body.shopTypeKey);
+    expect(after).toMatchObject({ label: `${name} & Bees`, isFood: false, standardGoods: ["Honey"], status: "INACTIVE" });
+  });
+
+  it("refuses to change a built-in category's food rule", async () => {
+    signIn(await createUser({ role: "ADMIN" }));
+    const dairy = await categoryOfType("DAIRY");
+    const res = await call(categoryPatch, `/api/shop-categories/${dairy.id}`, {
+      method: "PATCH",
+      params: { id: dairy.id },
+      body: { isFood: false },
+    });
+    expect(res.status).toBe(422);
+    expect(JSON.stringify(res.body)).toContain("built-in category");
   });
 });

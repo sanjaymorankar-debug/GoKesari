@@ -14,9 +14,9 @@ import {
   type CustomShopType,
 } from "@/lib/shop-types";
 import { db } from "@/server/db";
-import { shopTypes, type ShopTypeRow, type UserRole } from "@/server/db/schema";
+import { shopCategories, shopTypes, type ShopCategory, type ShopTypeRow, type UserRole } from "@/server/db/schema";
 import { AUDIT_ACTIONS, recordAudit } from "./audit";
-import { linkCategoryToShopType } from "./shop-categories";
+import { createShopCategory, linkCategoryToShopType, updateShopCategory } from "./shop-categories";
 
 interface Actor {
   id: string;
@@ -175,6 +175,13 @@ export async function updateShopType(
 
   const [row] = await db.update(shopTypes).set(set).where(eq(shopTypes.key, key)).returning();
   cache = null;
+  // 0256: type and category are one thing — keep the category's name and status in step.
+  if (set.label !== undefined || set.status !== undefined) {
+    await db
+      .update(shopCategories)
+      .set({ ...(set.label !== undefined ? { name: set.label } : {}), ...(set.status !== undefined ? { status: set.status } : {}), updatedAt: new Date() })
+      .where(eq(shopCategories.shopTypeKey, key));
+  }
   await recordAudit({
     actorId: actor.id,
     actorRole: actor.role,
@@ -193,4 +200,132 @@ export async function shopCountsByType(): Promise<Record<string, number>> {
     sql`select shop_type, count(*)::int as n from shops where deleted_at is null group by shop_type`,
   )) as unknown as { shop_type: string; n: number }[];
   return Object.fromEntries(rows.map((r) => [r.shop_type, r.n]));
+}
+
+/* ------------------------------------------------ one list: category = type (0256, owner 17-Dec-2026) */
+
+/** Food flag and standard goods of the type behind each category (Admin → Shop categories). */
+export interface CategoryTypeSettings {
+  key: string;
+  isFood: boolean;
+  standardGoods: readonly string[];
+  builtIn: boolean;
+}
+
+export async function categoryTypeSettings(): Promise<Map<string, CategoryTypeSettings>> {
+  const types = await listShopTypes({ includeInactive: true });
+  return new Map(types.map((t) => [t.key, { key: t.key, isFood: t.isFood, standardGoods: t.standardGoods, builtIn: t.builtIn }]));
+}
+
+async function freeTypeKey(label: string): Promise<string> {
+  let base = keyOf(label);
+  if (!/^[A-Z]/.test(base)) base = `C_${base}`.slice(0, 60);
+  if (base.length < 2) throw validationFailed("Use letters or numbers in the category name.");
+  const taken = new Set((await listShopTypes({ includeInactive: true })).map((t) => t.key));
+  if (!taken.has(base)) return base;
+  for (let i = 2; i < 100; i++) {
+    const candidate = `${base.slice(0, 55)}_${i}`;
+    if (!taken.has(candidate)) return candidate;
+  }
+  throw conflict("Could not name this category's type; choose another name.");
+}
+
+/**
+ * Add a shop category, and the type behind it (licences, FSSAI, commission and delivery groups read the
+ * type). Operations only.
+ */
+export async function createShopCategoryWithType(
+  input: { name: string; description?: string | null; groupName?: string | null; isFood?: boolean; standardGoods?: string[] },
+  actor: Actor,
+): Promise<ShopCategory> {
+  if (!isStaff(actor.role)) throw forbidden("Only operations can manage shop categories.");
+  const name = input.name.trim();
+  if ((await listShopTypes({ includeInactive: true })).some((t) => t.label.toLowerCase() === name.toLowerCase())) {
+    throw conflict("A shop category with that name already exists.");
+  }
+  const category = await createShopCategory(input, actor);
+  const key = await freeTypeKey(name);
+  await db
+    .insert(shopTypes)
+    .values({ key, label: category.name, standardGoods: cleanGoods(input.standardGoods), isFood: input.isFood ?? false, createdBy: actor.id })
+    .onConflictDoNothing();
+  cache = null;
+  const [linked] = await db
+    .update(shopCategories)
+    .set({ shopTypeKey: key, updatedAt: new Date() })
+    .where(eq(shopCategories.id, category.id))
+    .returning();
+  await recordAudit({
+    actorId: actor.id,
+    actorRole: actor.role,
+    action: AUDIT_ACTIONS.SHOP_TYPE_SAVED,
+    entityType: "shop_type",
+    entityId: key,
+    newValue: { label: category.name, isFood: input.isFood ?? false, categoryId: category.id },
+  });
+  return linked;
+}
+
+/**
+ * Edit a shop category and the type behind it in one save: name, description, group, status, food flag and
+ * standard goods. A built-in type's food flag and goods are code and cannot change here.
+ */
+export async function saveShopCategory(
+  id: string,
+  patch: {
+    name?: string;
+    description?: string | null;
+    groupName?: string | null;
+    status?: "ACTIVE" | "INACTIVE";
+    isFood?: boolean;
+    standardGoods?: string[];
+  },
+  actor: Actor,
+) {
+  if (!isStaff(actor.role)) throw forbidden("Only operations can manage shop categories.");
+  const [category] = await db.select().from(shopCategories).where(eq(shopCategories.id, id));
+  if (!category) throw notFound("Shop category");
+  const key = category.shopTypeKey;
+  const builtIn = key ? SHOP_TYPES.find((t) => t.key === key) : undefined;
+  if (builtIn) {
+    const foodNow = isFoodBusinessShopType(builtIn.key);
+    const goodsNow = [...builtIn.standardGoods];
+    const goodsChanged = patch.standardGoods !== undefined && cleanGoods(patch.standardGoods).join("|") !== cleanGoods(goodsNow).join("|");
+    if ((patch.isFood !== undefined && patch.isFood !== foodNow) || goodsChanged) {
+      throw validationFailed(`"${category.name}" is a built-in category: its food licence rule and standard goods are fixed.`);
+    }
+  }
+  if (patch.name !== undefined && key && !builtIn) {
+    const name = patch.name.trim();
+    const clash = (await listShopTypes({ includeInactive: true })).some((t) => t.key !== key && t.label.toLowerCase() === name.toLowerCase());
+    if (clash) throw conflict("A shop category with that name already exists.");
+  }
+
+  const saved = await updateShopCategory(id, { name: patch.name, description: patch.description, groupName: patch.groupName, status: patch.status }, actor);
+  if (key && !builtIn) {
+    const set: Partial<typeof shopTypes.$inferInsert> = {};
+    if (patch.name !== undefined) set.label = saved.name;
+    if (patch.status !== undefined) set.status = patch.status;
+    if (patch.isFood !== undefined) set.isFood = patch.isFood;
+    if (patch.standardGoods !== undefined) set.standardGoods = cleanGoods(patch.standardGoods);
+    if (Object.keys(set).length > 0) {
+      const [current] = await db.select().from(shopTypes).where(eq(shopTypes.key, key));
+      if (current) {
+        await db.update(shopTypes).set({ ...set, updatedAt: new Date() }).where(eq(shopTypes.key, key));
+        cache = null;
+        if (patch.isFood !== undefined && patch.isFood !== current.isFood) {
+          await recordAudit({
+            actorId: actor.id,
+            actorRole: actor.role,
+            action: AUDIT_ACTIONS.SHOP_TYPE_SAVED,
+            entityType: "shop_type",
+            entityId: key,
+            previousValue: { isFood: current.isFood },
+            newValue: { isFood: patch.isFood, categoryId: id },
+          });
+        }
+      }
+    }
+  }
+  return saved;
 }

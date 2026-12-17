@@ -2,7 +2,8 @@
 
 Owner request: shop **type** and shop **categories** were two separate fields. From now on a shop has
 only **categories**; the owner and GoKesari staff can change them, and the owner can also edit the shop's
-description.
+description. Follow-up the same day (owner: "type and category both are same"): the admin lists are one
+too — every category is a type, and Admin → Shop types is folded into Admin → Shop categories.
 
 ## What changed
 
@@ -11,6 +12,9 @@ description.
 | `shop_categories.shop_type_key`: the internal type a category stands for (one category per type) | `drizzle/0256_shop_category_replaces_type.sql`, `src/server/db/schema.ts` |
 | Every type (built-in, staff-added, or found on a shop) has its category: matched by slug (`GROCERY_KIRANA` → `grocery-kirana`) or name, otherwise created (Tent House, Event Management, Firecracker Shop, …) | migration 0256 |
 | **Older shops registered with a type now carry that type's category** (nothing is removed) | migration 0256, step 3 |
+| Every category without a type gets its own (key from the slug, e.g. `chartered-accountant` → `CHARTERED_ACCOUNTANT`; label = category name; same status). Shops keep the type they have | migration 0256, step 4 |
+| Admin → Shop categories creates the category and its type together, and one save edits name, status, **FSSAI (food) rule** and **standard goods** (built-in categories: food rule and goods fixed) | `createShopCategoryWithType`, `saveShopCategory` (`services/shop-types.ts`) |
+| Admin → Shop types removed from the menu; `/admin/shop-types` opens Shop categories. Editing a type through the old API keeps its category's name and status in step | `src/app/admin/shop-types/page.tsx`, `updateShopType` |
 | New registrations (form and wizard) get the category of the type they chose, even when the form sent no category | `createShop` → `ensureShopTypeCategory` |
 | Changing a shop's categories (owner or staff) moves the internal type with them: it stays while its category is ticked, otherwise it becomes the first ticked category that stands for a type | `setShopCategories` → `syncShopTypeFromCategories` |
 | Changing the type directly (`PATCH /api/shops/{id}` `shopType`, profile setup, Admin → Fix data) swaps the old type's category for the new one | `updateShop` |
@@ -29,7 +33,15 @@ product suggestions still read it. Nobody edits it as a separate field any more.
 | Registration | Wizard step **Shop category**, registration form | Labelled "Shop category" (was "Shop type") |
 | Admin | Shop registrations list | Filter "Shop category", column "Category · dealer" |
 
-Admin → **Shop types** (licences, standard goods and FSSAI flag per type) is unchanged for now.
+| Admin | **Shop categories** | The one list: add a category (with FSSAI rule and standard goods), rename, group, activate / deactivate. "Shop types" in the admin menu is gone |
+
+Other admin screens that pick a type (commission rates, shop document rules, delivery groups) now say
+"Shop category" and list every category.
+
+**Note on new types from step 4:** categories such as Dentist or Chartered Accountant now have their own
+type with no document rules or commission rate of their own (they fall back to the general ones). A shop
+only moves to such a type if its owner or staff untick the category of its current type. Set any rules
+needed in Admin → Shop document rules / Finance.
 
 ## Rollout
 
@@ -44,17 +56,21 @@ Admin → **Shop types** (licences, standard goods and FSSAI flag per type) is u
    SELECT count(*) FROM shops s JOIN shop_categories c ON c.shop_type_key = s.shop_type
    WHERE s.deleted_at IS NULL AND NOT EXISTS (
      SELECT 1 FROM shop_category_mapping m WHERE m.shop_id = s.id AND m.category_id = c.id); -- expect 0
+   -- every category has a type
+   SELECT count(*) FROM shop_categories WHERE shop_type_key IS NULL;                           -- expect 0
    -- what the migration added
    SELECT count(*) FROM backup_0256_added_categories; SELECT count(*) FROM backup_0256_added_mappings;
+   SELECT count(*) FROM backup_0256_added_types;
    ```
 
-3. Rollback: `scripts/rollback-0256-shop-category-replaces-type.sql` takes out exactly the categories
-   and links 0256 added (listed in `backup_0256_*`), then the column. Run it only together with the
+3. Rollback: `scripts/rollback-0256-shop-category-replaces-type.sql` takes out exactly the categories,
+   links and (unused) types 0256 added (listed in `backup_0256_*`), then the column. Run it only together with the
    previous app release.
 
 ## Tests
 
 `tests/integration/shop-categories.test.ts`, "shop category replaces shop type (0256)" and
 "shop description": every type has a category, the backfill, the type following the categories
-(owner and admin), the direct type change, a staff-added type, and the description (owner, admin,
-another owner refused).
+(owner and admin), the direct type change, a staff-added type, the description (owner, admin,
+another owner refused), and the one admin list (every category has a type; create and edit category and
+type together; built-in food rule fixed).

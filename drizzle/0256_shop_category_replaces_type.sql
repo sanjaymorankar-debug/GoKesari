@@ -8,8 +8,11 @@
 --   2. Every type gets its category: an existing one with the same slug (GROCERY_KIRANA -> grocery-kirana) or
 --      the same name, otherwise a new ACTIVE category named after the type.
 --   3. Every shop registered with a type now also carries that type's category (nothing is removed).
+--   4. Type and category are the same thing (owner, 17-Dec-2026): every category not yet standing for a type
+--      gets its own type in shop_types (key from the slug, label = the category name, same status), so
+--      Admin → Shop categories is the one list. Shops keep the type they have.
 --
--- Additive and safe to re-run. Categories and links added here are listed in backup_0256_* so
+-- Additive and safe to re-run. Categories, links and types added here are listed in backup_0256_* so
 -- scripts/rollback-0256-shop-category-replaces-type.sql can take exactly them out again.
 ALTER TABLE "shop_categories" ADD COLUMN IF NOT EXISTS "shop_type_key" text;
 --> statement-breakpoint
@@ -18,6 +21,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS "shop_categories_shop_type_key_unique" ON "sho
 CREATE TABLE IF NOT EXISTS "backup_0256_added_categories" ("category_id" uuid PRIMARY KEY);
 --> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "backup_0256_added_mappings" ("mapping_id" uuid PRIMARY KEY);
+--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "backup_0256_added_types" ("key" text PRIMARY KEY);
 --> statement-breakpoint
 DROP TABLE IF EXISTS "tmp_0256_types";
 --> statement-breakpoint
@@ -127,5 +132,42 @@ WITH inserted AS (
   RETURNING "id"
 )
 INSERT INTO "backup_0256_added_mappings" ("mapping_id") SELECT "id" FROM inserted ON CONFLICT DO NOTHING;
+--> statement-breakpoint
+-- 4. A type for every category without one. The key is the slug in capitals; a key already taken (built-in or
+--    staff-added) gets _CATEGORY appended; one not starting with a letter gets C_ in front.
+DROP TABLE IF EXISTS "tmp_0256_new_types";
+--> statement-breakpoint
+CREATE TABLE "tmp_0256_new_types" AS
+SELECT c."id" AS category_id, c."name" AS label, c."status" AS status,
+       left(CASE WHEN k.base ~ '^[A-Z]' THEN k.base ELSE 'C_' || k.base END, 50) AS base
+FROM "shop_categories" c
+CROSS JOIN LATERAL (SELECT trim(BOTH '_' FROM regexp_replace(upper(c."slug"), '[^A-Z0-9]+', '_', 'g')) AS base) k
+WHERE c."shop_type_key" IS NULL AND length(k.base) >= 1;
+--> statement-breakpoint
+ALTER TABLE "tmp_0256_new_types" ADD COLUMN "key" text;
+--> statement-breakpoint
+UPDATE "tmp_0256_new_types" n SET "key" = CASE
+  WHEN EXISTS (SELECT 1 FROM "tmp_0256_types" t WHERE t.key = n.base)
+    OR EXISTS (SELECT 1 FROM "shop_types" st WHERE st.key = n.base)
+    OR EXISTS (SELECT 1 FROM "tmp_0256_new_types" o WHERE o.base = n.base AND o.category_id < n.category_id)
+  THEN n.base || '_CATEGORY' ELSE n.base END;
+--> statement-breakpoint
+WITH inserted AS (
+  INSERT INTO "shop_types" ("key", "label", "status")
+  SELECT n."key", n.label, n.status FROM "tmp_0256_new_types" n
+  WHERE n."key" ~ '^[A-Z][A-Z0-9_]{1,59}$'
+    AND NOT EXISTS (SELECT 1 FROM "shop_types" st WHERE lower(st."label") = lower(n.label))
+  ON CONFLICT DO NOTHING
+  RETURNING "key"
+)
+INSERT INTO "backup_0256_added_types" ("key") SELECT "key" FROM inserted ON CONFLICT DO NOTHING;
+--> statement-breakpoint
+UPDATE "shop_categories" c SET "shop_type_key" = n."key", "updated_at" = now()
+FROM "tmp_0256_new_types" n
+JOIN "shop_types" st ON st."key" = n."key"
+WHERE c."id" = n.category_id AND c."shop_type_key" IS NULL
+  AND NOT EXISTS (SELECT 1 FROM "shop_categories" o WHERE o."shop_type_key" = n."key");
+--> statement-breakpoint
+DROP TABLE IF EXISTS "tmp_0256_new_types";
 --> statement-breakpoint
 DROP TABLE IF EXISTS "tmp_0256_types";

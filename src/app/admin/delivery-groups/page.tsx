@@ -45,7 +45,7 @@ export default async function DeliveryGroupsPage() {
     <div className="mx-auto max-w-5xl space-y-4">
       <PageHeader
         title="Delivery groups"
-        description="Each shop type belongs to one group; the group sets the flat delivery fee the customer pays. Override a single shop below. Switch the whole scheme on in Business rules → deliveryFees (platform fee and quote lock live there)."
+        description="Each shop category belongs to one group; the group sets the flat delivery fee the customer pays. Override a single shop below. Switch the whole scheme on in Business rules → deliveryFees (platform fee and quote lock live there)."
       />
       <DeliveryGroupsAdmin
         enabled={config.enabled}

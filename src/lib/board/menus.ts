@@ -778,7 +778,7 @@ export const OPERATOR_MENUS: readonly BoardMenu[] = [
     ],
     more: [
       { key: "priceApprovals", label: L("Price approvals", "दाम मंज़ूरी", "दर मंजुरी"), icon: "badge-check", href: "/admin/console/price-approvals", permission: PERMISSIONS.PRICE_REQUEST_DECIDE_ANY },
-      { key: "shopTypes", label: L("Shop types", "दुकान के प्रकार", "दुकानाचे प्रकार"), icon: "store", href: "/admin/shop-types", permission: PERMISSIONS.CATEGORY_MANAGE },
+      // Owner 17-Dec-2026: "Shop types" is gone — type and category are one list (Shop categories).
       { key: "productBrowser", label: L("Product browser", "प्रोडक्ट ब्राउज़र", "उत्पादन ब्राउझर"), icon: "search", href: "/admin/product-browser", permission: PERMISSIONS.PMD_VIEW }, // batch-2026-10 WS-D
     ],
   },
