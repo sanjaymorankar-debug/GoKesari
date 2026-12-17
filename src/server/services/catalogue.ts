@@ -1208,7 +1208,16 @@ export interface StorefrontProduct {
   mrpPaise?: number | null;
   /** docs/food-pack-sizes-2026-12: the packs the customer picks from; null = an ordinary listing. */
   packOptions?: PackOption[] | null;
+  /** How many photos the product's page shows (the listing's own, else the product's). */
+  photoCount?: number;
 }
+
+/** The approved photos galleryFor() would show for a listing, counted. */
+const galleryCount = sql<number>`(
+  SELECT coalesce(nullif(count(*) FILTER (WHERE pi.shop_product_id IS NOT NULL), 0), count(*))::int
+    FROM product_images pi
+   WHERE pi.product_id = "products"."id" AND pi.moderation_status = 'APPROVED'
+     AND (pi.shop_product_id IS NULL OR pi.shop_product_id = "shop_products"."id"))`.mapWith(Number);
 
 interface StorefrontFilters {
   department?: Department;
@@ -1262,7 +1271,7 @@ export const madeInIndiaOrigin = sql<boolean>`(
   OR btrim(coalesce(${products.countryOfOrigin}, '')) IN ('भारत', 'भारतात', 'भारत में निर्मित', 'भारतात बनलेले'))`;
 
 /** A listing a customer can put in the cart right now (the §14 rule's stock and price half). */
-const storefrontBuyable = sql<boolean>`(${shopProducts.onlineSaleEnabled}
+export const storefrontBuyable = sql<boolean>`(${shopProducts.onlineSaleEnabled}
   AND ${shopProducts.onlinePricePaise} IS NOT NULL
   AND ${shopProducts.isAvailable}
   AND (NOT ${shopProducts.trackInventory} OR ${shopProducts.onlineStock} > 0))`;
@@ -1427,6 +1436,7 @@ export async function listStorefrontProducts(
       category: productCategories,
       shop: shops,
       shopMrpPaise: shopListingDetails.mrpPaise,
+      photoCount: galleryCount,
     })
     .from(shopProducts)
     .innerJoin(products, eq(shopProducts.productId, products.id))
@@ -1476,19 +1486,22 @@ export async function listStorefrontProducts(
     // A shop's own MRP applies to that shop only.
     mrpPaise: r.shopMrpPaise ?? r.product.mrpPaise,
     packOptions: normalisePacks(r.sp.packOptions),
+    photoCount: r.photoCount,
   }));
 }
 
 /**
- * docs/shop-one-page-2026-12: every live listing of one shop, with only what filtering and sorting
+ * docs/shop-one-page-2026-12: every live listing of one shop (or of /grocery's shops), with only what filtering and sorting
  * need, in the shop's order (category, then name). The cards themselves are loaded a screenful at a time.
  */
 export async function listStorefrontIndex(
-  options: Pick<StorefrontFilters, "query" | "matchBrands" | "includeOutOfStock"> & { shopId: string },
+  options: Pick<StorefrontFilters, "query" | "matchBrands" | "includeOutOfStock" | "shopId" | "shopIds" | "shopTypes" | "productWordsOnly"> & { limit?: number },
 ) {
-  return db
+  if (options.shopIds && options.shopIds.length === 0) return [];
+  const rows = db
     .select({
       shopProductId: shopProducts.id,
+      shopId: shopProducts.shopId,
       productId: products.id,
       name: products.name,
       categoryId: productCategories.id,
@@ -1504,8 +1517,9 @@ export async function listStorefrontIndex(
     .innerJoin(productCategories, eq(products.categoryId, productCategories.id))
     .innerJoin(shops, eq(shopProducts.shopId, shops.id))
     .leftJoin(shopListingDetails, eq(shopListingDetails.shopProductId, shopProducts.id))
-    .where(and(...storefrontConditions({ ...options, productWordsOnly: true })))
+    .where(and(...storefrontConditions(options)))
     .orderBy(asc(productCategories.sortOrder), asc(productCategories.name), asc(products.name), asc(shopProducts.id));
+  return options.limit ? rows.limit(options.limit) : rows;
 }
 
 /** The best offer of one catalogue product, and how many shops list it (favourites, barcode search). */

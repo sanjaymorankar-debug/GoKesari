@@ -3,7 +3,7 @@ import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { notFound } from "next/navigation";
 
 import { MrpDisputeForm } from "@/components/mrp-dispute-form";
-import { SafeImage } from "@/components/safe-image";
+import { ProductPhotos } from "@/components/product-photos";
 import { ProductGrid } from "@/components/product-grid";
 import { FavouriteHeart } from "@/components/favourites/favourite-heart";
 import { getBoardLang } from "@/server/board-lang";
@@ -178,27 +178,16 @@ export default async function ProductComparePage({
         action={favourites ? <FavouriteHeart productId={id} productName={product.productName} signedIn={Boolean(user)} lang={lang} size="md" /> : undefined}
       />
 
-      <div className="mb-4 flex gap-3 overflow-x-auto" data-testid="product-gallery">
-        {gallery.length === 0 ? (
-          <SafeImage
-            src={fromShop?.imageUrl ?? product.imageUrl}
-            size="medium"
-            alt={product.productName}
-            className="h-40 w-40 shrink-0 rounded-xl bg-cream-100 object-cover"
-          />
-        ) : (
-          gallery.map((image) => (
-            <SafeImage
-              key={image.id}
-              src={image.url}
-              size="medium"
-              alt={image.altText ?? product.productName}
-              className="h-40 w-40 shrink-0 rounded-xl bg-cream-100 object-cover"
-            />
-          ))
-        )}
-      </div>
-
+      <div className="mb-4 grid gap-4 lg:grid-cols-[28rem_minmax(0,1fr)] lg:gap-8">
+      <ProductPhotos
+        lang={lang}
+        photos={
+          gallery.length > 0
+            ? gallery.map((image) => ({ id: image.id, url: image.url, alt: image.altText ?? product.productName }))
+            : [{ id: "only", url: fromShop?.imageUrl ?? product.imageUrl, alt: product.productName }]
+        }
+      />
+      <div className="min-w-0">
       {about.longDescription ? (
         <Card className="mb-4 p-4" data-testid="product-description">
           <h2 className="text-sm font-semibold text-ink-900">
@@ -220,6 +209,8 @@ export default async function ProductComparePage({
           ) : null}
         </p>
       ) : null}
+      </div>
+      </div>
 
       <Section title={tr(priceComparison ? T.compare : T.shopsSelling, lang)}>
         <Card className="divide-y divide-cream-200" data-testid="price-comparison" data-mode={priceComparison ? "price" : "nearest"}>

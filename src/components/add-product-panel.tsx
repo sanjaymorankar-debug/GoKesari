@@ -34,14 +34,18 @@ export function AddProductPanel({
   shopId,
   applyPriceImmediately,
   initialMode = "closed",
+  onClose,
 }: {
   shopId: string;
   /** "new" opens straight on the create-your-own-product form (My products page). */
   initialMode?: "closed" | "existing" | "new";
+  /** The page shows its own button: called instead of going back to this one's. */
+  onClose?: () => void;
   /** False for an operator acting on a shop they don't own — price queues for approval. */
   applyPriceImmediately: boolean;
 }) {
   const [mode, setMode] = useState<"closed" | "existing" | "new">(initialMode);
+  const close = () => (onClose ? onClose() : setMode("closed"));
 
   if (mode === "closed") {
     return (
@@ -68,7 +72,7 @@ export function AddProductPanel({
             Create New Product
           </Button>
         </div>
-        <Button size="sm" variant="ghost" onClick={() => setMode("closed")}>
+        <Button size="sm" variant="ghost" onClick={close}>
           Close
         </Button>
       </div>
@@ -79,7 +83,7 @@ export function AddProductPanel({
         <NewProductForm
           shopId={shopId}
           applyPriceImmediately={applyPriceImmediately}
-          onCreated={() => setMode("closed")}
+          onCreated={close}
         />
       )}
     </Card>

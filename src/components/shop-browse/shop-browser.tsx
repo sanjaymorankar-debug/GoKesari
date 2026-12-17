@@ -1,14 +1,14 @@
 "use client";
 
 /**
- * Every product of a shop on one page (docs/shop-one-page-2026-12): a search inside the shop,
+ * Every product of a shop, of /grocery or of /puja on one page (docs/shop-one-page-2026-12): a search inside it,
  * quick filters, a filter sheet, sorting and icons / list. The address holds the filters, so a
  * filtered list can be shared and Back returns to it; more products arrive as the customer scrolls.
  */
 import clsx from "clsx";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { Icon } from "@/components/board/icons";
@@ -45,6 +45,11 @@ const T = {
   size: L("Pack size", "पैक साइज़", "पॅक साइज"),
   price: L("Price", "कीमत", "किंमत"),
   more: L("More", "और", "आणखी"),
+  festival: L("Festival", "त्योहार", "सण"),
+  kind: L("Loose or packed", "खुला या पैक", "सुटे की पॅक"),
+  loose: L("Loose", "खुला", "सुटे"),
+  packed: L("Packed", "पैक", "पॅक"),
+  byCategory: L("By category", "श्रेणी से", "प्रकारानुसार"),
   inStock: L("In stock only", "सिर्फ़ स्टॉक में", "फक्त स्टॉकमधील"),
   offer: L("On offer", "छूट वाले", "सवलतीतील"),
   clearAll: L("Clear all", "सब हटाएँ", "सर्व काढा"),
@@ -69,11 +74,17 @@ const SORTS: Record<BrowseSort, ReturnType<typeof L>> = {
   name: L("Name: A to Z", "नाम: A से Z", "नाव: A ते Z"),
 };
 
-const NO_FILTERS = { cat: null, type: null, size: null, price: null, inStock: false, offer: false } as const;
+const NO_FILTERS = { cat: null, type: null, size: null, price: null, festival: null, kind: null, inStock: false, offer: false } as const;
 
 /** Kept in a cookie, so the server opens every shop in the view the customer last chose. */
 function rememberView(view: ProductView) {
   document.cookie = `${PRODUCT_VIEW_COOKIE}=${view}; path=/; max-age=31536000; samesite=lax`;
+}
+
+/** "/grocery" + "all=1" + "q=atta" → "/grocery?all=1&q=atta". */
+function address(path: string, ...parts: string[]) {
+  const query = parts.filter(Boolean).join("&");
+  return query ? `${path}?${query}` : path;
 }
 
 /** Products already scrolled to, per list, so Back from a product returns to the same place. */
@@ -92,7 +103,13 @@ const recall = (key: string): More => {
 
 export function ShopBrowser({
   lang,
-  shop,
+  path,
+  api,
+  keep = "",
+  inShop = false,
+  searchLabel,
+  note,
+  quickTestId = "shop-quick-filters",
   filters,
   first,
   firstSize,
@@ -100,13 +117,25 @@ export function ShopBrowser({
   shopTotal,
   facets,
   categoryLabels,
+  festivalLabels = {},
   signedIn,
   cartLines,
   favourites,
   initialView,
 }: {
   lang: Lang;
-  shop: { id: string; slug: string };
+  /** The page's address without its filters, and where its next products come from. */
+  path: string;
+  api: string;
+  /** A query the address and the endpoint keep whatever the filters: "all=1". */
+  keep?: string;
+  /** One shop's own page: the cards leave out the shop, and the order is the shop's. */
+  inShop?: boolean;
+  searchLabel?: string;
+  /** Under the count: which shops the products come from. */
+  note?: ReactNode;
+  /** The row of categories (or kinds of product) under the search. */
+  quickTestId?: string;
   /** As the address says. */
   filters: BrowseFilters;
   first: ShopBrowseItem[];
@@ -117,6 +146,7 @@ export function ShopBrowser({
   facets: BrowseFacets;
   /** Category name → what to show (a grocery section's emoji and name in the chosen language). */
   categoryLabels: Record<string, string>;
+  festivalLabels?: Record<string, string>;
   signedIn: boolean;
   cartLines: ReadonlyMap<string, CartLineQuantity> | null;
   favourites: boolean;
@@ -151,11 +181,10 @@ export function ShopBrowser({
   const go = useCallback(
     (next: BrowseFilters) => {
       setWanted(next);
-      const query = browseQueryString(next);
       toTop();
-      startTransition(() => router.replace(`/shops/${shop.slug}${query ? `?${query}` : ""}`, { scroll: false }));
+      startTransition(() => router.replace(address(path, keep, browseQueryString(next)), { scroll: false }));
     },
-    [router, shop.slug, toTop],
+    [router, path, keep, toTop],
   );
   const set = (change: Partial<BrowseFilters>) => go({ ...wanted, ...change });
 
@@ -174,7 +203,7 @@ export function ShopBrowser({
   }, [typed, wanted.q, search]);
 
   /* ------------------------------------------------ more as they scroll */
-  const listKey = `${shop.id}?${qs}`;
+  const listKey = address(api, keep, qs);
   const [more, setMore] = useState<More>(() => recall(listKey));
   const [loadState, setLoadState] = useState<{ key: string; state: "idle" | "loading" | "failed" }>({ key: listKey, state: "idle" });
   if (more.key !== listKey) setMore(recall(listKey));
@@ -185,7 +214,7 @@ export function ShopBrowser({
   const loadMore = useCallback(async () => {
     setLoadState({ key: listKey, state: "loading" });
     try {
-      const response = await fetch(`/api/shops/${shop.id}/browse?${qs}${qs ? "&" : ""}offset=${offset}`);
+      const response = await fetch(address(api, keep, qs, `offset=${offset}`));
       if (!response.ok) throw new Error(String(response.status));
       const page = (await response.json()) as { items: ShopBrowseItem[] };
       setMore((m) => {
@@ -198,7 +227,7 @@ export function ShopBrowser({
     } catch {
       setLoadState({ key: listKey, state: "failed" });
     }
-  }, [firstSize, listKey, offset, qs, shop.id]);
+  }, [api, firstSize, keep, listKey, offset, qs]);
 
   const sentinelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -224,6 +253,8 @@ export function ShopBrowser({
   }
   const groupCount = new Map(facets.categories.map((c) => [c.value, c.count]));
   const filterCount = activeFilterCount(wanted);
+  const searchText = searchLabel ?? tr(T.search, lang);
+  const festivalLabel = (key: string) => festivalLabels[key] ?? key;
 
   const changeView = (next: ProductView) => {
     setView(next);
@@ -244,6 +275,8 @@ export function ShopBrowser({
     ...(wanted.type ? [{ key: "type", label: facets.types.find((f) => f.value === wanted.type)?.label ?? wanted.type, off: { type: null } }] : []),
     ...(wanted.size ? [{ key: "size", label: facets.sizes.find((f) => f.value === wanted.size)?.label ?? wanted.size, off: { size: null } }] : []),
     ...(wanted.price ? [{ key: "price", label: priceText(wanted.price), off: { price: null } }] : []),
+    ...(wanted.festival ? [{ key: "festival", label: festivalLabel(wanted.festival), off: { festival: null } }] : []),
+    ...(wanted.kind ? [{ key: "kind", label: tr(T[wanted.kind], lang), off: { kind: null } }] : []),
     ...(wanted.inStock ? [{ key: "stock", label: tr(T.inStock, lang), off: { inStock: false } }] : []),
     ...(wanted.offer ? [{ key: "offer", label: tr(T.offer, lang), off: { offer: false } }] : []),
   ];
@@ -259,7 +292,7 @@ export function ShopBrowser({
         <div className="flex gap-2">
           <form
             role="search"
-            action={`/shops/${shop.slug}`}
+            action={path}
             method="get"
             className="min-w-0 flex-1"
             data-testid="shop-search"
@@ -270,6 +303,9 @@ export function ShopBrowser({
               (document.activeElement as HTMLElement | null)?.blur();
             }}
           >
+            {[...new URLSearchParams(keep)].map(([name, value]) => (
+              <input key={name} type="hidden" name={name} value={value} />
+            ))}
             <label className="flex h-11 items-center gap-2 rounded-xl border-2 border-[#f2c9a5] bg-white pl-3 pr-1 focus-within:border-kesari-600">
               <Icon name="search" size={20} className="shrink-0 text-ink-600" />
               <input
@@ -277,8 +313,8 @@ export function ShopBrowser({
                 name="q"
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                placeholder={tr(T.search, lang)}
-                aria-label={tr(T.search, lang)}
+                placeholder={searchText}
+                aria-label={searchText}
                 autoComplete="off"
                 enterKeyHint="search"
                 className="h-full min-w-0 flex-1 bg-transparent text-base text-ink-900 placeholder:text-ink-600 focus-visible:outline-none! [&::-webkit-search-cancel-button]:hidden"
@@ -314,12 +350,12 @@ export function ShopBrowser({
             {filterCount ? <span className="grid h-5 min-w-5 place-items-center rounded-full bg-kesari-700 px-1 text-xs text-white">{filterCount}</span> : null}
           </button>
         </div>
-        {quick.length > 1 ? (
+        {quick.length > 1 || wanted[quickKey] ? (
           <div
             role="group"
             aria-label={tr(byCategory ? T.category : T.type, lang)}
             className="-mx-4 mt-2 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            data-testid="shop-quick-filters"
+            data-testid={quickTestId}
           >
             <Chip on={!wanted[quickKey]} label={tr(T.all, lang)} onClick={() => set(byCategory ? { cat: null, type: null, size: null } : { type: null })} />
             {quick.map((f) => (
@@ -354,7 +390,7 @@ export function ShopBrowser({
             >
               {(Object.keys(SORTS) as BrowseSort[]).map((s) => (
                 <option key={s} value={s}>
-                  {tr(SORTS[s], lang)}
+                  {tr(s === "shop" && !inShop ? T.byCategory : SORTS[s], lang)}
                 </option>
               ))}
             </select>
@@ -377,6 +413,8 @@ export function ShopBrowser({
           </div>
         </div>
       </div>
+
+      {note ? <div className="-mt-2 mb-3 space-y-2 text-sm text-ink-700" data-testid="shop-list-note">{note}</div> : null}
 
       {applied.length ? (
         <ul className="mb-3 flex flex-wrap gap-2" data-testid="shop-applied-filters">
@@ -432,7 +470,7 @@ export function ShopBrowser({
                   {filterCount === 0 ? <span className="text-sm font-normal text-ink-600">{groupCount.get(g.name)}</span> : null}
                 </h2>
               ) : null}
-              <ProductGrid lang={lang} products={g.items} signedIn={signedIn} cartLines={cartLines} compareCounts={compareCounts} favourites={favourites} view={view} inShop />
+              <ProductGrid lang={lang} products={g.items} signedIn={signedIn} cartLines={cartLines} compareCounts={compareCounts} favourites={favourites} view={view} inShop={inShop} />
             </div>
           ))
         )}
@@ -459,7 +497,7 @@ export function ShopBrowser({
       ) : null}
 
       {sheetOpen ? (
-        <FilterSheet lang={lang} wanted={wanted} facets={facets} total={total} pending={pending} categoryLabel={categoryLabel} set={set} onClose={() => setSheetOpen(false)} />
+        <FilterSheet lang={lang} wanted={wanted} facets={facets} total={total} pending={pending} categoryLabel={categoryLabel} festivalLabel={festivalLabel} set={set} onClose={() => setSheetOpen(false)} />
       ) : null}
     </section>
   );
@@ -490,6 +528,7 @@ function FilterSheet({
   total,
   pending,
   categoryLabel,
+  festivalLabel,
   set,
   onClose,
 }: {
@@ -499,6 +538,7 @@ function FilterSheet({
   total: number;
   pending: boolean;
   categoryLabel: (name: string) => string;
+  festivalLabel: (key: string) => string;
   set: (change: Partial<BrowseFilters>) => void;
   onClose: () => void;
 }) {
@@ -518,7 +558,7 @@ function FilterSheet({
   /** A switch is offered only when it would leave some products out, and some in. */
   const narrows = (key: "inStock" | "offer") => wanted[key] || (facets[key] > 0 && facets[key] < total);
 
-  const group = (title: string, key: "cat" | "type" | "size" | "price", options: Facet[], label: (f: Facet) => string = (f) => f.label) =>
+  const group = (title: string, key: "cat" | "type" | "size" | "price" | "festival" | "kind", options: Facet[], label: (f: Facet) => string = (f) => f.label) =>
     options.length > 1 || wanted[key] ? (
       <fieldset className="border-t border-cream-200 py-4 first:border-t-0">
         <legend className="float-left mb-2 w-full text-sm font-bold text-ink-900">{title}</legend>
@@ -561,6 +601,8 @@ function FilterSheet({
         {group(tr(T.type, lang), "type", facets.types)}
         {group(tr(T.size, lang), "size", facets.sizes)}
         {group(tr(T.price, lang), "price", facets.prices)}
+        {group(tr(T.festival, lang), "festival", facets.festivals, (f) => festivalLabel(f.value))}
+        {group(tr(T.kind, lang), "kind", facets.kinds, (f) => tr(f.value === "loose" ? T.loose : T.packed, lang))}
         {narrows("inStock") || narrows("offer") ? (
           <fieldset className="border-t border-cream-200 py-4">
             <legend className="sr-only">{tr(T.more, lang)}</legend>
