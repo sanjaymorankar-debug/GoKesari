@@ -272,23 +272,29 @@ once it is checked, so:
 
 The **Post-deploy check** workflow (`.github/workflows/post-deploy.yml`) runs on
 every push to `main`:
-- it waits 6 minutes for the server's build and switch (it took 5½ minutes
-  for the first server-built release, 17-Nov-2026);
+- it waits until `/sw.js` serves the pushed commit, or a newer one that
+  contains it (up to 30 minutes; a build takes 5–10, longer when the other
+  site's build is ahead of it);
 - it then needs `/`, `/shops` and `/robots.txt` to answer 200 for four rounds
   in a row, 45 s apart;
-- it fails if that hasn't happened 10 minutes later, and GitHub e-mails the
-  person who pushed;
+- it fails if the version never goes live, or if the site hasn't answered 10
+  minutes after it did, and GitHub e-mails the person who pushed;
 - it also warns when the push came less than 10 minutes after the previous one;
-- then it comments on the merged PR: "🚀 Live on gokesari.com since …" with the
-  build (label `live-on-production`), or that the check failed.
+- then it comments on the merged PR: "🚀 Live on gokesari.com" with the build
+  (label `live-on-production`), "Not live yet", or that the check failed.
 
-The same check runs by hand, from any machine:
+The same check runs by hand, from any machine (`gh` signed in). Without
+`--version` it only says that the site answers, not which release is live:
 
 ```bash
-scripts/release/post-deploy-check.sh https://gokesari.com
+scripts/release/post-deploy-check.sh https://gokesari.com --version "$(git rev-parse origin/main)"
 ```
 
-**If it fails:**
+**If it says the version is not live** (exit 3), the old release keeps serving
+and a restart does not help: read `sudo gk-deploy status` and
+`journalctl -u gk-deploy` on the server (still building or queued, or failed).
+
+**If the site does not answer:**
 
 1. Restart the site on the server: `sudo gk-deploy restart gokesari-prod`
    (the serving release on the other colour, health-checked before the switch).
@@ -304,7 +310,7 @@ scripts/release/post-deploy-check.sh https://gokesari.com
 
 The guest QA tier (`.github/workflows/qa.yml`, or the gokesari-qa agent) is the
 fuller production check after a release. The post-deploy check only says
-whether the site answers.
+that the new version is live and the site answers.
 
 ## 4. Run migrations
 
