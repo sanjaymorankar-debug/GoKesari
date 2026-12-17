@@ -238,7 +238,11 @@ jobs:
       - name: The PR's new migrations are newer than production's
         # The migrator silently skips a migration older than the newest one
         # recorded; PRs now reach main in any order (newer-than-prod.sh).
+        # One that production already ran, the same file, passes: the PR's
+        # second run of this workflow finds what the first applied.
         if: github.event_name == 'pull_request_target'
+        env:
+          PROD_DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
         run: tools/scripts/prod-db/newer-than-prod.sh tools/drizzle/meta/_journal.json release/drizzle/meta/_journal.json
 
       - name: Nothing to migrate

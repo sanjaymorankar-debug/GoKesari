@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Production-database workflow: reports which migrations production has and
 # which of the release's it still lacks, to the job summary. Read-only.
-# With --expect-latest it fails unless production has the release's newest.
+# With --expect-latest it fails unless production has the release's newest. It
+# may have newer ones too: a PR verified on staging is migrated BEFORE it is
+# merged, so until then production is ahead of main and of every other PR (on
+# 15-Dec-2026 this failed main's own run for #870 while #871 waited).
 # In GitHub Actions it also sets PENDING (the number still to apply) for later steps.
 # Usage: state.sh <path to the release's drizzle/meta/_journal.json> [--expect-latest]
 set -euo pipefail
@@ -43,7 +46,16 @@ if [ -n "${GITHUB_ENV:-}" ]; then
   echo "NEWEST=$newest" >> "$GITHUB_ENV" # newer-than-prod.sh
 fi
 
-if [ "${2:-}" = "--expect-latest" ] && [ "$newest" != "$release_when" ]; then
-  echo "::error::Production is on migration $newest; the release's newest is $release_when ($release_tag)."
-  exit 1
+if [ "${2:-}" = "--expect-latest" ]; then
+  # Recorded, not just "older than production's newest": the migrator skips an
+  # older one without an error, and that must not pass.
+  has=0
+  [ "$newest" = 0 ] || has=$(psql "$PROD_DATABASE_URL" -X -v ON_ERROR_STOP=1 -tAc "select count(*) from drizzle.__drizzle_migrations where created_at = $release_when")
+  if [ "$has" = 0 ]; then
+    echo "::error::Production does not have the release's newest migration, $release_when ($release_tag); its own newest is $newest."
+    exit 1
+  fi
+  if [ "$newest" != "$release_when" ]; then
+    echo "Production has $release_tag and is ahead of this release (newest there: $newest): a verified PR was migrated and is not merged yet." | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  fi
 fi
