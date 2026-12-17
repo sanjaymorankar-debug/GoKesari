@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { PICKUP_ASAP, pickupSlotGroups } from "@/lib/pickup-slots";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   Alert,
@@ -27,7 +27,7 @@ import { formatQuantity } from "@/lib/money";
 import { quantityToMilli, roundStock } from "@/lib/stock-quantity";
 import { deliveryHoursSummary, formatShopTime, isDeliveryOpenNow, isShopOpenNow, nextDeliveryAt, nextOpeningAt } from "@/lib/shop-hours";
 import type { CartSummary } from "@/server/services/cart";
-import type { CartIssue, ShopCartCheck } from "@/server/services/cart-validation";
+import type { CartFees, CartIssue, ShopCartCheck } from "@/server/services/cart-validation";
 import { ConfirmButton } from "@/components/confirm-button";
 import { CheckoutOtpStep, isCheckoutStepUp, type CheckoutStepUpDetails } from "@/components/checkout-otp-step";
 import { useLoginSheet } from "@/components/onboarding-v2/login-sheet-context";
@@ -72,6 +72,12 @@ const T = {
   platformFee: L("Platform fee", "प्लेटफ़ॉर्म शुल्क", "प्लॅटफॉर्म शुल्क"),
   taxes: L("Taxes", "टैक्स", "कर"),
   free: L("Free", "मुफ़्त", "मोफत"),
+  deliveryPending: L("Set by your address", "पते के अनुसार तय होगा", "पत्त्यानुसार ठरेल"),
+  actualCostNote: L(
+    "Small order: you pay the actual delivery cost to your address.",
+    "छोटा ऑर्डर: आप अपने पते तक की डिलीवरी का वास्तविक खर्च देते हैं।",
+    "लहान ऑर्डर: तुमच्या पत्त्यापर्यंतच्या डिलिव्हरीचा प्रत्यक्ष खर्च तुम्ही देता.",
+  ),
   deliveryTime: L("Delivery time", "डिलीवरी का समय", "डिलिव्हरीची वेळ"),
   deliveryClosedBook: L(
     "{shop} is not delivering right now (delivery {hours}, next {next}). You can still order: choose a delivery day and time below, and the shop will get your order on that day.",
@@ -234,7 +240,7 @@ export interface CheckoutAddress {
  * retry after a network blip reuses the same id and cannot place two orders.
  */
 export function CartView({
-  cart,
+  cart: pageCart,
   walletBalancePaise,
   addresses,
   buyerShops = [],
@@ -316,6 +322,13 @@ export function CartView({
   const [notes, setNotes] = useState("");
   const [pickupTime, setPickupTime] = useState(PICKUP_ASAP);
 
+  // docs/delivery-groups-2026-12: the amounts for the address chosen here (a small order pays its actual delivery
+  // cost); until they arrive, or once the cart itself changes, the page's own amounts.
+  const [placeFees, setPlaceFees] = useState<{ cart: CartSummary; addressId: string; fees: CartFees } | null>(null);
+  const cart = useMemo(
+    () => (placeFees && placeFees.cart === pageCart && placeFees.addressId === addressId ? withFees(pageCart, placeFees.fees) : pageCart),
+    [pageCart, placeFees, addressId],
+  );
   const [checks, setChecks] = useState<ShopCartCheck[]>(initialChecks);
   // Adopt fresh server data when the prop changes (render-time sync, not an effect).
   const [prevInitialChecks, setPrevInitialChecks] = useState(initialChecks);
@@ -329,14 +342,16 @@ export function CartView({
     let cancelled = false;
     fetch(`/api/cart/validate?addressId=${addressId}`)
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { shops: ShopCartCheck[] } | null) => {
-        if (!cancelled && data) setChecks(data.shops);
+      .then((data: { shops: ShopCartCheck[]; fees?: CartFees } | null) => {
+        if (cancelled || !data) return;
+        setChecks(data.shops);
+        if (data.fees) setPlaceFees({ cart: pageCart, addressId, fees: data.fees });
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [addressId, cart]);
+  }, [addressId, pageCart]);
   const checkFor = (shopId: string) => checks.find((c) => c.shopId === shopId);
   // Shops that look closed right now: the customer must confirm before ordering from them.
   const closedGroups = cart.groups.filter(
@@ -538,6 +553,7 @@ export function CartView({
         paymentMethod: payingCod ? "COD" : payingOnline ? "ONLINE" : payingWallet ? "WALLET" : undefined,
         ...(codPickupChosen || (pickupOnly && payingOnline) ? { pickupAtShop: true } : {}),
         acknowledgeClosedShopIds,
+        expectedCartTotalPaise: cart.grandTotalPaise,
         ...(couponDiscountPaise > 0 && coupon ? { couponCode: coupon.code } : {}),
         ...(pickupOnly
           ? { notes: [`Pickup: ${pickupTime}`, notes.trim()].filter(Boolean).join(" · ").slice(0, 500) }
@@ -566,6 +582,11 @@ export function CartView({
       if (typeof verifyUrl === "string" && verifyUrl.startsWith("/")) {
         router.push(verifyUrl);
         return;
+      }
+      // docs/delivery-groups-2026-12: the delivery charge moved — show the new total, the customer places it again.
+      if (payload?.error?.details?.priceChanged) {
+        setPlaceFees(null);
+        router.refresh();
       }
       setError(errorText(payload?.error?.message ?? "Checkout failed. Please try again.", lang, payload?.error?.code));
       return;
@@ -750,7 +771,7 @@ export function CartView({
                   <span>No delivery charge</span>
                 </div>
               ) : (
-                <Row label={tr(T.delivery, lang)} paise={group.deliveryFeePaise} free={tr(T.free, lang)} />
+                <Row label={tr(T.delivery, lang)} paise={group.deliveryFeePaise} free={tr(group.deliveryFeePending ? T.deliveryPending : T.free, lang)} />
               )}
               {group.platformFeePaise > 0 ? (
                 <Row label={tr(T.platformFee, lang)} paise={group.platformFeePaise} free={tr(T.free, lang)} />
@@ -828,7 +849,12 @@ export function CartView({
 
           <div className="mt-3 space-y-1 text-sm">
             <Row label={tr(T.subtotal, lang)} paise={cart.subtotalPaise} free={tr(T.free, lang)} />
-            {pickupOnly ? null : <Row label={tr(T.delivery, lang)} paise={cart.deliveryFeePaise} free={tr(T.free, lang)} />}
+            {pickupOnly ? null : (
+              <Row label={tr(T.delivery, lang)} paise={cart.deliveryFeePaise} free={tr(cart.groups.some((g) => g.deliveryFeePending) ? T.deliveryPending : T.free, lang)} />
+            )}
+            {cart.groups.some((g) => g.deliveryAtActualCost) ? (
+              <p className="text-xs text-ink-600" data-testid="actual-cost-note">{tr(T.actualCostNote, lang)}</p>
+            ) : null}
             {cart.platformFeePaise > 0 ? <Row label={tr(T.platformFee, lang)} paise={cart.platformFeePaise} free={tr(T.free, lang)} /> : null}
             {cart.taxPaise > 0 ? <Row label={tr(T.taxes, lang)} paise={cart.taxPaise} free={tr(T.free, lang)} /> : null}
             {couponDiscountPaise > 0 && coupon ? (
@@ -1228,6 +1254,21 @@ export function CartView({
       </div>
     </div>
   );
+}
+
+/** The cart with the amounts for one delivery address. Lines and prices are the same. */
+function withFees(cart: CartSummary, fees: CartFees): CartSummary {
+  const byShop = new Map(fees.groups.map((g) => [g.shopId, g]));
+  return {
+    ...cart,
+    groups: cart.groups.map((g) => {
+      const f = byShop.get(g.shop.id);
+      return f ? { ...g, deliveryFeePaise: f.deliveryFeePaise, deliveryFeePending: f.deliveryFeePending, platformFeePaise: f.platformFeePaise, totalPaise: f.totalPaise } : g;
+    }),
+    deliveryFeePaise: fees.deliveryFeePaise,
+    platformFeePaise: fees.platformFeePaise,
+    grandTotalPaise: fees.grandTotalPaise,
+  };
 }
 
 function Row({ label, paise, free = "Free" }: { label: string; paise: number; free?: string }) {

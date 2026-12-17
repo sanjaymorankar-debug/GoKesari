@@ -1,14 +1,17 @@
 /**
- * Delivery groups (docs/delivery-groups-2026-12): three admin-configurable groups, each with a customer flat
- * delivery fee. A shop's group = the admin override for that shop, else its shop type's group, else the first
+ * Delivery groups (docs/delivery-groups-2026-12): three admin-configurable groups, each with its delivery fee by
+ * order value (actual cost for small orders, then a flat fee, then free for the customer). A shop's group = the admin override for that shop, else its shop type's group, else the first
  * group (DAILY_NEEDS) — and such a shop is listed under "Unmapped shops".
  */
 import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 
+import { customerDeliveryFee, withDeliveryGst, type FeeRates, type FeeSlab } from "@/lib/delivery-fee-calc";
 import { notFound, validationFailed } from "@/lib/errors";
 import { db, type DbClient } from "@/server/db";
 import { cartFeeQuotes, deliveryGroupShopOverrides, deliveryGroupShopTypes, deliveryGroups, orderDeliveryFees, shops, type DeliveryGroup, type UserRole } from "@/server/db/schema";
 import { AUDIT_ACTIONS, recordAudit } from "@/server/services/audit";
+import { dropKey, estimateDeliveryCost, type DropPoint } from "@/server/services/delivery-cost-estimate";
+import { recoveredDeliveryGstRateBp } from "@/server/services/delivery-fee-gst";
 import { getRule } from "@/server/services/settings";
 
 export const FALLBACK_GROUP_ID = "DAILY_NEEDS";
@@ -99,6 +102,9 @@ export interface GroupPatch {
   name?: string;
   description?: string;
   customerFlatFeePaise?: number;
+  /** null switches the slab off. */
+  smallOrderMaxPaise?: number | null;
+  freeAbovePaise?: number | null;
   isActive?: boolean;
 }
 
@@ -107,17 +113,26 @@ export async function updateGroup(id: string, patch: GroupPatch, actor: AdminAct
   if (patch.customerFlatFeePaise != null && (!Number.isInteger(patch.customerFlatFeePaise) || patch.customerFlatFeePaise < 0 || patch.customerFlatFeePaise > 100_000)) {
     throw validationFailed("The fee must be between ₹0 and ₹1,000.", { fields: { customerFlatFeePaise: "Between 0 and 100000 paise." } });
   }
+  for (const [key, label] of [["smallOrderMaxPaise", "actual-cost limit"], ["freeAbovePaise", "free-delivery limit"]] as const) {
+    const v = patch[key];
+    if (v != null && (!Number.isInteger(v) || v < 0 || v > 10_000_000)) throw validationFailed(`The ${label} must be between ₹0 and ₹1,00,000.`, { fields: { [key]: "Between 0 and 10000000 paise." } });
+  }
   return db.transaction(async (tx) => {
     const [before] = await tx.select().from(deliveryGroups).where(eq(deliveryGroups.id, id)).for("update");
     if (!before) throw notFound("Delivery group");
     // The fallback group must stay active: unmapped shops depend on it.
     if (patch.isActive === false && id === FALLBACK_GROUP_ID) throw validationFailed("This group is the fallback for unmapped shops and cannot be switched off.");
+    const small = patch.smallOrderMaxPaise === undefined ? before.smallOrderMaxPaise : patch.smallOrderMaxPaise;
+    const free = patch.freeAbovePaise === undefined ? before.freeAbovePaise : patch.freeAbovePaise;
+    if (small != null && free != null && free <= small) throw validationFailed("Free delivery must start above the actual-cost limit.", { fields: { freeAbovePaise: "Must be more than the actual-cost limit." } });
     const [after] = await tx
       .update(deliveryGroups)
       .set({
         ...(patch.name != null ? { name: patch.name.trim() } : {}),
         ...(patch.description != null ? { description: patch.description.trim() } : {}),
         ...(patch.customerFlatFeePaise != null ? { customerFlatFeePaise: patch.customerFlatFeePaise } : {}),
+        ...(patch.smallOrderMaxPaise !== undefined ? { smallOrderMaxPaise: patch.smallOrderMaxPaise } : {}),
+        ...(patch.freeAbovePaise !== undefined ? { freeAbovePaise: patch.freeAbovePaise } : {}),
         ...(patch.isActive != null ? { isActive: patch.isActive } : {}),
         updatedBy: actor.id,
         updatedAt: new Date(),
@@ -132,7 +147,7 @@ export async function updateGroup(id: string, patch: GroupPatch, actor: AdminAct
   });
 }
 
-const pick = (g: DeliveryGroup) => ({ name: g.name, description: g.description, customerFlatFeePaise: g.customerFlatFeePaise, isActive: g.isActive });
+const pick = (g: DeliveryGroup) => ({ name: g.name, description: g.description, customerFlatFeePaise: g.customerFlatFeePaise, smallOrderMaxPaise: g.smallOrderMaxPaise, freeAbovePaise: g.freeAbovePaise, isActive: g.isActive });
 
 async function assertGroup(tx: DbClient, groupId: string) {
   const [g] = await tx.select({ id: deliveryGroups.id, isActive: deliveryGroups.isActive }).from(deliveryGroups).where(eq(deliveryGroups.id, groupId));
@@ -194,6 +209,23 @@ export interface OrderFees {
   deliveryFeePaise: number;
   platformFeePaise: number;
   groupId: string;
+  /** Which slab set the fee; null when there is no delivery (pickup) or nothing to price. */
+  slab: FeeSlab | null;
+  /** A small order whose trip has no price yet: the fee shows as 0 and the order cannot be placed until it is asked. */
+  pending: boolean;
+  /** The trip price behind the fee, when one was asked. */
+  actualCostPaise: number | null;
+  rates: FeeRates;
+}
+
+const ratesOf = (g: DeliveryGroup): FeeRates => ({ flatFeePaise: g.customerFlatFeePaise, smallOrderMaxPaise: g.smallOrderMaxPaise, freeAbovePaise: g.freeAbovePaise });
+
+function priceFees(base: { groupId: string; platformFeePaise: number; rates: FeeRates }, delivers: boolean, subtotalPaise: number, actualCostPaise: number | null): OrderFees {
+  const common = { groupId: base.groupId, rates: base.rates, actualCostPaise };
+  if (subtotalPaise <= 0) return { ...common, deliveryFeePaise: 0, platformFeePaise: 0, slab: null, pending: false };
+  if (!delivers) return { ...common, deliveryFeePaise: 0, platformFeePaise: base.platformFeePaise, slab: null, pending: false };
+  const { slab, feePaise } = customerDeliveryFee(subtotalPaise, base.rates, actualCostPaise);
+  return { ...common, deliveryFeePaise: feePaise ?? 0, platformFeePaise: base.platformFeePaise, slab, pending: feePaise == null };
 }
 
 /**
@@ -202,61 +234,75 @@ export interface OrderFees {
  * `delivers` false (a shop with no delivery) → no delivery fee, the platform fee still applies.
  */
 export function feesForOrder(ctx: FeeContext, shopId: string, delivers: boolean, subtotalPaise: number): OrderFees | null {
-  if (!ctx.enabled) return null;
-  const resolved = ctx.groups.get(shopId);
-  if (!resolved || subtotalPaise <= 0) return resolved ? { deliveryFeePaise: 0, platformFeePaise: 0, groupId: resolved.group.id } : null;
-  return {
-    deliveryFeePaise: delivers ? resolved.group.customerFlatFeePaise : 0,
-    platformFeePaise: ctx.platformFeePaise,
-    groupId: resolved.group.id,
-  };
+  const resolved = ctx.enabled ? ctx.groups.get(shopId) : undefined;
+  if (!resolved) return null;
+  return priceFees({ groupId: resolved.group.id, platformFeePaise: ctx.platformFeePaise, rates: ratesOf(resolved.group) }, delivers, subtotalPaise, null);
+}
+
+/** The same quote for another cart value (checkout re-reads the cart under its lock). Pure. */
+export function repriceFees<T extends OrderFees>(quote: T, delivers: boolean, subtotalPaise: number, platformFeePaise: number): T {
+  return { ...quote, ...priceFees({ groupId: quote.groupId, platformFeePaise, rates: quote.rates }, delivers, subtotalPaise, quote.actualCostPaise) };
+}
+
+/** The slabs a shop's customers get, for its public page; null while the rule is off. */
+export async function shopFeeRates(shopId: string): Promise<FeeRates | null> {
+  const ctx = await loadFeeContext([shopId]);
+  const g = ctx.groups.get(shopId)?.group;
+  return g ? ratesOf(g) : null;
 }
 
 /* ------------------------------------------------------------ the 15-minute locked quote */
 
+export type QuotedFees = OrderFees & { quotePlatformFeePaise: number; quoteLockedAt: Date; quoteExpiresAt: Date };
+
 /**
- * The fees this customer pays at this shop. A live locked quote wins (so a fee change by the admin does not touch a
- * cart already open); otherwise the fresh fees are used, and — when `lock` — locked now for quoteLockMinutes.
- * Returns null when the rule is off.
+ * The fees this customer pays at this shop. A live quote wins: its slabs, platform fee and trip price stay for
+ * quoteLockMinutes whatever the admin changes, and the fee follows the cart's value by them. Without one the rules in
+ * force are used, and — when `lock` — locked now. Returns null when the rule is off.
+ *
+ * `drop` (the delivery place) lets a small order's trip be priced: the price is asked once per place and kept in the
+ * quote. That calls delivery partners, so pass it only outside a transaction. No price possible → the flat fee.
  */
 export async function quotedFees(
   userId: string,
   shopId: string,
   delivers: boolean,
   subtotalPaise: number,
-  opts: { lock: boolean; now?: Date; ctx?: FeeContext },
+  opts: { lock: boolean; now?: Date; ctx?: FeeContext; drop?: DropPoint | null },
   client: DbClient = db,
-): Promise<(OrderFees & { quoteLockedAt: Date; quoteExpiresAt: Date }) | null> {
+): Promise<QuotedFees | null> {
   const now = opts.now ?? new Date();
   const ctx = opts.ctx ?? (await loadFeeContext([shopId], client));
   const fresh = feesForOrder(ctx, shopId, delivers, subtotalPaise);
   if (!fresh) return null;
-  if (subtotalPaise <= 0) return { ...fresh, quoteLockedAt: now, quoteExpiresAt: now };
-  const [live] = await client
+  if (subtotalPaise <= 0) return { ...fresh, quotePlatformFeePaise: ctx.platformFeePaise, quoteLockedAt: now, quoteExpiresAt: now };
+  const [row] = await client
     .select()
     .from(cartFeeQuotes)
     .where(and(eq(cartFeeQuotes.userId, userId), eq(cartFeeQuotes.shopId, shopId), gt(cartFeeQuotes.expiresAt, now)));
-  if (live) {
-    return {
-      // A shop that delivers pays the locked fee; one that stopped delivering pays none (never more than shown).
-      deliveryFeePaise: delivers ? live.deliveryFeePaise : 0,
-      platformFeePaise: live.platformFeePaise,
-      groupId: live.groupId,
-      quoteLockedAt: live.lockedAt,
-      quoteExpiresAt: live.expiresAt,
-    };
+  const live = row?.rates ? row : null; // one without slabs was locked before 0255
+  const base = live ? { groupId: live.groupId, platformFeePaise: live.platformFeePaise, rates: live.rates! } : { groupId: fresh.groupId, platformFeePaise: ctx.platformFeePaise, rates: fresh.rates };
+  const lockedAt = live?.lockedAt ?? now;
+  const expiresAt = live?.expiresAt ?? new Date(now.getTime() + ctx.quoteLockMinutes * 60_000);
+
+  const key = opts.drop ? dropKey(opts.drop) : null;
+  // Another place: the old trip price does not apply there.
+  let actual = live && (key == null || key === live.dropKey) ? live.actualCostPaise : null;
+  let quotedKey = actual != null ? (live?.dropKey ?? null) : null;
+  let fees = priceFees(base, delivers, subtotalPaise, actual);
+  if (fees.pending && opts.drop && key) {
+    const cost = await estimateDeliveryCost(shopId, opts.drop, subtotalPaise);
+    // The customer pays the trip and, when it is recovered, its GST. The flat fee already includes GST.
+    actual = cost != null ? withDeliveryGst(cost, await recoveredDeliveryGstRateBp(shopId, client, now)) : base.rates.flatFeePaise;
+    quotedKey = key;
+    fees = priceFees(base, delivers, subtotalPaise, actual);
   }
-  const expiresAt = new Date(now.getTime() + ctx.quoteLockMinutes * 60_000);
-  if (opts.lock) {
-    await client
-      .insert(cartFeeQuotes)
-      .values({ userId, shopId, groupId: fresh.groupId, deliveryFeePaise: fresh.deliveryFeePaise, platformFeePaise: fresh.platformFeePaise, lockedAt: now, expiresAt })
-      .onConflictDoUpdate({
-        target: [cartFeeQuotes.userId, cartFeeQuotes.shopId],
-        set: { groupId: fresh.groupId, deliveryFeePaise: fresh.deliveryFeePaise, platformFeePaise: fresh.platformFeePaise, lockedAt: now, expiresAt },
-      });
+
+  if (opts.lock && (!live || (actual != null && (actual !== live.actualCostPaise || quotedKey !== live.dropKey)))) {
+    const set = { groupId: base.groupId, deliveryFeePaise: fees.deliveryFeePaise, platformFeePaise: base.platformFeePaise, rates: base.rates, actualCostPaise: actual, dropKey: quotedKey, lockedAt, expiresAt };
+    await client.insert(cartFeeQuotes).values({ userId, shopId, ...set }).onConflictDoUpdate({ target: [cartFeeQuotes.userId, cartFeeQuotes.shopId], set });
   }
-  return { ...fresh, quoteLockedAt: now, quoteExpiresAt: expiresAt };
+  return { ...fees, quotePlatformFeePaise: base.platformFeePaise, quoteLockedAt: lockedAt, quoteExpiresAt: expiresAt };
 }
 
 /** Writes the order's fee row (checkout, inside its transaction). */
@@ -271,6 +317,8 @@ export async function recordOrderFees(
     itemValuePaise: input.itemValuePaise,
     customerDeliveryFeePaise: input.fees.deliveryFeePaise,
     platformFeePaise: input.fees.platformFeePaise,
+    feeSlab: input.fees.slab,
+    quotedCostPaise: input.fees.slab === "ACTUAL" ? input.fees.actualCostPaise : null,
     quoteLockedAt: input.fees.quoteLockedAt,
     quoteExpiresAt: input.fees.quoteExpiresAt,
   });

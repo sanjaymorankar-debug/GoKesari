@@ -57,7 +57,7 @@ import {
   type UserRole,
 } from "@/server/db/schema";
 import { AUDIT_ACTIONS, recordAudit } from "./audit";
-import { quotedFees, recordOrderFees } from "./delivery-groups";
+import { loadFeeContext, quotedFees, recordOrderFees, repriceFees, type QuotedFees } from "./delivery-groups";
 import { computeDeliveryFee, getCart, lockCartLinesForShop, removeCartLines, type CartLine, type LockedCartLine } from "./cart";
 import { consumeOnlineStock, loadPurchasableShopProduct, restockOnline } from "./catalogue";
 import { COD_LIMITS, assertCodAllowedForOrder, getCodEligibility, recordCodCollection } from "./cod";
@@ -178,6 +178,8 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
 /* ------------------------------------------------------------ checkout */
 
 export interface CheckoutInput {
+  /** The cart total the customer was looking at; a different delivery price is shown again instead of charged (rule deliveryFees). */
+  expectedCartTotalPaise?: number | null;
   userId: string;
   addressId?: string | null;
   /**
@@ -562,6 +564,27 @@ export async function checkout(input: CheckoutInput): Promise<CheckoutResult> {
       )
     : null;
 
+  // docs/delivery-groups-2026-12: the fees, from the customer's quote for this place. Asked here because a small order's
+  // actual delivery cost may come from a delivery partner, which must not happen inside the order's transaction.
+  const feeQuotes = new Map<string, QuotedFees>();
+  const feeCtx = await loadFeeContext(purchasableGroups.map((g) => g.shop.id));
+  if (feeCtx.enabled) {
+    const drop = addressSnapshot
+      ? { latitude: addressSnapshot.latitude ? Number(addressSnapshot.latitude) : null, longitude: addressSnapshot.longitude ? Number(addressSnapshot.longitude) : null, pincode: addressSnapshot.pincode, city: addressSnapshot.city }
+      : { latitude: laterLocation?.latitude ?? null, longitude: laterLocation?.longitude ?? null, pincode: laterLocation?.pincode ?? null };
+    let totalPaise = 0;
+    for (const group of purchasableGroups) {
+      const delivers = Boolean(cartShopById.get(group.shop.id)?.deliveryAvailable) && !input.pickupAtShop;
+      const quote = await quotedFees(input.userId, group.shop.id, delivers, group.subtotalPaise, { lock: true, ctx: feeCtx, drop: delivers ? drop : null });
+      if (!quote) continue;
+      feeQuotes.set(group.shop.id, quote);
+      totalPaise += group.subtotalPaise + quote.deliveryFeePaise + quote.platformFeePaise;
+    }
+    if (input.expectedCartTotalPaise != null && !input.pickupAtShop && feeQuotes.size === purchasableGroups.length && totalPaise !== input.expectedCartTotalPaise) {
+      throw conflict(`The total is now ${formatPaise(totalPaise)}: the delivery charge or your cart changed. Check it and place the order again.`, { priceChanged: true, totalPaise });
+    }
+  }
+
   // F6: a cart spanning several shops gets one parent reference over all its orders.
   // batch-2026-10 WS-A: an online payment covers every shop's order at once, so it always needs the group.
   const orderGroup =
@@ -702,9 +725,14 @@ export async function checkout(input: CheckoutInput): Promise<CheckoutResult> {
       const subtotalPaise = sumPaise(lines.map((l) => l.lineTotalPaise));
       // Again on the lines ordered: the cart may have changed since the check above.
       assertMinimumOrder(shopRow, subtotalPaise, addressSnapshot != null || (addressLater && shopRow.deliveryAvailable));
-      // docs/delivery-groups-2026-12: with the rule `deliveryFees` on, the fees are the shop's group fee (0 on pickup)
+      // docs/delivery-groups-2026-12: with the rule `deliveryFees` on, the fees are the shop's group fee by order value (0 on pickup)
       // plus the platform fee, from the customer's locked quote; off → the old per-shop fee, no platform fee.
-      const newFees = await quotedFees(input.userId, group.shop.id, shopRow.deliveryAvailable && !input.pickupAtShop, subtotalPaise, { lock: false }, tx);
+      const feeQuote = feeQuotes.get(group.shop.id);
+      const newFees = feeQuote ? repriceFees(feeQuote, shopRow.deliveryAvailable && !input.pickupAtShop, subtotalPaise, feeQuote.quotePlatformFeePaise) : null;
+      if (newFees?.pending) {
+        // The cart shrank into the small-order slab after the price above was asked.
+        throw conflict("Your cart changed while this order was being placed. Check the delivery charge and place the order again.", { priceChanged: true });
+      }
       const deliveryFeePaise = newFees ? newFees.deliveryFeePaise : computeDeliveryFee(shopRow, subtotalPaise);
       const platformFeePaise = newFees ? newFees.platformFeePaise : 0;
       // Prices INCLUDE GST. orders.tax_paise is tax charged on top of them and stays 0 — never put

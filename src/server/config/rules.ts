@@ -909,13 +909,14 @@ export const RULES = {
   },
   deliveryFees: {
     description:
-      "Delivery groups + platform fee (docs/delivery-groups-2026-12). When enabled, a NEW order's customer delivery fee is the flat fee of the shop's delivery group (Admin → Delivery groups; pickup 0) and every order carries a flat platform fee (GoKesari revenue, never shared). The customer's quote is locked for quoteLockMinutes. When the shop chooses GoKesari delivery it pays max(0, actual delivery cost − customer fee) from its settlement (online) or wallet (COD); a shop whose wallet cannot cover the share cannot choose it. Commission stays on item value only. Orders placed before this is enabled are never recalculated. Off by default.",
+      "Delivery groups + platform fee (docs/delivery-groups-2026-12). When enabled, a NEW order's customer delivery fee is the flat fee of the shop's delivery group (Admin → Delivery groups; pickup 0) and every order carries a flat platform fee (GoKesari revenue, never shared). The customer's quote is locked for quoteLockMinutes. When the shop chooses GoKesari delivery it pays max(0, actual delivery cost − customer fee) from its settlement (online) or wallet (COD); a shop whose wallet cannot cover the share cannot choose it. Commission stays on item value only. Orders placed before this is enabled are never recalculated. recoverDeliveryGst: the GST GoKesari owes on the customer's delivery fee (feature flags billing_v2 and delivery_9_5; rate under Admin → Statutory, GST_S95_LOCAL_DELIVERY) is paid by the shop on top of its share; on a small order, where the customer pays the actual cost, it is added to the customer's price. Keep it off until the CA confirms. Off by default.",
     schema: z.object({
       enabled: z.boolean(),
       platformFeePaise: int(0, 100_000),
       quoteLockMinutes: int(1, 120),
+      recoverDeliveryGst: z.boolean().default(false),
     }),
-    defaults: { enabled: false, platformFeePaise: 500, quoteLockMinutes: 15 },
+    defaults: { enabled: false, platformFeePaise: 500, quoteLockMinutes: 15, recoverDeliveryGst: false },
   },
   shopWallet: {
     description:
