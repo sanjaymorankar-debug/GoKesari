@@ -2,12 +2,16 @@
 # docs/gokesari-audit/INCIDENT_2026-10-25_production_hang.md).
 #
 # Every push to main makes the server (gk-db-1, gk-deploy) build gokesari.com
-# and switch to the new build, about 5–6 minutes later (Hostinger until
-# 17-Nov-2026). This waits for that deploy, then checks the site keeps
+# and switch to the new build, 5–10 minutes later, or more when the other site's
+# build is ahead of it. This waits until /sw.js serves the pushed commit (or a
+# newer one that contains it; up to 30 minutes), then checks the site keeps
 # answering (/, /shops, /robots.txt: 200 for 4 rounds in a row, 45 s apart).
-# A red run means the site is not answering: `sudo gk-deploy restart
-# gokesari-prod` on the server (DEPLOYMENT.md §3, "After every production
-# deploy"). GitHub e-mails the person who pushed when a run fails.
+# It used to wait a fixed 6 minutes: on 17-Dec-2026 it told #877 "Live" while
+# the old release was still serving.
+# A red run says which of the two it is: the new version never went live (look
+# at `sudo gk-deploy status`), or the site is not answering (`sudo gk-deploy
+# restart gokesari-prod`) — DEPLOYMENT.md §3, "After every production deploy".
+# GitHub e-mails the person who pushed when a run fails.
 #
 # It also warns when this push lands within 10 minutes of the previous one on
 # main: two overlapping Hostinger deploys are what took the site down on
@@ -19,7 +23,7 @@
 # tested on staging) with the time it went live, or that the check failed, and
 # labels it live-on-production.
 #
-# Read-only on the site: public pages only, no secrets. About 10 Actions
+# Read-only on the site: public pages only, no secrets. About 10–15 Actions
 # minutes per release (see ci.yml on the minutes allowance). A newer push to
 # main cancels the older run, since a newer deploy replaces the older one.
 name: Post-deploy check
@@ -30,7 +34,7 @@ on:
   workflow_dispatch:
     inputs:
       site:
-        description: Site to check now (no waiting for a deploy)
+        description: Site to check now (whatever version it serves, no waiting for a deploy)
         type: choice
         default: https://gokesari.com
         options: [https://gokesari.com, https://test.gokesari.com]
@@ -47,7 +51,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 50 # 30 for the deploy + 10 of checking, and room
     steps:
       - uses: actions/checkout@v5
         with:
@@ -69,16 +73,23 @@ jobs:
         id: site
         env:
           SITE: ${{ inputs.site || 'https://gokesari.com' }}
-          # A push waits for the server's build and switch (5½ minutes on 17-Nov-2026).
-          WAIT: ${{ github.event_name == 'push' && '360' || '0' }}
-        run: scripts/release/post-deploy-check.sh "$SITE" --wait "$WAIT" --rounds 4 --every 45 --deadline 600
+          # A push must see its own commit live; a run by hand checks what is there.
+          VERSION: ${{ github.event_name == 'push' && github.sha || '' }}
+          GH_TOKEN: ${{ github.token }} # is a newer served commit a descendant?
+        run: |
+          rc=0
+          scripts/release/post-deploy-check.sh "$SITE" ${VERSION:+--version "$VERSION"} \
+            --rounds 4 --every 45 --deadline 600 || rc=$?
+          echo "rc=$rc" >> "$GITHUB_OUTPUT"
+          exit "$rc"
 
       - name: Tell the released PR
-        # The PR(s) whose merge is this push: "live since", or "check failed".
+        # The PR(s) whose merge is this push: "live", "not live", or "check failed".
         if: always() && github.event_name == 'push' && (steps.site.outcome == 'success' || steps.site.outcome == 'failure')
         env:
           GH_TOKEN: ${{ github.token }}
           OUTCOME: ${{ steps.site.outcome }}
+          RC: ${{ steps.site.outputs.rc }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           now=$(TZ=Asia/Kolkata date "+%d-%b-%Y, %H.%M IST")
@@ -86,8 +97,10 @@ jobs:
           [ -n "$prs" ] || { echo "No merged PR for ${GITHUB_SHA:0:7} (a direct push)."; exit 0; }
           for n in $prs; do
             if [ "$OUTCOME" = success ]; then
-              body="🚀 **Live on gokesari.com** since $now — build \`${GITHUB_SHA:0:7}\`; the post-deploy check passed ([run]($RUN_URL)). This PR went from CI through test.gokesari.com to production under one number."
+              body="🚀 **Live on gokesari.com** — build \`${GITHUB_SHA:0:7}\`, confirmed $now: the site serves it and the post-deploy check passed ([run]($RUN_URL)). This PR went from CI through test.gokesari.com to production under one number."
               gh api "repos/$GITHUB_REPOSITORY/issues/$n/labels" -f "labels[]=live-on-production" >/dev/null || true
+            elif [ "$RC" = 3 ]; then
+              body="⚠️ **Not live on gokesari.com yet** ($now): the site still served an older release 30 minutes after the merge of \`${GITHUB_SHA:0:7}\` ([run]($RUN_URL)). Restarting the site does not help. On the server: \`sudo gk-deploy status\` and \`journalctl -u gk-deploy\` (build still queued, or failed?); tell the owner. Once the build is live, re-run this check."
             else
               body="⚠️ **Post-deploy check failed** on gokesari.com ($now, build \`${GITHUB_SHA:0:7}\`, [run]($RUN_URL)). On the server: \`sudo gk-deploy restart gokesari-prod\`, run the check again, and tell the owner; to go back: \`sudo gk-deploy rollback gokesari-prod\` (DEPLOYMENT.md §3)."
             fi

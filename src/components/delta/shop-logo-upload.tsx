@@ -11,7 +11,7 @@
  */
 import { useRef, useState } from "react";
 
-import { shrinkImage } from "@/components/image-uploader";
+import { jpegName, shrinkImage } from "@/components/image-uploader";
 import { SafeImage } from "@/components/safe-image";
 import { Alert, Button, Card } from "@/components/ui";
 
@@ -45,7 +45,8 @@ export function ShopLogoUpload({
     setNotice(null);
     try {
       const form = new FormData();
-      form.append("file", await shrinkImage(file), file.name);
+      const photo = await shrinkImage(file);
+      form.append("file", photo, photo === file ? file.name : jpegName(file.name));
       const res = await fetch(url, { method: "POST", body: form });
       const body = await res.json().catch(() => null);
       if (!res.ok) throw new Error(body?.error?.message ?? "Could not upload the logo.");
@@ -86,7 +87,7 @@ export function ShopLogoUpload({
           <input
             ref={input}
             type="file"
-            accept="image/jpeg,image/png,image/webp"
+            accept="image/*"
             className="sr-only"
             id={`shop-logo-${shopId}`}
             aria-label="Choose a logo picture"
