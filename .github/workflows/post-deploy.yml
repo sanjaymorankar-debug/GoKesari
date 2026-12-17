@@ -8,8 +8,9 @@
 # answering (/, /shops, /robots.txt: 200 for 4 rounds in a row, 45 s apart).
 # It used to wait a fixed 6 minutes: on 17-Dec-2026 it told #877 "Live" while
 # the old release was still serving.
-# A red run says which of the two it is: the new version never went live (look
-# at `sudo gk-deploy status`), or the site is not answering (`sudo gk-deploy
+# A red run says which it is: the new version never went live (look at
+# `sudo gk-deploy status`), nothing answered for 5 minutes (the site is down, or
+# this runner cannot reach it: open the site, then re-run), or the site is not answering (`sudo gk-deploy
 # restart gokesari-prod`) — DEPLOYMENT.md §3, "After every production deploy".
 # GitHub e-mails the person who pushed when a run fails.
 #
@@ -84,7 +85,7 @@ jobs:
           exit "$rc"
 
       - name: Tell the released PR
-        # The PR(s) whose merge is this push: "live", "not live", or "check failed".
+        # The PR(s) whose merge is this push: live, not live, no answer, or failed.
         if: always() && github.event_name == 'push' && (steps.site.outcome == 'success' || steps.site.outcome == 'failure')
         env:
           GH_TOKEN: ${{ github.token }}
@@ -101,6 +102,8 @@ jobs:
               gh api "repos/$GITHUB_REPOSITORY/issues/$n/labels" -f "labels[]=live-on-production" >/dev/null || true
             elif [ "$RC" = 3 ]; then
               body="⚠️ **Not live on gokesari.com yet** ($now): the site still served an older release 30 minutes after the merge of \`${GITHUB_SHA:0:7}\` ([run]($RUN_URL)). Restarting the site does not help. On the server: \`sudo gk-deploy status\` and \`journalctl -u gk-deploy\` (build still queued, or failed?); tell the owner. Once the build is live, re-run this check."
+            elif [ "$RC" = 4 ]; then
+              body="⚠️ **Could not check gokesari.com** ($now, build \`${GITHUB_SHA:0:7}\`, [run]($RUN_URL)): nothing answered for 5 minutes. The site is down, or this GitHub machine could not reach it; this says nothing about which version is live. Open https://gokesari.com: if it opens, re-run this check. If it does not, on the server: \`sudo gk-deploy restart gokesari-prod\`, and tell the owner."
             else
               body="⚠️ **Post-deploy check failed** on gokesari.com ($now, build \`${GITHUB_SHA:0:7}\`, [run]($RUN_URL)). On the server: \`sudo gk-deploy restart gokesari-prod\`, run the check again, and tell the owner; to go back: \`sudo gk-deploy rollback gokesari-prod\` (DEPLOYMENT.md §3)."
             fi

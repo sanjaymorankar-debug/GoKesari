@@ -44,12 +44,16 @@ t() { # name, expected exit, text expected, versions (space separated), AHEAD, p
   bad=1; printf 'FAIL %s: exit %s (wanted %s, saying "%s")\n%s\n' "$name" "$got" "$rc" "$text" "$out" >&2
 }
 t exact-commit        0 "serving cd48ed667f94"   cd48ed667f94          none     200 --version "$WANT"
-t goes-live-late      0 "still serving $OLD"     "$OLD down cd48ed667f94" none  200 --version "$WANT"
+t goes-live-late      0 "last seen: $OLD"        "$OLD down cd48ed667f94" none  200 --version "$WANT" --version-wait 60
 t newer-contains-it   0 "newer, contains cd48ed667f94" "$NEWER"        "$NEWER" 200 --version "$WANT"
-t old-still-serving   3 "it serves $OLD"         "$OLD"                none     200 --version "$WANT"
+t old-still-serving   3 "last seen: $OLD"         "$OLD"                none     200 --version "$WANT"
 t github-unreachable  3 "is not live"            "$NEWER"              error    200 --version "$WANT"
-t site-down           3 "it serves nothing"      down                  none     000 --version "$WANT"
-t version-not-commit  3 "it serves dev"          dev                   none     200 --version "$WANT"
+t no-answer           4 "No answer from https://test.example" down     none     000 --version "$WANT" --no-answer 0
+t no-answer-at-limit  4 "No answer from https://test.example" down     none     000 --version "$WANT"
+t no-answer-in-rounds 4 "No answer from https://test.example" "cd48ed667f94 down" none 000 --version "$WANT" --no-answer 1 --deadline 60
+t no-answer-no-version 4 "Run this check again"  down                  none     000 --no-answer 0
+t error-is-an-answer  1 "is NOT healthy"         down                  none     500 --no-answer 3 --deadline 5
+t version-not-commit  3 "last seen: dev"          dev                   none     200 --version "$WANT"
 t live-but-failing    1 "is NOT healthy"         cd48ed667f94          none     500 --version "$WANT"
 t rolled-back-midway  1 "is NOT healthy"         "cd48ed667f94 cd48ed667f94 $OLD" none 200 --version "$WANT"
 t no-version-asked    0 "OK: https://test.example" "$OLD"              none     200
