@@ -7,9 +7,10 @@ name: CI
 #
 # To save Actions minutes (the monthly allowance ran out on 9 Oct 2026), the
 # "scope" job first decides what a change needs (scripts/ci/scope.sh):
-#   - the app jobs (checks, test, build) and mobile are skipped when the same files already passed CI on a
-#     push (a release's PR and its merge into main repeat staging's run), or
-#     when only documentation changed;
+#   - the app jobs (checks, test, build) and mobile are skipped when exactly the
+#     same files already passed CI, on a push or on a pull request (the merge of
+#     a PR whose CI tested the same result; the "passed" job records each
+#     pass), or when only documentation changed;
 #   - the app jobs are skipped when only mobile/ changed, mobile when mobile/ didn't.
 # A skipped job counts as passed. A newer push to a pull request cancels its
 # older run; pushes to main and staging always finish.
@@ -34,6 +35,7 @@ jobs:
     outputs:
       app: ${{ steps.scope.outputs.app }}
       mobile: ${{ steps.scope.outputs.mobile }}
+      tree: ${{ steps.scope.outputs.tree }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -45,6 +47,9 @@ jobs:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
           GH_TOKEN: ${{ github.token }}
+
+      - name: CI scope script tests
+        run: bash scripts/ci/scope.test.sh
 
       - name: Post-deploy check script tests
         run: bash scripts/release/post-deploy-check.test.sh
@@ -216,3 +221,29 @@ jobs:
 
       - name: Bundle for Android and iOS
         run: npx expo export --platform android --platform ios --output-dir "$RUNNER_TEMP/expo-export"
+
+  passed:
+    # Records which files passed (scripts/ci/scope.sh, "How a pass is
+    # remembered"), so the same files are not tested again after a merge. Runs
+    # only when every job above passed or was not needed.
+    needs: [scope, checks, test, build, mobile]
+    if: >-
+      !cancelled() && needs.scope.result == 'success' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') &&
+      needs.scope.outputs.tree != '' &&
+      (needs.scope.outputs.app == 'yes' || needs.scope.outputs.mobile == 'yes')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # A missing record only means a repeated run later: never fail CI over it.
+    continue-on-error: true
+    steps:
+      - run: echo "$TREE passed in $RUN" > ci-passed.txt
+        env:
+          TREE: ${{ needs.scope.outputs.tree }}
+          RUN: ${{ github.run_id }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-passed-${{ needs.scope.outputs.tree }}
+          path: ci-passed.txt
+          overwrite: true
+          retention-days: 14

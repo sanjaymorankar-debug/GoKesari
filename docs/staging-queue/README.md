@@ -286,6 +286,9 @@ its roughly 32 minutes.
 - **C.** A second test site on the server.
 - **D.** Skip staging's CI when the merged tree already passed, and update the
   next PR early.
+  (The first half was added on 17-Dec-2026, owner's request: CI skips its tests
+  on staging and `main` when exactly the same files already passed, also on a
+  PR. See `scripts/ci/scope.sh`.)
 
 **The owner chose A** (20-Nov-2026, 20.30 IST). What it does:
 

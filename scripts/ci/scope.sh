@@ -6,15 +6,23 @@
 # Whenever it cannot tell, it answers yes: a wasted run is cheaper than a
 # missed one.
 #
-#   no, no   the same tree already passed CI on a push (a release merge into
-#            main of a staging commit CI passed, or the release PR itself),
-#            or only documentation changed
+#   no, no   exactly these files already passed CI, on a push or on a pull
+#            request (a merge of a PR whose CI tested the same result), or
+#            only documentation changed
 #   app      anything outside mobile/ and the documentation
 #   mobile   anything under mobile/
 #
 # Documentation is docs/** and *.md, except docs/product-master/, which
 # tests/unit/pmd-docs.test.ts and tests/integration/pmd-feed.test.ts read.
-# Changes to this script or ci.yml run both jobs.
+# Changes to this script or ci.yml run both jobs, unless those same files
+# already passed.
+#
+# How a pass is remembered: the "passed" job of ci.yml uploads a small artifact
+# named ci-passed-<tree>, where <tree> is git's fingerprint of all the files
+# that were tested. A pull request's CI tests the PR merged into its base, not
+# the PR's own commit, so the commit's green tick does not say which files were
+# tested; the tree does. Only runs of this repository's own branches count,
+# never a fork's.
 #
 # Needs: a checkout with the commit's parents (fetch-depth: 2), and GH_TOKEN
 # with actions: read for the "already passed" check. Inputs from the workflow:
@@ -48,6 +56,17 @@ if second=$(git rev-parse --verify --quiet HEAD^2); then
       emit no no "same files as ${second:0:7}, which already passed CI"
     fi
   fi
+fi
+
+# 1b. Same tree as any run that passed (the "passed" job's artifact).
+tree=$(git rev-parse "HEAD^{tree}")
+[ -n "${GITHUB_OUTPUT:-}" ] && echo "tree=$tree" >> "$GITHUB_OUTPUT"
+passed_run=$(gh api "repos/${GITHUB_REPOSITORY:-}/actions/artifacts?name=ci-passed-$tree&per_page=100" \
+  --jq '[.artifacts[] | select(.expired | not) | .workflow_run
+         | select(.repository_id != null and .head_repository_id == .repository_id) | .id][0] // empty' \
+  2>/dev/null) || passed_run=""
+if [[ "$passed_run" =~ ^[0-9]+$ ]]; then
+  emit no no "exactly these files already passed CI in run $passed_run"
 fi
 
 # 2. What changed.
