@@ -13,6 +13,7 @@
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { BarcodeScanner } from "@/components/barcode-scanner";
+import { jpegName, prepareImage } from "@/components/image-uploader";
 import { Alert, Badge, Button, Card, Field, inputClass } from "@/components/ui";
 import type { Lang } from "@/lib/board/i18n";
 import {
@@ -137,34 +138,11 @@ function formFrom(d: PhotoListingDraftView): FormFields {
 
 /**
  * Shrinks a phone photo in the browser to a JPEG of at most 2000 px on the longest side (upright, no EXIF) before
- * upload. Falls back to the original file when the browser cannot decode it (the server then says so).
+ * upload (prepareImage). Throws a clear message for a HEIC photo the browser cannot read.
  */
 async function shrinkPhoto(file: File): Promise<File> {
-  const MAX = 2000;
-  try {
-    if (typeof createImageBitmap !== "function") return file;
-    const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-    const scale = Math.min(1, MAX / Math.max(bitmap.width, bitmap.height));
-    if (scale === 1 && file.size <= 1.5 * 1024 * 1024 && file.type === "image/jpeg") {
-      bitmap.close();
-      return file;
-    }
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
-    const ctx = canvas.getContext("2d");
-    if (!ctx) {
-      bitmap.close();
-      return file;
-    }
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
-    if (!blob || blob.size === 0 || blob.size >= file.size) return file;
-    return new File([blob], file.name.replace(/\.\w+$/, "") + ".jpg", { type: "image/jpeg" });
-  } catch {
-    return file;
-  }
+  const blob = await prepareImage(file, { maxSide: 2000, quality: 0.85 });
+  return blob === file ? file : new File([blob], jpegName(file.name), { type: "image/jpeg" });
 }
 
 const EMPTY_PRICE: PriceForm = { text: "", price: "", priceUnit: "piece", stock: "", stockUnit: "piece", customUnit: "" };
@@ -204,7 +182,14 @@ export function ShopPhotoListing({ shopId, lang, localLang, categories, limits }
     setBusy("prep");
     // Phone camera photos are often 4–12 MB; four of them went past the 10 MB the server takes in one request,
     // and they upload slowly on mobile data. The server keeps at most 2000 px anyway (normalisePhoto).
-    const file = await shrinkPhoto(picked);
+    let file: File;
+    try {
+      file = await shrinkPhoto(picked);
+    } catch (caught) {
+      setBusy(null);
+      setError(caught instanceof Error ? caught.message : "Could not read this photo.");
+      return;
+    }
     setBusy(null);
     if (file.size > limits.maxUploadMb * 1024 * 1024) {
       setError(`${limits.maxUploadMb} MB max.`);
@@ -343,7 +328,7 @@ export function ShopPhotoListing({ shopId, lang, localLang, categories, limits }
                     <div className="flex h-24 flex-col gap-1">
                       <label className="flex flex-1 cursor-pointer items-center justify-center rounded bg-cream-100 text-xs text-ink-600">
                         {t.camera}
-                        <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" className="sr-only" onChange={(e) => { void addShot(e.target.files?.[0], side); e.target.value = ""; }} />
+                        <input type="file" accept="image/*" capture="environment" className="sr-only" onChange={(e) => { void addShot(e.target.files?.[0], side); e.target.value = ""; }} />
                       </label>
                       <label className="flex flex-1 cursor-pointer items-center justify-center rounded bg-cream-100 text-xs text-ink-600">
                         {t.gallery}
