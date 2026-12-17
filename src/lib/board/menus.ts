@@ -275,13 +275,13 @@ export const SHOP_MENUS: readonly BoardMenu[] = [
     items: [
       { key: "mine", label: L("Mine", "मेरी", "माझे"), icon: "list-tree", href: "/shop/product-categories" },
       { key: "all", label: L("All", "सभी", "सर्व"), icon: "search", href: "/product-categories", permission: PERMISSIONS.CATALOGUE_BROWSE },
-      // Owner, 12-Dec-2026: Puja Samagri is one of the shop categories to tick (Shop types I sell), not a menu
+      // Owner, 12-Dec-2026: Puja Samagri is one of the shop categories to tick (Shop category and description), not a menu
       // item of its own. The shop's puja catalogue page (/shop/puja) opens from the shop-types page.
       // docs/subscription-plans-2026-11: make any product a subscription plan (meals, milk, newspapers…).
       { key: "subscriptionPlans", label: L("Subscription plans", "सब्सक्रिप्शन प्लान", "सदस्यता योजना"), short: L("Plans", "प्लान", "योजना"), icon: "calendar-clock", href: "/shop/manage/subscription-plans" },
     ],
     more: [
-      { key: "shopTypes", label: L("Shop types I sell", "मेरी दुकान के प्रकार", "माझ्या दुकानाचे प्रकार"), icon: "store", href: "/shop/manage/shop-types" },
+      { key: "shopTypes", label: L("Shop category and description", "दुकान की श्रेणी और विवरण", "दुकानाचा वर्ग आणि वर्णन"), icon: "store", href: "/shop/manage/shop-types" },
       { key: "gallery", label: L("Shop photos", "दुकान की फ़ोटो", "दुकानाचे फोटो"), icon: "images", href: "/shop/manage/gallery" },
     ],
   },

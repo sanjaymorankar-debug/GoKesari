@@ -14,6 +14,8 @@ import { RegistrationPanel } from "@/components/registration-panel";
 import { referralSharingOn } from "@/server/services/referral-links";
 import { ShopReferralCard } from "@/components/shop-referrals/shop-referral-card";
 import { ShopCategoriesEditor } from "@/components/shop-categories-editor";
+import { ShopDescriptionForm } from "@/components/shop-description-form";
+import { shopTypeLabel } from "@/lib/shop-types";
 import { ShopCustomerContactForm } from "@/components/shop-customer-contact-form";
 import { ShopDashboardView } from "@/components/shop-dashboard";
 import { GstRegistrationType } from "@/components/billing/gst-registration-type";
@@ -96,7 +98,8 @@ const SECTIONS = {
   location: "Delivery area and location",
   hours: "Open or close the shop, hours and contact",
   "gst-pan": "GST and PAN",
-  "shop-types": "Shop types I sell",
+  // Owner 17-Dec-2026: one field, the shop category (the old "type" is kept internally); plus the description.
+  "shop-types": "Shop category and description",
   registration: "Registration and fee",
   gallery: "Shop photos",
   // docs/newspaper-subscriptions-2026-11: everyone subscribed to this shop (newspapers, milk, bread).
@@ -178,7 +181,7 @@ export default async function ShopManagePage({
               <StatusBadge status={shop.status} />
             )}
             <ClassificationBadge value={shop.classification} />
-            <Badge>{shop.shopType}</Badge>
+            <Badge>{shopTypeLabel(shop.shopType)}</Badge>
           </div>
 
           {shop.status === "PENDING_APPROVAL" ? (
@@ -583,7 +586,15 @@ export default async function ShopManagePage({
             </Card>
           ) : null}
           <UnsavedChangesProvider>
-            <ShopCategoriesEditor shopId={shop.id} shopName={shop.name} current={list.map((c) => ({ id: c.id, name: c.name, status: c.status }))} />
+            <div className="space-y-4">
+              <ShopCategoriesEditor
+                shopId={shop.id}
+                shopName={shop.name}
+                mainCategory={list.find((c) => c.shopTypeKey === shop.shopType)?.name ?? null}
+                current={list.map((c) => ({ id: c.id, name: c.name, status: c.status }))}
+              />
+              <ShopDescriptionForm shopId={shop.id} initial={shop.description} />
+            </div>
           </UnsavedChangesProvider>
         </>
       );

@@ -52,7 +52,7 @@ import { NOTIFICATION_TYPES, notify } from "./notifications";
 import { getChannelProvider, smsChannel } from "@/server/notifications/channels";
 import { attributeShopToCode } from "./referrals";
 import { looksLikeShopCode, normalizeShopCode, recordShopReferral, resolveShopReferralCode, shopReferralDiscount, shopReferralRule } from "./shop-referrals";
-import { applyShopCategories } from "./shop-categories";
+import { applyShopCategories, ensureShopTypeCategory } from "./shop-categories";
 import { baseRegistrationFee, lockRegistrationFeeCoupon, registrationFeeGstRateBp } from "./registration-fee-coupons";
 import { assertShopType, isKnownShopType } from "./shop-types";
 import { isFeatureEnabled } from "./feature-flags";
@@ -489,6 +489,8 @@ export async function registerShop(
           .returning();
         await grantRole(ownerId, "SHOP_OWNER", roleGrant, tx);
         if (input.categoryIds) await applyShopCategories(tx, shop.id, input.categoryIds);
+        // 0256: the category matching the chosen type, even when the form sent none (wizard).
+        await ensureShopTypeCategory(tx, shop.id, shop.shopType, previous.shopType);
         if (options.onSaved) await options.onSaved(tx, shop);
         return { kind: "resubmitted", shop, previous, matchedOn: rejectedOwn.reason };
       }
@@ -535,6 +537,8 @@ export async function registerShop(
         .returning();
       await grantRole(ownerId, "SHOP_OWNER", roleGrant, tx);
       if (input.categoryIds) await applyShopCategories(tx, shop.id, input.categoryIds);
+      // 0256: the category matching the chosen type, even when the form sent none (wizard).
+      await ensureShopTypeCategory(tx, shop.id, shop.shopType);
       if (shopReferral?.enabled) await recordShopReferral(tx, { referredShop: shop, code: shopReferralCode!, discountPaise: prepaid ? (prepaid.referralDiscountPaise ?? 0) : referralDiscount, actor });
       if (options.onSaved) await options.onSaved(tx, shop);
       return { kind: "created", shop };
@@ -1477,7 +1481,7 @@ export async function updateShop(
   actor: { id: string; role: UserRole },
 ): Promise<Shop> {
   if (input.shopType && !(await isKnownShopType(input.shopType))) {
-    throw validationFailed("Shop type: choose a valid shop type.");
+    throw validationFailed("Shop category: choose a valid shop category.");
   }
   if (input.pincode && !/^[1-9]\d{5}$/.test(input.pincode)) {
     throw validationFailed("PIN code must be 6 digits and not start with 0.");
@@ -1561,6 +1565,8 @@ export async function updateShop(
     })
     .where(eq(shops.id, shopId))
     .returning();
+  // 0256: the type is shown as a category — swap the old type's category for the new one's.
+  if (updated.shopType !== current.shopType) await ensureShopTypeCategory(db, shopId, updated.shopType, current.shopType);
 
   await recordAudit({
     actorId: actor.id,
@@ -1579,6 +1585,7 @@ export async function updateShop(
       ordersPaused: current.ordersPaused,
       codEnabled: current.codEnabled,
       ...(input.contactPhone !== undefined ? { contactPhone: current.contactPhone } : {}),
+      ...(input.description !== undefined ? { description: current.description } : {}),
       ...(input.whatsappNumber !== undefined ? { whatsappNumber: current.whatsappNumber } : {}),
       ...(coordinatesChanged
         ? { latitude: current.latitude, longitude: current.longitude, locationVerified: current.locationVerified }
@@ -1595,6 +1602,7 @@ export async function updateShop(
       ordersPaused: updated.ordersPaused,
       codEnabled: updated.codEnabled,
       ...(input.contactPhone !== undefined ? { contactPhone: updated.contactPhone } : {}),
+      ...(input.description !== undefined ? { description: updated.description } : {}),
       ...(input.whatsappNumber !== undefined ? { whatsappNumber: updated.whatsappNumber } : {}),
       ...(input.deliveryChoice !== undefined
         ? { deliveryChoice: updated.deliveryChoice, deliveryAvailable: updated.deliveryAvailable, previousDeliveryChoice: current.deliveryChoice }

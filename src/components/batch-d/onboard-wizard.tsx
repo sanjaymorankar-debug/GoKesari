@@ -154,7 +154,7 @@ export function OnboardWizard({
               <input className={inputClass} value={form[key] ?? ""} onChange={set(key)} required={["name", "ownerName", "phone", "addressLine1", "city", "pincode"].includes(key)} />
             </Field>
           ))}
-          <Field label="Shop type">
+          <Field label="Shop category">
             <select className={inputClass} value={form.shopType} onChange={set("shopType")}>
               {shopTypes.map((o) => (
                 <option key={o.value} value={o.value}>{o.label}</option>

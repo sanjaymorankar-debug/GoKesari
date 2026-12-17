@@ -1,6 +1,6 @@
 /**
  * Shop categories: many-to-many mapping, owner/admin editing, search relevance,
- * uncategorised flagging, and independence from shop type and products.
+ * uncategorised flagging, independence from products, and (0256) the shop type following the categories.
  */
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
@@ -24,9 +24,10 @@ vi.mock("@/server/auth", () => ({
 import { PUT as shopCategoriesPut, GET as shopCategoriesGet } from "@/app/api/shops/[id]/categories/route";
 import { GET as categoriesGet, POST as categoriesPost } from "@/app/api/shop-categories/route";
 import { PATCH as categoryPatch } from "@/app/api/shop-categories/[id]/route";
+import { PATCH as shopPatch } from "@/app/api/shops/[id]/route";
 import { resetRateLimits } from "@/server/api/rate-limit";
 import { db } from "@/server/db";
-import { shopCategories, shopCategoryMapping, shopProducts } from "@/server/db/schema";
+import { shopCategories, shopCategoryMapping, shopProducts, shops } from "@/server/db/schema";
 import {
   applyShopCategories,
   getShopCategories,
@@ -34,6 +35,7 @@ import {
   listUncategorisedShops,
 } from "@/server/services/shop-categories";
 import { searchShops } from "@/server/services/shops";
+import { createShopType } from "@/server/services/shop-types";
 import { call } from "../helpers/http";
 import { createShop, createUser, resetDatabase } from "../helpers/fixtures";
 
@@ -281,5 +283,111 @@ describe("uncategorised shops and search", () => {
     const byPin = await searchShops({ query: "411001" });
     expect(byPin.map((s) => s.id)).toContain(shop.id);
     expect((await searchShops({ query: "411002" })).map((s) => s.id)).not.toContain(shop.id);
+  });
+});
+
+/* ------------------------------------------- 0256: one field — category (owner 17-Dec-2026) */
+
+async function categoryOfType(key: string) {
+  const [row] = await db.select().from(shopCategories).where(eq(shopCategories.shopTypeKey, key));
+  expect(row, `a category stands for ${key}`).toBeDefined();
+  return row;
+}
+
+describe("shop category replaces shop type (0256)", () => {
+  it("links every built-in type to one category, including the types added after the first seed", async () => {
+    for (const key of ["GROCERY_KIRANA", "DAIRY", "PHARMACY", "TENT_HOUSE", "EVENT_MANAGEMENT", "FIRECRACKER_SHOP", "DOCTOR_CLINIC"]) {
+      await categoryOfType(key);
+    }
+    expect((await categoryOfType("DAIRY")).name).toBe("Dairy Shop");
+    expect((await categoryOfType("TENT_HOUSE")).name).toBe("Tent House");
+  });
+
+  it("gives a shop registered with only a type that type's category (the migration's backfill, run again)", async () => {
+    const owner = await createUser();
+    const shop = await createShop(owner.id, { shopType: "BAKERY" });
+    expect(await getShopCategories(shop.id)).toHaveLength(0);
+    await db.execute(sql`
+      INSERT INTO shop_category_mapping (shop_id, category_id)
+      SELECT s.id, c.id FROM shops s JOIN shop_categories c ON c.shop_type_key = s.shop_type
+      WHERE s.deleted_at IS NULL ON CONFLICT (shop_id, category_id) DO NOTHING`);
+    expect((await getShopCategories(shop.id)).map((c) => c.shopTypeKey)).toEqual(["BAKERY"]);
+  });
+
+  it("keeps the type while its category stays ticked, and follows the categories when it is unticked", async () => {
+    const owner = await createUser();
+    const shop = await createShop(owner.id, { shopType: "DAIRY" });
+    const dairy = await categoryOfType("DAIRY");
+    const bakery = await categoryOfType("BAKERY");
+    const [plain] = await db
+      .select()
+      .from(shopCategories)
+      .where(sql`${shopCategories.shopTypeKey} IS NULL AND ${shopCategories.status} = 'ACTIVE'`)
+      .limit(1);
+    signIn(owner);
+    const put = (categoryIds: string[]) =>
+      call(shopCategoriesPut, `/api/shops/${shop.id}/categories`, { method: "PUT", params: { id: shop.id }, body: { categoryIds } });
+    const typeNow = async () => (await db.select({ t: shops.shopType }).from(shops).where(eq(shops.id, shop.id)))[0].t;
+
+    expect((await put([bakery.id, dairy.id])).status).toBe(200);
+    expect(await typeNow()).toBe("DAIRY");
+
+    expect((await put([bakery.id])).status).toBe(200);
+    expect(await typeNow()).toBe("BAKERY");
+
+    // A category that stands for no type leaves the type as it was.
+    expect((await put([plain.id])).status).toBe(200);
+    expect(await typeNow()).toBe("BAKERY");
+  });
+
+  it("lets an admin change another shop's category, and swaps the category when the type is changed directly", async () => {
+    const owner = await createUser();
+    const shop = await createShop(owner.id, { shopType: "DAIRY" });
+    await applyShopCategories(db, shop.id, [(await categoryOfType("DAIRY")).id]);
+    const admin = await createUser({ role: "ADMIN" });
+    signIn(admin);
+
+    const res = await call(shopCategoriesPut, `/api/shops/${shop.id}/categories`, {
+      method: "PUT",
+      params: { id: shop.id },
+      body: { categoryIds: [(await categoryOfType("SWEET_SHOP")).id] },
+    });
+    expect(res.status).toBe(200);
+    expect((await db.select({ t: shops.shopType }).from(shops).where(eq(shops.id, shop.id)))[0].t).toBe("SWEET_SHOP");
+
+    const patched = await call(shopPatch, `/api/shops/${shop.id}`, { method: "PATCH", params: { id: shop.id }, body: { shopType: "BAKERY" } });
+    expect(patched.status).toBe(200);
+    expect((await getShopCategories(shop.id)).map((c) => c.shopTypeKey)).toEqual(["BAKERY"]);
+  });
+
+  it("gives a shop type added by staff its own category", async () => {
+    const admin = await createUser({ role: "ADMIN" });
+    const label = `Kite Shop ${randomUUID().slice(0, 6)}`;
+    const row = await createShopType({ label }, { id: admin.id, role: "ADMIN" });
+    const category = await categoryOfType(row.key);
+    expect(category.name).toBe(label);
+    expect(category.status).toBe("ACTIVE");
+  });
+});
+
+describe("shop description", () => {
+  it("can be written and cleared by the owner and by an admin, not by another owner", async () => {
+    const owner = await createUser();
+    const shop = await createShop(owner.id);
+    const patch = (description: string | null) =>
+      call(shopPatch, `/api/shops/${shop.id}`, { method: "PATCH", params: { id: shop.id }, body: { description } });
+    const descriptionNow = async () => (await db.select({ d: shops.description }).from(shops).where(eq(shops.id, shop.id)))[0].d;
+
+    signIn(owner);
+    expect((await patch("  Fresh milk every morning.  ")).status).toBe(200);
+    expect(await descriptionNow()).toBe("Fresh milk every morning.");
+
+    signIn(await createUser());
+    expect((await patch("Not my shop")).status).toBe(403);
+    expect(await descriptionNow()).toBe("Fresh milk every morning.");
+
+    signIn(await createUser({ role: "ADMIN" }));
+    expect((await patch(null)).status).toBe(200);
+    expect(await descriptionNow()).toBeNull();
   });
 });

@@ -29,6 +29,7 @@ import { submitGstin } from "@/server/services/gst-pan-verification";
 import { fssaiBlocksRegistration, fssaiStatus } from "@/server/services/document-uploads";
 import { shopSellsFood } from "@/server/services/seller-verification";
 import { assertShopType } from "@/server/services/shop-types";
+import { ensureShopTypeCategory } from "@/server/services/shop-categories";
 import { recordShopAttributionSafely } from "@/server/dealers/attribution";
 
 type Actor = { id: string; role: UserRole };
@@ -147,6 +148,8 @@ export async function saveProfileSetup(shopId: string, input: z.infer<typeof pro
       updatedAt: now,
     })
     .where(eq(shops.id, shopId));
+  // 0256: the type is shown as a category — swap the old type's category for the new one's.
+  if (input.shopType !== shop.shopType) await ensureShopTypeCategory(db, shopId, input.shopType, shop.shopType);
   await recordAudit({
     actorId: actor.id,
     actorRole: actor.role,

@@ -16,6 +16,7 @@ import {
 import { db } from "@/server/db";
 import { shopTypes, type ShopTypeRow, type UserRole } from "@/server/db/schema";
 import { AUDIT_ACTIONS, recordAudit } from "./audit";
+import { linkCategoryToShopType } from "./shop-categories";
 
 interface Actor {
   id: string;
@@ -96,10 +97,10 @@ export async function isKnownShopType(key: string): Promise<boolean> {
 }
 
 /** Throws a validation error unless `key` is a built-in or an active staff-added type. */
-export async function assertShopType(key: string, field = "Shop type"): Promise<void> {
+export async function assertShopType(key: string, field = "Shop category"): Promise<void> {
   if (SHOP_TYPES.some((t) => t.key === key)) return;
   const row = (await customRows()).find((r) => r.key === key);
-  if (!row || row.status !== "ACTIVE") throw validationFailed(`${field}: choose a valid shop type.`);
+  if (!row || row.status !== "ACTIVE") throw validationFailed(`${field}: choose a valid ${field === "Shop category" ? "shop category" : field.toLowerCase()}.`);
 }
 
 /** Server code that branches on the food flag calls this first so staff-added types are known. */
@@ -134,6 +135,8 @@ export async function createShopType(
     .returning();
   if (!row) throw conflict("A shop type with that name already exists.");
   cache = null;
+  // 0256: owners pick categories only, so a new type needs its category.
+  await linkCategoryToShopType(db, row.key, row.label);
   await recordAudit({
     actorId: actor.id,
     actorRole: actor.role,
