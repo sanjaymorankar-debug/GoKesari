@@ -14,6 +14,9 @@
 #                     then healthy only while that stays true. Without it, only
 #                     the pages are checked, whatever release they come from.
 #     --version-wait S  how long to wait for that version (default 1800)
+#     --no-answer S   give up once nothing at all has answered for S seconds
+#                     (default 300): the site is down, or this machine cannot
+#                     reach it. An error page (500) is an answer.
 #
 # /sw.js names the build by its commit (gk-deploy: the first 12 characters), so
 # the version is compared as a commit, never as a date or as "something else
@@ -28,11 +31,14 @@
 #
 # It only reads public pages (guest-safe on production) and changes nothing.
 # Exit 0 = healthy; 1 = not healthy by the deadline (the remedy is printed);
-# 2 = bad arguments; 3 = the version never went live (an older release serves).
+# 2 = bad arguments; 3 = the version never went live (an older release serves);
+# 4 = no answer at all, so nothing is known about the release. On 17-Dec-2026
+# one GitHub runner could not reach gokesari.com for 30 minutes while visitors
+# could, and #883 was told that an older release was still serving.
 set -euo pipefail
 
 site="https://gokesari.com"
-wait=0 rounds=5 every=60 deadline=900 want="" want_wait=1800
+wait=0 rounds=5 every=60 deadline=900 want="" want_wait=1800 no_answer=300
 while [ $# -gt 0 ]; do
   case "$1" in
     --wait) wait="$2"; shift 2 ;;
@@ -41,6 +47,7 @@ while [ $# -gt 0 ]; do
     --deadline) deadline="$2"; shift 2 ;;
     --version) want="$2"; shift 2 ;;
     --version-wait) want_wait="$2"; shift 2 ;;
+    --no-answer) no_answer="$2"; shift 2 ;;
     http*://*) site="${1%/}"; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -51,6 +58,7 @@ is_commit() { [[ "$1" =~ ^[0-9a-f]{7,40}$ ]]; }
 if [ -n "$want" ] && ! is_commit "$want"; then echo "--version: not a commit id: $want" >&2; exit 2; fi
 
 paths=(/ /shops /robots.txt)
+slot=gokesari-prod; case "$site" in *//test.*) slot=gokesari-staging ;; esac
 summary="${GITHUB_STEP_SUMMARY:-/dev/null}"
 jar="$(mktemp)"
 trap 'rm -f "$jar"' EXIT
@@ -68,12 +76,13 @@ site_version() { # the build in /sw.js (GK_BUILD_VERSION)
   curl -sS -m 20 -A "GoKesari post-deploy check" "$site/sw.js" 2>/dev/null |
     sed -n 's/^const VERSION = "\(.*\)";$/\1/p' | head -1
 }
-# Is the wanted commit live? Sets `served`. $newer remembers a newer commit
+# Is the wanted commit live? Sets `served`, and `heard` when the site answered
+# (curl fails only without an HTTP answer). $newer remembers a newer commit
 # already confirmed to contain it, so GitHub is asked once per version.
 served="" newer=""
 version_live() {
   local v
-  v="$(site_version || true)"; served="${v:-nothing}"
+  if v="$(site_version)"; then heard=$(date +%s); served="${v:-no version}"; else served="no answer"; fi
   is_commit "$v" || return 1
   case "$want" in "$v"*) return 0 ;; esac
   case "$v" in "$want"*) return 0 ;; esac
@@ -84,20 +93,40 @@ version_live() {
   return 1
 }
 
+# Stops the check when the site has been silent for $1 seconds.
+heard=$(date +%s)
+stop_if_silent() {
+  local silent=$(( $(date +%s) - heard ))
+  [ "$silent" -ge "$1" ] || return 0
+  cat <<EOF | tee -a "$summary"
+❌ No answer from $site for ${silent}s, so this check says nothing about the release.
+
+Either the site is down, or this machine cannot reach it (a GitHub runner
+sometimes cannot). Find out which: open $site from another network.
+1. It opens: nothing is wrong with the site. Run this check again.
+2. It does not open: the site is down. On the server:
+   sudo gk-deploy restart $slot (DEPLOYMENT.md §3).
+EOF
+  exit 4
+}
+
 if [ "$wait" -gt 0 ]; then
   log "waiting ${wait}s for the deploy to finish"
   sleep "$wait"
+  heard=$(date +%s)
 fi
 
 if [ -n "$want" ]; then
   log "waiting up to $((want_wait / 60)) min for $site to serve ${want:0:12}"
   t0=$(date +%s) last=""
   while ! version_live; do
-    [ "$served" = "$last" ] || { log "still serving $served"; last="$served"; }
+    [ "$served" = "$last" ] || { log "not live yet; last seen: $served"; last="$served"; }
+    stop_if_silent "$no_answer"
     left=$(( want_wait - $(date +%s) + t0 ))
     if [ "$left" -le 0 ]; then
+      [ "$served" != "no answer" ] || stop_if_silent 0
       cat <<EOF | tee -a "$summary"
-❌ ${want:0:12} is not live on $site after $((want_wait / 60)) minutes; it serves $served.
+❌ ${want:0:12} is not live on $site after $((want_wait / 60)) minutes (last seen: $served).
 
 The site itself was not checked: an older release may be answering normally.
 Restarting it does not help. On the server (gk-db-1):
@@ -120,6 +149,7 @@ while :; do
     read -r code secs < <(probe "$p")
     line+=" $p=$code(${secs%.*}s)"
     [ "$code" = 200 ] || ok=0
+    [ "$code" = 000 ] || heard=$(date +%s)
   done
   if [ -n "$want" ]; then version_live || ok=0; line+=" version=$served"; fi
   if [ "$ok" = 1 ]; then streak=$((streak + 1)); else streak=0; fi
@@ -129,11 +159,11 @@ while :; do
     echo "✅ $site healthy${want:+ on $served}: $rounds rounds in a row, ${every}s apart ($(date -u +%H:%M) UTC)." >> "$summary"
     exit 0
   fi
+  stop_if_silent "$no_answer"
   if [ $(( $(date +%s) - start )) -ge "$deadline" ]; then break; fi
   sleep "$every"
 done
 
-slot=gokesari-prod; case "$site" in *//test.*) slot=gokesari-staging ;; esac
 cat <<EOF | tee -a "$summary"
 ❌ $site is NOT healthy $((deadline / 60)) minutes after the deploy (last round:$line).
 

@@ -411,6 +411,7 @@ site_fail() {
   case "$rc" in
     0) ;;
     3) echo "$SITE did not serve the merge \`${1:0:7}\` within $((DEPLOY_WAIT / 60)) min (server deploy: gk-deploy status on gk-db-1)" ;;
+    4) echo "no answer from $SITE: it is down, or this GitHub runner could not reach it. If the site opens elsewhere, queue the PR again" ;;
     2) echo "the post-deploy check could not run on \`$1\` (see the run log)" ;;
     *) echo "$SITE did not keep answering after the deploy (post-deploy check)" ;;
   esac
