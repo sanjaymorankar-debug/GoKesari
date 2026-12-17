@@ -115,14 +115,16 @@ release at a time" and "After every production deploy".
     summary. A push to `main` runs it again as a safety net. By hand, if
     needed: Actions → "Production database" → `migrate` (source `main`).
 - **After the merge:**
-  - the server builds and switches gokesari.com about 5–6 minutes later
-    (`/sw.js` then shows the new commit);
-  - wait for the **Post-deploy check** workflow to pass (it comments the live
-    time on the PR and labels it `live-on-production`), or run
-    `scripts/release/post-deploy-check.sh https://gokesari.com` once `/sw.js`
-    shows the new commit;
+  - the server builds and switches gokesari.com 5–10 minutes later, or more
+    when staging's build is ahead of it (`/sw.js` then shows the new commit);
+  - wait for the **Post-deploy check** workflow to pass (it waits for the
+    merged commit to be served, comments on the PR and labels it
+    `live-on-production`), or run `scripts/release/post-deploy-check.sh
+    https://gokesari.com --version "$(git rev-parse origin/main)"`;
   - only then report the release as done or merge the next one;
-  - if the check fails: `sudo gk-deploy restart gokesari-prod` on the server
+  - if the check says the version is not live: the old release still serves;
+    look at `sudo gk-deploy status` (a restart does not help);
+  - if the site does not answer: `sudo gk-deploy restart gokesari-prod` on the server
     (the same release on the other colour, no build), re-run the check, and
     tell the owner. To go back to the previous release:
     `sudo gk-deploy rollback gokesari-prod`. A failed build changes nothing:
