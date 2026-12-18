@@ -40,12 +40,12 @@ qa("TC-REGSUB-001", "Unpaid & expiring registrations screen shows the brief's fi
     await expect(page.getByRole("heading", { name: "Unpaid & expiring registrations" })).toBeVisible();
     const nav = page.getByRole("navigation", { name: "Filter by registration status" });
     for (const name of [/^Unpaid/, /^Expiring in 30 days/, /^15 days/, /^7 days/, /^Grace/, /^Expired/]) await expect(nav.getByRole("link", { name })).toBeVisible();
-    await expect(page.getByLabel("Shop type")).toBeVisible();
+    await expect(page.getByLabel("Shop category")).toBeVisible();
     await expect(page.getByLabel("Area / city / PIN")).toBeVisible();
     await expect(page.getByLabel("Dealer code")).toBeVisible();
     const table = page.getByTestId("shop-registrations");
     await expect(table).toBeVisible();
-    for (const h of ["Shop", "Owner", "Type · dealer", "Registered", "Expiry", "Days left", "Status", "Amount due", "Last reminder", "Payment link", "Actions"]) {
+    for (const h of ["Shop", "Owner", "Category · dealer", "Registered", "Expiry", "Days left", "Status", "Amount due", "Last reminder", "Payment link", "Actions"]) {
       await expect(table.getByRole("columnheader", { name: h, exact: true })).toBeVisible();
     }
     await expect(page.getByRole("button", { name: "Send reminder" })).toBeVisible();

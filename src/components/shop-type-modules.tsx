@@ -16,7 +16,7 @@ export function ShopTypeModules({ role, lang = "en" }: { role: UserRole; lang?: 
   return (
     <section className="mb-6" aria-labelledby="shop-type-modules-title" data-testid="shop-type-modules">
       <h2 id="shop-type-modules-title" className="mb-2 text-sm font-bold uppercase tracking-wide text-ink-700">
-        Shop types with their own setup
+        Shop categories with their own setup
       </h2>
       <ul className="grid grid-cols-1 gap-2 sm:grid-cols-3 lg:gap-3">
         {items.map((item) => (

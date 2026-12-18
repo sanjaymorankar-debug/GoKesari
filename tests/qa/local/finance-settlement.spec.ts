@@ -93,7 +93,7 @@ qa("TC-FIN-001", "admin sets the platform default, a shop-type rate and a one-sh
     const save = async (scope: string, target: string | null, percent: string) => {
       await panel.getByLabel("Applies to").selectOption({ label: scope });
       if (target) {
-        const caption = scope === "A shop type" ? "Shop type" : "Shop";
+        const caption = scope === "A shop category" ? "Shop category" : "Shop";
         await panel.locator("label", { has: page.locator("span", { hasText: new RegExp(`^${caption}$`) }) }).locator("select").selectOption({ label: target });
       }
       await panel.getByLabel("Commission %").fill(percent);
@@ -101,10 +101,10 @@ qa("TC-FIN-001", "admin sets the platform default, a shop-type rate and a one-sh
       await expect(panel.getByText("Commission rate saved — applies to orders delivered from now on.")).toBeVisible();
     };
     await save("Platform default", null, String(DEFAULT_BP / 100));
-    await save("A shop type", "Bakery", String(TYPE_BP / 100));
+    await save("A shop category", "Bakery", String(TYPE_BP / 100));
     await save("One shop", shopA.name, String(SHOP_A_BP / 100));
     await expect(panel.locator("li").filter({ hasText: "Platform default" })).toContainText("5.00%");
-    await expect(panel.locator("li").filter({ hasText: "Shop type: Bakery" })).toContainText("3.00%");
+    await expect(panel.locator("li").filter({ hasText: "Shop category: Bakery" })).toContainText("3.00%");
     await expect(panel.locator("li").filter({ hasText: `Shop: ${shopA.name}` })).toContainText("7.50%");
   });
   const audits = await auditRows("finance.commission_rate_set", since);

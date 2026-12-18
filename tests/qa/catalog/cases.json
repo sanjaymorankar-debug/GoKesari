@@ -15549,9 +15549,9 @@
   "role": "Admin",
   "method": "UI",
   "preconditions": "Rule consultBooking switched on (Admin → Settings).",
-  "steps": "1. Admin → Categories → Shop → “Shop types with their own setup” → “Consultants” (/admin/consult) → “Categories” → Add\n2. Set commission 5% and registration RCI",
+  "steps": "1. Admin → Categories → Shop → “Shop categories with their own setup” → “Consultants” (/admin/consult) → “Categories” → Add\n2. Set commission 5% and registration RCI",
   "expected": "Saved; listed with 5% and RCI; a booking in that category uses 5% commission.",
-  "source": "Added 20-Nov-2026: feature on staging after the 08-Nov plan (test scenario TS-CON-07; docs/testing/manual/README.md); Updated 23-Nov-2026: Consultants opens from Categories → Shop → “Shop types with their own setup”, no longer from Shops (PR #463, #464)"
+  "source": "Added 20-Nov-2026: feature on staging after the 08-Nov plan (test scenario TS-CON-07; docs/testing/manual/README.md); Updated 23-Nov-2026: Consultants opens from Categories → Shop → “Shop categories with their own setup”, no longer from Shops (PR #463, #464)"
  },
  {
   "id": "TC-CON-020",
@@ -15563,7 +15563,7 @@
   "role": "All roles",
   "method": "UI",
   "preconditions": "Rule consultBooking switched on (Admin → Settings).",
-  "steps": "1. Customer: Shops → Consultants, Orders → Appointments\n2. Shop owner: Orders → Appointments\n3. Admin: Categories → Shop → “Shop types with their own setup” → Consultants; operator: Catalogue → Shop categories → Consultants\n4. Operator-limited: My shops → Consultant setup",
+  "steps": "1. Customer: Shops → Consultants, Orders → Appointments\n2. Shop owner: Orders → Appointments\n3. Admin: Categories → Shop → “Shop categories with their own setup” → Consultants; operator: Catalogue → Shop categories → Consultants\n4. Operator-limited: My shops → Consultant setup",
   "expected": "Each entry opens its page; the admin Shops hub and the operator Shop onboarding hub no longer have a Consultants tile; every menu still fits the one-screen rule.",
   "source": "Added 20-Nov-2026: feature on staging after the 08-Nov plan (test scenario TS-CON-08; docs/testing/manual/README.md); Updated 23-Nov-2026: admin and operator reach Consultants through Shop categories; the Shops / Shop onboarding tiles are gone (PR #463, #464)"
  },
@@ -16417,7 +16417,7 @@
   "role": "Admin",
   "method": "UI+DB",
   "preconditions": "Admin signed in; read-only database access on the site (WireGuard).",
-  "steps": "1. Admin → Categories → Shop → “Shop types with their own setup” → “Puja Samagri” → “Catalogue” → “Export CSV”\n2. Read the “Name (Hindi)”, “Name (Marathi)”, “Loose” and “MRP (Rs)” columns\n3. DB: count puja products (category department PUJA_SAMAGRI) without name_hi or name_mr, and loose puja products with an MRP",
+  "steps": "1. Admin → Categories → Shop → “Shop categories with their own setup” → “Puja Samagri” → “Catalogue” → “Export CSV”\n2. Read the “Name (Hindi)”, “Name (Marathi)”, “Loose” and “MRP (Rs)” columns\n3. DB: count puja products (category department PUJA_SAMAGRI) without name_hi or name_mr, and loose puja products with an MRP",
   "expected": "Every row has Devanagari Hindi and Marathi names (0 of 499 missing); the 29 loose items (Loose = Yes) have an empty MRP (0 loose items with an MRP); no two products share a name in a category.",
   "source": "Added 23-Nov-2026: feature on staging after the 08-Nov plan (test scenario TS-PUJA-02; docs/testing/manual/README.md)"
  },
@@ -17027,14 +17027,14 @@
   "id": "TC-ADM-025",
   "module": "Admin & operations console",
   "features": "ADMNAV-02",
-  "title": "Shop categories opens with “Shop types with their own setup”: Puja Samagri, Consultants, Health",
+  "title": "Shop categories opens with “Shop categories with their own setup”: Puja Samagri, Consultants, Health",
   "type": "Positive",
   "priority": "P1",
   "role": "Admin",
   "method": "UI",
   "preconditions": "Admin signed in.",
   "steps": "1. Categories → “Shop” (/admin/shop-categories)\n2. Read the strip above the category list\n3. Open each card and come back",
-  "expected": "Heading “Shop types with their own setup” with three cards: “Puja Samagri” — “Catalogue, review queue, festivals, settings” → /admin/puja; “Consultants” — “Verification, bookings, categories and commission, reports” → /admin/consult; “Health” — “All doctor specialties by group, verification, medicine lists, Prime, reports” → /admin/health?tab=specialties. Each page opens for the admin; the shop category list below works as before.",
+  "expected": "Heading “Shop categories with their own setup” with three cards: “Puja Samagri” — “Catalogue, review queue, festivals, settings” → /admin/puja; “Consultants” — “Verification, bookings, categories and commission, reports” → /admin/consult; “Health” — “All doctor specialties by group, verification, medicine lists, Prime, reports” → /admin/health?tab=specialties. Each page opens for the admin; the shop category list below works as before.",
   "source": "Added 23-Nov-2026: feature on staging after the 08-Nov plan (test scenario TS-ADM-10; docs/testing/manual/README.md)"
  },
  {

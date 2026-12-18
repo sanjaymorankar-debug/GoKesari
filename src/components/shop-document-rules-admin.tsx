@@ -88,7 +88,7 @@ export function ShopDocumentRulesAdmin({ isAdmin, initial }: { isAdmin: boolean;
             </li>
           ))}
           <li>
-            A rule for one shop type wins over the &quot;Doctors&quot; rule, then the &quot;Shops that sell food&quot; rule, then the &quot;All
+            A rule for one shop category wins over the &quot;Doctors&quot; rule, then the &quot;Shops that sell food&quot; rule, then the &quot;All
             shops&quot; rule. &quot;Doctors&quot; means a shop in any Health doctor category (not Therapy or Diagnostics). A document with no
             rule for a shop is not asked of it.
           </li>

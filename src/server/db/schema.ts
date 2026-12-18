@@ -1258,8 +1258,10 @@ export const shops = pgTable(
 
 /**
  * Shop categories — what kind of business a shop runs, chosen by the owner
- * (many per shop) and managed centrally by staff. NOT the same as:
- *   - `shops.shop_type`, the single business type that drives product suggestions;
+ * (many per shop) and managed centrally by staff. Since 0256 this is the only
+ * "kind of shop" field owners and staff see. NOT the same as:
+ *   - `shops.shop_type`, the internal type (licences, FSSAI, commission, product
+ *     suggestions); it follows the categories through `shop_type_key`;
  *   - `product_categories`, which classify the products a shop sells;
  *   - `shops.classification` (Kesari / Green), set by staff.
  * Customers do not browse by these; search and reporting use them internally.
@@ -1274,12 +1276,19 @@ export const shopCategories = pgTable(
     /** Heading the category is listed under in the picker ("Medical — doctors and clinics"); null → "Other". */
     groupName: text("group_name"),
     status: text("status", { enum: ["ACTIVE", "INACTIVE"] }).notNull().default("ACTIVE"),
+    /**
+     * 0256 (owner 17-Dec-2026, one field): the `shops.shop_type` this category stands for. Owners and staff
+     * only choose categories; the shop's internal type follows them (services/shop-categories.ts). At most
+     * one category per type.
+     */
+    shopTypeKey: text("shop_type_key"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("shop_categories_slug_unique").on(t.slug),
     uniqueIndex("shop_categories_name_unique").on(sql`lower(${t.name})`),
+    uniqueIndex("shop_categories_shop_type_key_unique").on(t.shopTypeKey).where(sql`${t.shopTypeKey} IS NOT NULL`),
   ],
 );
 
