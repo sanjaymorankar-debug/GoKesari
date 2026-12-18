@@ -35,8 +35,9 @@ product suggestions still read it. Nobody edits it as a separate field any more.
 
 | Admin | **Shop categories** | The one list: add a category (with FSSAI rule and standard goods), rename, group, activate / deactivate. "Shop types" in the admin menu is gone |
 
-Other admin screens that pick a type (commission rates, shop document rules, delivery groups) now say
-"Shop category" and list every category.
+Other admin screens that pick a type (commission rates, shop document rules, the delivery-groups mapping)
+now say "Shop category" and list every category. The delivery-groups page header is left as on `main`: PRs
+#881 / #888 change that page on staging.
 
 **Note on new types from step 4:** categories such as Dentist or Chartered Accountant now have their own
 type with no document rules or commission rate of their own (they fall back to the general ones). A shop
