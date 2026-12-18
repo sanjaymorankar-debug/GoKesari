@@ -126,6 +126,7 @@ export default async function FinancePage({
             <>
               <Figure label="Platform fees" paise={summary.platformFeePaise} />
               <Figure label="Shops' delivery share" paise={summary.shopDeliverySharePaise} hint="actual cost − customer fee, GoKesari deliveries" />
+              {summary.shopDeliveryGstPaise > 0 ? <Figure label="Delivery GST from shops" paise={summary.shopDeliveryGstPaise} hint="owed to the government, not in the platform net" /> : null}
               <Figure label="Delivery fees to shops" paise={summary.deliveryFeesToShopsPaise} hint="shops that delivered themselves" />
               <Figure label="Delivery margin" paise={summary.deliveryMarginPaise} hint="customer fee above the actual cost" />
               <Figure label="Courier cost" paise={summary.courierCostPaise} />

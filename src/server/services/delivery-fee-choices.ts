@@ -6,12 +6,13 @@
  */
 import { eq } from "drizzle-orm";
 
-import { fulfilmentChoices, type FulfilmentChoiceView } from "@/lib/delivery-fee-calc";
+import { fulfilmentChoices, gstInsideFee, type FulfilmentChoiceView } from "@/lib/delivery-fee-calc";
 import { notFound } from "@/lib/errors";
 import { db } from "@/server/db";
 import { orderDeliveryFees, orders, shops } from "@/server/db/schema";
 import { getDeliveryOptions, ownRiderCostPaise } from "@/server/delivery/options";
 import { haversineMeters, parsePoint, ROAD_FACTOR } from "@/server/delivery/geo";
+import { recoveredDeliveryGstRateBp } from "@/server/services/delivery-fee-gst";
 import { getRule } from "@/server/services/settings";
 import { getShopWalletBalance } from "@/server/services/shop-wallet";
 
@@ -56,6 +57,8 @@ export async function getShopDeliveryChoices(orderId: string): Promise<ShopDeliv
   if (!order) throw notFound("Order");
   const [walletBalancePaise, wallet] = await Promise.all([getShopWalletBalance(fee.shopId), getRule("shopWallet")]);
   const actualCostPaise = order.address ? await actualDeliveryCost(orderId) : null;
+  // Before the trip: as for an unregistered rider. What is booked at delivery follows who delivered.
+  const gstRateBp = await recoveredDeliveryGstRateBp(fee.shopId);
   const choices = fulfilmentChoices({
       customerFeePaise: fee.customerDeliveryFeePaise,
       actualCostPaise,
@@ -64,6 +67,8 @@ export async function getShopDeliveryChoices(orderId: string): Promise<ShopDeliv
       minWalletBalancePaise: wallet.enabled ? wallet.minBalancePaise : 0,
       paymentMethod: order.paymentMethod === "COD" ? "COD" : "ONLINE",
       hasDeliveryAddress: order.address != null,
+      customerPaysActual: fee.feeSlab === "ACTUAL",
+      deliveryGstPaise: gstRateBp ? gstInsideFee(fee.customerDeliveryFeePaise, gstRateBp) : 0,
   });
   const g = choices.find((c) => c.option === "GOKESARI_DELIVERY");
   return {

@@ -19,6 +19,7 @@ import { deliveryHoursSummary, formatShopTime, isDeliveryOpenNow, isShopOpenNow,
 import type { CustomerLocation } from "@/lib/location";
 import { db } from "@/server/db";
 import { shops } from "@/server/db/schema";
+import type { DropPoint } from "./delivery-cost-estimate";
 import { clearCartForShop, getCart, type CartSummary } from "./cart";
 import { shopServiceability, societyPartnerShopIds, withWalletGate } from "./serviceability";
 
@@ -59,8 +60,30 @@ export interface ShopCartCheck {
   issues: CartIssue[];
 }
 
+/** The cart's amounts for one delivery place (docs/delivery-groups-2026-12: a small order pays the actual cost). */
+export interface CartFees {
+  groups: { shopId: string; deliveryFeePaise: number; deliveryFeePending: boolean; platformFeePaise: number; totalPaise: number }[];
+  deliveryFeePaise: number;
+  platformFeePaise: number;
+  grandTotalPaise: number;
+}
+
+const cartFees = (cart: CartSummary): CartFees => ({
+  groups: cart.groups.map((g) => ({
+    shopId: g.shop.id,
+    deliveryFeePaise: g.deliveryFeePaise,
+    deliveryFeePending: Boolean(g.deliveryFeePending),
+    platformFeePaise: g.platformFeePaise,
+    totalPaise: g.totalPaise,
+  })),
+  deliveryFeePaise: cart.deliveryFeePaise,
+  platformFeePaise: cart.platformFeePaise,
+  grandTotalPaise: cart.grandTotalPaise,
+});
+
 export interface CartLocationValidation {
   ok: boolean;
+  fees: CartFees;
   location: Pick<CustomerLocation, "label" | "pincode" | "addressId"> | null;
   shops: ShopCartCheck[];
 }
@@ -164,8 +187,10 @@ export function checkShopForLocation(
 export async function validateCartForLocation(
   userId: string,
   location: CustomerLocation | null,
+  /** Where the order goes, for a small order's actual delivery cost; `location` unless the cart shows another address. */
+  drop: DropPoint | null = location,
 ): Promise<CartLocationValidation> {
-  const cart = await getCart(userId);
+  const cart = await getCart(userId, { drop });
   const ids = cart.groups.map((g) => g.shop.id);
   // A shop whose wallet is below the minimum counts as paused (rule shopWallet).
   const rows = await withWalletGate(ids.length ? await db.select().from(shops).where(inArray(shops.id, ids)) : []);
@@ -182,6 +207,7 @@ export async function validateCartForLocation(
       ? { label: location.label, pincode: location.pincode, addressId: location.addressId }
       : null,
     shops: checks,
+    fees: cartFees(cart),
   };
 }
 
