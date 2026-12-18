@@ -6,10 +6,15 @@ import {
   commissionOn,
   customerCharges,
   fallbackToGokesari,
+  gstInsideFee,
+  withDeliveryGst,
   fulfilmentChoices,
   lockQuote,
   orderLedger,
   shopShare,
+  customerDeliveryFee,
+  describeFeeRates,
+  feeSlab,
 } from "@/lib/delivery-fee-calc";
 
 const ITEMS = 50_000; // ₹500
@@ -38,9 +43,9 @@ describe("customer charges", () => {
 });
 
 describe("shop share", () => {
-  it("actual > fee: the shop pays the difference", () => expect(shopShare(7_000, 4_000)).toEqual({ sharePaise: 3_000, gokesariMarginPaise: 0 }));
-  it("actual = fee: nobody pays extra", () => expect(shopShare(4_000, 4_000)).toEqual({ sharePaise: 0, gokesariMarginPaise: 0 }));
-  it("actual < fee: the difference stays with GoKesari", () => expect(shopShare(3_000, 4_000)).toEqual({ sharePaise: 0, gokesariMarginPaise: 1_000 }));
+  it("actual > fee: the shop pays the difference", () => expect(shopShare(7_000, 4_000)).toEqual({ sharePaise: 3_000, shopGstPaise: 0, gokesariMarginPaise: 0 }));
+  it("actual = fee: nobody pays extra", () => expect(shopShare(4_000, 4_000)).toEqual({ sharePaise: 0, shopGstPaise: 0, gokesariMarginPaise: 0 }));
+  it("actual < fee: the difference stays with GoKesari", () => expect(shopShare(3_000, 4_000)).toEqual({ sharePaise: 0, shopGstPaise: 0, gokesariMarginPaise: 1_000 }));
 });
 
 describe("fulfilment choices for the shop", () => {
@@ -152,5 +157,73 @@ describe("15-minute quote lock", () => {
   });
   it("uses the fresh amounts when there is no lock", () => {
     expect(amountsToCharge(null, raised, now).grandTotalPaise).toBe(ITEMS + 6_700);
+  });
+});
+
+describe("fee by order value", () => {
+  const rates = { flatFeePaise: 4000, smallOrderMaxPaise: 19_900, freeAbovePaise: 100_000 };
+  it.each([
+    [19_900, "ACTUAL"], [19_901, "FLAT"], [100_000, "FLAT"], [100_001, "FREE"],
+  ])("%i paise → %s", (items, slab) => expect(feeSlab(items, rates)).toBe(slab));
+  it("a missing limit switches its slab off", () => {
+    expect(feeSlab(100, { ...rates, smallOrderMaxPaise: null })).toBe("FLAT");
+    expect(feeSlab(9_999_999, { ...rates, freeAbovePaise: null })).toBe("FLAT");
+  });
+  it("a small order has no fee until its trip is priced", () => {
+    expect(customerDeliveryFee(10_000, rates, null)).toEqual({ slab: "ACTUAL", feePaise: null });
+    expect(customerDeliveryFee(10_000, rates, 5230)).toEqual({ slab: "ACTUAL", feePaise: 5230 });
+    expect(customerDeliveryFee(200_000, rates, 5230)).toEqual({ slab: "FREE", feePaise: 0 });
+  });
+  it("the shop never pays for a small order; GoKesari bears a dearer trip", () => {
+    expect(shopShare(6000, 5000, true)).toEqual({ sharePaise: 0, shopGstPaise: 0, gokesariMarginPaise: -1000 });
+  });
+  it("is described in one line", () => {
+    expect(describeFeeRates(rates)).toBe("₹40, actual delivery cost on orders up to ₹199, free above ₹1,000");
+  });
+});
+
+/* ------------------------------------------------------------ GST on delivery (owner 17-Dec-2026) */
+
+describe("GST on the delivery fee, recovered from the shop", () => {
+  const order = { itemsPaise: 50_000, commissionBp: 200, platformFeePaise: 500, option: "GOKESARI_DELIVERY" as const };
+
+  it("5% inside ₹40 is ₹1.90, and goes on top of a small order's trip", () => {
+    expect(gstInsideFee(4_000, 500)).toBe(190);
+    expect(withDeliveryGst(7_000, 500)).toBe(7_350);
+    expect(withDeliveryGst(7_000, null)).toBe(7_000);
+    expect(gstInsideFee(withDeliveryGst(7_000, 500), 500)).toBe(350);
+  });
+
+  it("the owner's example: ₹500 of items, ₹70 trip, ₹40 from the customer → the shop pays ₹31.90", () => {
+    const l = orderLedger({ ...order, customerFeePaise: 4_000, actualCostPaise: 7_000, paymentMethod: "ONLINE", deliveryGstPaise: 190 });
+    expect(l).toMatchObject({ shopSharePaise: 3_000, shopGstPaise: 190, shopShareFromSettlementPaise: 3_190, riderPayoutPaise: 7_000, gokesariDeliveryMarginPaise: 0 });
+    expect(l.shopSettlementPaise).toBe(50_000 - 1_000 - 3_190); // before the GST on commission
+    // Every paisa the customer paid is accounted for: shop + rider + commission + platform fee + GST.
+    expect(l.shopSettlementPaise + l.riderPayoutPaise + l.commissionPaise + l.platformFeePaise + l.deliveryGstPaise).toBe(50_000 + 4_000 + 500);
+  });
+
+  it("COD: the same amount, from the wallet", () =>
+    expect(orderLedger({ ...order, customerFeePaise: 4_000, actualCostPaise: 7_000, paymentMethod: "COD", deliveryGstPaise: 190 })).toMatchObject({ shopShareFromWalletPaise: 3_190, shopShareFromSettlementPaise: 0 }));
+
+  it.each([
+    ["trip equals the fee: only the GST", 4_000, { sharePaise: 0, shopGstPaise: 190, gokesariMarginPaise: 0 }],
+    ["the fee covers the trip and part of the GST: the rest of it", 3_900, { sharePaise: 0, shopGstPaise: 90, gokesariMarginPaise: 0 }],
+    ["the fee covers both: the shop pays nothing, the margin is after GST", 3_000, { sharePaise: 0, shopGstPaise: 0, gokesariMarginPaise: 810 }],
+  ])("%s", (_name, actual, expected) => expect(shopShare(actual, 4_000, false, 190)).toEqual(expected));
+
+  it("small order: the customer's price had the GST in it, the shop pays nothing", () =>
+    expect(shopShare(7_000, 7_350, true, 350)).toEqual({ sharePaise: 0, shopGstPaise: 0, gokesariMarginPaise: 0 }));
+
+  it("own delivery and pickup never carry it", () => {
+    for (const option of ["SHOP_DELIVERY", "PICKUP"] as const)
+      expect(orderLedger({ ...order, option, customerFeePaise: 4_000, actualCostPaise: null, paymentMethod: "ONLINE", deliveryGstPaise: 190 })).toMatchObject({ deliveryGstPaise: 0, shopGstPaise: 0 });
+  });
+
+  it("the shop sees it before choosing, and the wallet must cover it", () => {
+    const base = { customerFeePaise: 4_000, actualCostPaise: 7_000, walletBalancePaise: 3_100, minWalletBalancePaise: 0, paymentMethod: "ONLINE" as const, hasDeliveryAddress: true };
+    const g = (deliveryGstPaise: number) => fulfilmentChoices({ ...base, deliveryGstPaise }).find((c) => c.option === "GOKESARI_DELIVERY")!;
+    expect(g(0)).toMatchObject({ enabled: true, shopPaysPaise: 3_000, label: "GoKesari delivery: actual ₹70 − customer paid ₹40 = you pay ₹30" });
+    expect(g(190)).toMatchObject({ enabled: false, shopPaysPaise: 3_190, label: "GoKesari delivery: actual ₹70 − customer paid ₹40 + GST on delivery ₹1.90 = you pay ₹31.90" });
+    expect(g(190).disabledReason).toContain("₹31.90");
   });
 });

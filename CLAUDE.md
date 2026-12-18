@@ -124,6 +124,8 @@ release at a time" and "After every production deploy".
   - only then report the release as done or merge the next one;
   - if the check says the version is not live: the old release still serves;
     look at `sudo gk-deploy status` (a restart does not help);
+  - if the check says "Could not check" (no answer): open the site from
+    another network first. If it opens, only re-run the check;
   - if the site does not answer: `sudo gk-deploy restart gokesari-prod` on the server
     (the same release on the other colour, no build), re-run the check, and
     tell the owner. To go back to the previous release:

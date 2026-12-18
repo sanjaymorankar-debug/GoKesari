@@ -411,6 +411,7 @@ site_fail() {
   case "$rc" in
     0) ;;
     3) echo "$SITE did not serve the merge \`${1:0:7}\` within $((DEPLOY_WAIT / 60)) min (server deploy: gk-deploy status on gk-db-1)" ;;
+    4) echo "no answer from $SITE: it is down, or this GitHub runner could not reach it. If the site opens elsewhere, queue the PR again" ;;
     2) echo "the post-deploy check could not run on \`$1\` (see the run log)" ;;
     *) echo "$SITE did not keep answering after the deploy (post-deploy check)" ;;
   esac
@@ -502,6 +503,18 @@ qg_clone() { # → QG_DIR with origin/$BASE and origin/$MAIN; fails = could not
     qg fetch -q origin "$BASE" "$MAIN"
 }
 qg_done() { [ -z "$QG_DIR" ] || rm -rf "$QG_DIR"; QG_DIR=""; }
+# Why `git push` was refused, from its output; "moved" when the branch moved under us. 17-Dec-2026: #883
+# changed .github/workflows/ci.yml, GitHub refused the token without the Workflows permission, and the
+# queue said "staging moved while it was merged" on every run.
+push_refusal() {
+  case "$1" in
+    *"without \`workflow\` scope"* | *"without 'workflow' scope"* | *"without workflow scope"*)
+      echo "the PR changes a file in .github/workflows/ and STAGING_QUEUE_TOKEN lacks the Workflows (read and write) permission (owner: docs/staging-queue/README.md, One-time setup)" ;;
+    *"non-fast-forward"* | *"fetch first"* | *"stale info"* | *"cannot lock ref"*)
+      echo "moved" ;;
+    *) printf 'GitHub refused the push: %s\n' "$(grep -m1 -E 'remote rejected|error:|fatal:' <<<"$1" | sed 's/^[[:space:]]*//' || true)" ;;
+  esac
+}
 renumber_tool() { # the workflow copies it next to this script; in the repo it is in scripts/db
   local t="$QUEUE_DIR/renumber-migrations.mjs"
   [ -f "$t" ] || t="$QUEUE_DIR/../db/renumber-migrations.mjs"
@@ -530,8 +543,10 @@ bring_in() {
       log "#$n: renumbering its migrations failed: $out"; qg checkout -q -f "$into"; CONFLICTS="drizzle/ (renumbering failed)"; return 4
     fi
     if [ "$DRY_RUN" = 1 ]; then log "DRY RUN: would push #$n's renumbered migrations to $ref: $out"
-    elif ! qg push -q origin "HEAD:refs/heads/$ref"; then
-      log "#$n: could not push the renumbering (its branch moved?)"; qg checkout -q -f "$into"; return 2
+    elif ! push_err="$(qg push -q origin "HEAD:refs/heads/$ref" 2>&1)"; then
+      printf '%s\n' "$push_err" >&2
+      why="$(push_refusal "$push_err")"; [ "$why" = moved ] && why="its branch moved"
+      log "#$n: could not push the renumbering: $why"; qg checkout -q -f "$into"; return 2
     fi
     BROUGHT_SHA="$(qg rev-parse HEAD)" RENUMBERED=1 RENUMBER_OUT="$out"
     qg checkout -q "$into"
@@ -670,8 +685,11 @@ It stays queued; its CI runs again and the next queue run merges it into \`$BASE
 
   if [ "$same" = 1 ]; then
     merged_sha="$(qg rev-parse "origin/$BASE")"
-  elif ! qg push -q origin "HEAD:refs/heads/$BASE"; then
-    qg_done; note "#$n left queued: $BASE moved while it was merged; the next run looks again"; return 2
+  elif ! push_err="$(qg push -q origin "HEAD:refs/heads/$BASE" 2>&1)"; then
+    printf '%s\n' "$push_err" >&2
+    why="$(push_refusal "$push_err")"
+    if [ "$why" = moved ]; then qg_done; note "#$n left queued: $BASE moved while it was merged; the next run looks again"; return 2; fi
+    qg_done; note "#$n left queued: could not push it to $BASE — $why"; return 2
   else
     merged_sha="$(qg rev-parse HEAD)"
   fi

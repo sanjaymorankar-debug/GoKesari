@@ -61,6 +61,7 @@ const T = {
   ownDelivery: L("own delivery: customer's {fee} delivery fee is yours", "अपनी डिलीवरी: ग्राहक का {fee} डिलीवरी शुल्क आपका", "स्वतःची डिलिव्हरी: ग्राहकाचे {fee} डिलिव्हरी शुल्क तुमचे"),
   ownDeliveryCash: L("own delivery: {fee} delivery fee collected in cash", "अपनी डिलीवरी: {fee} डिलीवरी शुल्क नकद लिया", "स्वतःची डिलिव्हरी: {fee} डिलिव्हरी शुल्क रोख घेतले"),
   gkDelivery: L("GoKesari delivery: actual {actual} − customer paid {fee} = your share {share}", "GoKesari डिलीवरी: असल {actual} − ग्राहक ने दिए {fee} = आपका हिस्सा {share}", "GoKesari डिलिव्हरी: प्रत्यक्ष {actual} − ग्राहकाने दिले {fee} = तुमचा वाटा {share}"),
+  gkDeliveryGst: L("GoKesari delivery: actual {actual} − customer paid {fee} + GST on delivery {gst} = you pay {share}", "GoKesari डिलीवरी: असल {actual} − ग्राहक ने दिए {fee} + डिलीवरी पर GST {gst} = आप देते हैं {share}", "GoKesari डिलिव्हरी: प्रत्यक्ष {actual} − ग्राहकाने दिले {fee} + डिलिव्हरीवरील GST {gst} = तुम्ही देता {share}"),
   platformFeeLine: L("platform fee {fee}, paid by the customer to GoKesari", "प्लेटफ़ॉर्म शुल्क {fee}, ग्राहक ने GoKesari को दिया", "प्लॅटफॉर्म शुल्क {fee}, ग्राहकाने GoKesari ला दिले"),
   settlementStatus: L("settlement {status}", "सेटलमेंट {status}", "सेटलमेंट {status}"),
   notYetSettled: L("not yet settled", "अभी सेटल नहीं हुआ", "अजून सेटल झाले नाही"),
@@ -185,8 +186,8 @@ export default async function ShopFinancePage() {
                         <FillText text={tr(paymentMethod === "COD" ? T.ownDeliveryCash : T.ownDelivery, lang)} parts={{ fee: <Money paise={d.customerDeliveryFeePaise} /> }} />
                       ) : d.actualDeliveryCostPaise != null && (d.deliveredBy === "GOKESARI_RIDER" || d.deliveredBy === "COURIER") ? (
                         <FillText
-                          text={tr(T.gkDelivery, lang)}
-                          parts={{ actual: <Money paise={d.actualDeliveryCostPaise ?? 0} />, fee: <Money paise={d.customerDeliveryFeePaise} />, share: <Money paise={d.shopSharePaise ?? 0} /> }}
+                          text={tr(d.shopDeliveryGstPaise ? T.gkDeliveryGst : T.gkDelivery, lang)}
+                          parts={{ actual: <Money paise={d.actualDeliveryCostPaise ?? 0} />, fee: <Money paise={d.customerDeliveryFeePaise} />, gst: <Money paise={d.deliveryGstPaise ?? 0} />, share: <Money paise={(d.shopSharePaise ?? 0) + (d.shopDeliveryGstPaise ?? 0)} /> }}
                         />
                       ) : null}
                       {d.deliveredBy === "SHOP" || (d.actualDeliveryCostPaise != null && d.deliveredBy !== "NONE") ? " · " : ""}

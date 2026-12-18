@@ -109,7 +109,7 @@ Oldest PR first (lowest number; `staging-fix` PRs go before everything):
 | 3. Merge | merge commit into `staging`; the PR gets `staging-testing`. A PR into `main`: the queue merges its head in a scratch clone and pushes the merge commit to `staging` (the PR stays open, no update of its branch: CI on the PR has tested it against `main`, and staging's push CI in step 4 tests it with `staging`). A PR whose head is already on `staging` is tested again without a new merge. |
 | 4. Staging runs | every **push run of the merge commit** (CI on staging, "Test database" migration, app builds) passes. Runs on the same commit that the push did not start — the CI of an open `staging` → `main` release PR, or a hand-run tool such as "Sandbox payment" — are not counted, so an open release PR no longer holds the queue (it did on 7 Nov 2026, #363). |
 | 5. Deploy | test.gokesari.com serves the merge commit, or a newer `staging` that contains it (`/sw.js` names the build by its commit; `post-deploy-check.sh --version`). A PR tested again without a new merge needs this too. Since 17-Nov-2026 the server's `gk-deploy` agent builds it, about 5 minutes after the merge (Hostinger's auto-deploy before that). If it is not served within 30 minutes, look at `sudo gk-deploy status` and `journalctl -u gk-deploy` on the server. |
-| 6. Site answers | `scripts/release/post-deploy-check.sh` — 3 healthy rounds, 45 s apart. |
+| 6. Site answers | `scripts/release/post-deploy-check.sh` — 3 healthy rounds, 45 s apart. If nothing answers for 5 minutes the comment says so: the site is down, or the GitHub runner could not reach it; if the site opens elsewhere, queue the PR again. |
 | 7. Guest QA | `tests/qa/guest` (production-safe tier) against test.gokesari.com, one retry per check. Results: the run's `staging-queue-qa-*` artifact. |
 
 Then:
@@ -195,6 +195,11 @@ With one PR per change, a PR verified on staging can wait (not approved, or
 approved later, its migration is older than production's newest and would
 be skipped there. The "Production database" check catches this
 (`scripts/prod-db/newer-than-prod.sh`) and stops before touching production.
+A migration production **already ran**, the same file byte for byte, is not
+late and passes: the labels start the check more than once per PR, and the
+second run finds what the first applied (on 15-Dec-2026 that run stopped #871
+and, with it, every merge into `main`). Edited after production ran it, it
+still stops: put the file back and make the change in a new migration.
 The way out, on the same PR:
 
 1. keep the old migration as it is (staging has applied it);
@@ -399,7 +404,10 @@ therefore uses a personal token:
      **read and write** (since 12-Dec-2026: the `staging-queue/verified`
      status on a verified PR; until it has write, the run warns and the
      production gate reads the mark at the end of the queue's comment
-     instead) (Metadata read is added automatically).
+     instead), **Workflows** **read and write** (since 17-Dec-2026: GitHub
+     refuses any push that changes a file in `.github/workflows/` from a token
+     without it, so such a PR, e.g. #883, could not be merged into staging)
+     (Metadata read is added automatically).
    - Expiry: up to 1 year; note the date.
 2. Repository → Settings → Secrets and variables → Actions → New repository
    secret: name **`STAGING_QUEUE_TOKEN`**, value the token.
@@ -408,6 +416,13 @@ Without the secret every run stops with a warning and changes nothing. With a
 token that cannot write (expired, or read-only permissions) every run fails at
 its first step with "STAGING_QUEUE_TOKEN cannot write to …" or "… has no write
 access …": renew the token with the permissions above and update the secret.
+A token without **Workflows** read and write leaves every PR that changes
+`.github/workflows/` queued, with "#N left queued: could not push it to staging —
+the PR changes a file in .github/workflows/ and STAGING_QUEUE_TOKEN lacks the
+Workflows (read and write) permission" in the run's summary. To fix it, edit the
+token (GitHub → Settings → Developer settings → Fine-grained tokens → the token →
+Edit → Repository permissions → Workflows: Read and write). The token's value stays
+the same, so the secret needs no change.
 
 ## Tests
 

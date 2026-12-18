@@ -45,12 +45,12 @@ export default async function DeliveryGroupsPage() {
     <div className="mx-auto max-w-5xl space-y-4">
       <PageHeader
         title="Delivery groups"
-        description="Each shop type belongs to one group; the group sets the flat delivery fee the customer pays. Override a single shop below. Switch the whole scheme on in Business rules → deliveryFees (platform fee and quote lock live there)."
+        description="Each shop type belongs to one group; the group sets what the customer pays for delivery by order value. The shop pays the rest of the actual cost. Override a single shop below. Switch the whole scheme on in Business rules → deliveryFees (platform fee and quote lock live there)."
       />
       <DeliveryGroupsAdmin
         enabled={config.enabled}
         platformFeePaise={config.platformFeePaise}
-        groups={groups.map((g) => ({ id: g.id, name: g.name, description: g.description, customerFlatFeePaise: g.customerFlatFeePaise, isActive: g.isActive }))}
+        groups={groups.map((g) => ({ id: g.id, name: g.name, description: g.description, customerFlatFeePaise: g.customerFlatFeePaise, smallOrderMaxPaise: g.smallOrderMaxPaise, freeAbovePaise: g.freeAbovePaise, isActive: g.isActive }))}
         shopTypes={[...types].map(([key, label]) => ({ key, label, groupId: mappings.find((m) => m.shopType === key)?.groupId ?? null }))}
         overrides={overrides.map((o) => ({ shopId: o.shopId, shopName: o.shopName, groupId: o.groupId }))}
         unmapped={unmapped.map((u) => ({ id: u.id, name: u.name, shopType: u.shopType }))}

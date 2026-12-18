@@ -282,7 +282,7 @@ GET repos/acme/shop/actions/runs?head_sha=f971899b7d74979fbe58d6d14b6ad5b2bdfb58
 check "staging not busy with release-PR CI" eval '! said "staging busy"'
 check "passes the merge's push runs" said "staging runs passed: CI, Sandbox payment"
 check "does not wait on the release PR" eval '! said "staging runs still running"'
-check "goes on to the deploy step" said "did not serve the merge"
+check "goes on to the deploy step" said "no answer from"
 end_case
 
 # A push run of the merge still running is still waited for.
@@ -431,7 +431,7 @@ check "opens one batch PR into staging" called '^POST repos/acme/shop/pulls titl
 check "merges the batch PR, not #7 or #8" called '^PUT repos/acme/shop/pulls/90/merge merge_method=merge'
 check "does not merge #7 on its own" not_called '^PUT repos/acme/shop/pulls/7/merge'
 check "skips staging's CI on the tested tree" said "not waiting for staging's CI again"
-check "fails at the deploy, not at the runs" said "did not serve the merge"
+check "fails at the deploy, not at the runs" said "no answer from"
 check "labels #7 failed" called '^POST repos/acme/shop/issues/7/labels labels\[\]=staging-failed'
 check "labels #8 failed" called '^POST repos/acme/shop/issues/8/labels labels\[\]=staging-failed'
 check "pauses the queue" called '^POST repos/acme/shop/issues title=Staging queue paused — batch failed'
@@ -545,6 +545,15 @@ check "fails it at the deploy" said "did not serve the merge"
 check "not verified" not_called 'labels\[\]=staging-verified'
 end_case
 
+# Nothing answers: it says so, not that another build is serving.
+git -C "$REMOTE1" update-ref refs/heads/staging "$ST1"
+run_case one-pr-no-answer "$(one_pr 12 feature/n "$N_SHA")
+$RUNS_OK" QUEUE_GIT_URL="$REMOTE1" QUEUE_ONE_PR=1 FAKE_VERSION=
+check "exits 1 (paused)" exits 1
+check "says nothing answered" said "no answer from"
+check "not verified" not_called 'labels\[\]=staging-verified'
+end_case
+
 # Already on staging and tested again: the site must still be serving it.
 s1 fetch -q "$REMOTE1" staging; s1 switch -q --detach "$ST1"; s1 merge -q --no-ff -m "n on staging" feature/n
 s1 push -q -f "$REMOTE1" HEAD:staging
@@ -574,6 +583,19 @@ check "writes nothing" not_called "$WRITES"
 check "reports the clean merge" said "DRY RUN: #12 (${N_SHA:0:7}) merges cleanly into staging"
 check "pushes nothing" eval '[ "$(git -C "$REMOTE1" rev-parse staging)" = "$ST1" ]'
 end_case
+
+# 17-Dec-2026 (#883): GitHub refused the push because the PR changes a workflow file and the token had no
+# Workflows permission; the queue said "staging moved while it was merged" on every run.
+printf '%s\n' '#!/bin/sh' 'echo "refusing to allow a Personal Access Token to create or update workflow \`.github/workflows/ci.yml\` without \`workflow\` scope" >&2' 'exit 1' >"$REMOTE1/hooks/pre-receive"
+chmod +x "$REMOTE1/hooks/pre-receive"
+run_case one-pr-push-needs-workflow-scope "$(one_pr 12 feature/n "$N_SHA")" QUEUE_GIT_URL="$REMOTE1" QUEUE_ONE_PR=1
+check "exits 0" exits 0
+check "names the missing permission" said "STAGING_QUEUE_TOKEN lacks the Workflows (read and write) permission"
+check "does not blame staging moving" eval '! said "moved while it was merged"'
+check "pushes nothing" eval '[ "$(git -C "$REMOTE1" rev-parse staging)" = "$ST1" ]'
+check "leaves it queued" not_called '^DELETE repos/acme/shop/issues/12/labels/ready-for-staging'
+end_case
+mv "$REMOTE1/hooks/pre-receive" "$REMOTE1/hooks/pre-receive.off"
 
 run_case one-pr-not-live-yet "$(one_pr 12 feature/n "$N_SHA")" QUEUE_GIT_URL="$REMOTE1" DRY_RUN=1
 check "says main lacks the gate" said "not yet — main has no scripts/prod-db/staging-gate.sh"

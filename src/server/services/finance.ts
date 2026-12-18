@@ -1340,6 +1340,8 @@ export interface FinanceSummary {
   deliveryMarginPaise: number;
   /** Courier fees of delivered orders (a rider's pay is in riderCostPaise). */
   courierCostPaise: number;
+  /** 0256: GST on delivery fees paid by shops — owed to the government, so not in platformNetPaise. */
+  shopDeliveryGstPaise: number;
   /** commission + delivery fees + platform fees + shares from settlement − fees passed to shops − rider and courier cost − discounts − platform-borne refunds. */
   platformNetPaise: number;
   paidOrders: number;
@@ -1374,6 +1376,9 @@ export async function getFinanceSummary(fromDate: string, toDate: string): Promi
       shareFromSettlement: sql<number>`coalesce(sum(${orderDeliveryFees.shopSharePaise} - ${orderFinancials.shopDeliveryChargePaise}), 0)::bigint`,
       toShops: sql<number>`coalesce(sum(${orderDeliveryFees.customerDeliveryFeePaise}) filter (where ${orderDeliveryFees.deliveredBy} = 'SHOP'), 0)::bigint`,
       margin: sql<number>`coalesce(sum(${orderDeliveryFees.gokesariDeliveryMarginPaise}), 0)::bigint`,
+      // GST passed on (0256): the shops' part, and the part already inside the customers' fees. Neither is revenue.
+      shopGst: sql<number>`coalesce(sum(${orderDeliveryFees.shopDeliveryGstPaise}), 0)::bigint`,
+      feeGst: sql<number>`coalesce(sum(${orderDeliveryFees.deliveryGstPaise} - ${orderDeliveryFees.shopDeliveryGstPaise}), 0)::bigint`,
       courier: sql<number>`coalesce(sum(${orderDeliveryFees.actualDeliveryCostPaise}) filter (where ${orderDeliveryFees.deliveredBy} = 'COURIER'), 0)::bigint`,
     })
     .from(orderDeliveryFees)
@@ -1431,8 +1436,9 @@ export async function getFinanceSummary(fromDate: string, toDate: string): Promi
     deliveryFeesToShopsPaise: Number(group.toShops),
     deliveryMarginPaise: Number(group.margin),
     courierCostPaise: Number(group.courier),
+    shopDeliveryGstPaise: Number(group.shopGst),
     platformNetPaise:
-      commission + fees + Number(group.platformFee) + Number(group.shareFromSettlement) - Number(group.toShops) - riderCost - Number(group.courier) - discount - platformRefund,
+      commission + fees + Number(group.platformFee) + Number(group.shareFromSettlement) - Number(group.toShops) - Number(group.feeGst) - riderCost - Number(group.courier) - discount - platformRefund,
     paidOrders: paid.count,
     paidOrderValuePaise: Number(paid.value),
     cancelledOrders: paid.cancelled,

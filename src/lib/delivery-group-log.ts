@@ -1,12 +1,12 @@
 /** One line of the admin "Delivery groups" change log: only what changed, old → new (docs/delivery-groups-2026-12). */
-const LABELS: Record<string, string> = { name: "name", description: "description", customerFlatFeePaise: "customer fee", isActive: "active", groupId: "group" };
+const LABELS: Record<string, string> = { name: "name", description: "description", customerFlatFeePaise: "customer fee", smallOrderMaxPaise: "actual cost up to", freeAbovePaise: "free above", isActive: "active", groupId: "group" };
 
 export function describeGroupChange(before: unknown, after: unknown, groupNames: ReadonlyMap<string, string>): string {
   const from = (before ?? {}) as Record<string, unknown>;
   const to = (after ?? {}) as Record<string, unknown>;
   const show = (key: string, value: unknown): string => {
-    if (value == null || value === "") return "none";
-    if (key === "customerFlatFeePaise") return `₹${Number(value) / 100}`;
+    if (value == null || value === "") return key === "smallOrderMaxPaise" || key === "freeAbovePaise" ? "off" : "none";
+    if (key.endsWith("Paise")) return `₹${Number(value) / 100}`;
     if (key === "isActive") return value ? "yes" : "no";
     if (key === "groupId") return groupNames.get(String(value)) ?? String(value);
     return String(value);

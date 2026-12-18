@@ -6,10 +6,13 @@ import { useState } from "react";
 
 import { Alert, Button, Card, EmptyState, inputClass } from "@/components/ui";
 
-interface Group { id: string; name: string; description: string; customerFlatFeePaise: number; isActive: boolean }
+interface Group { id: string; name: string; description: string; customerFlatFeePaise: number; smallOrderMaxPaise: number | null; freeAbovePaise: number | null; isActive: boolean }
 interface TypeRow { key: string; label: string; groupId: string | null }
 
 const rupees = (paise: number) => (paise / 100).toString();
+const optional = (paise: number | null) => (paise == null ? "" : rupees(paise));
+/** "" = the step is off; anything that is not a number is sent as -1, which the server refuses (NaN would become null). */
+const toPaise = (rs: string) => (rs.trim() === "" ? null : Number.isFinite(Number(rs)) ? Math.round(Number(rs) * 100) : -1);
 
 export function DeliveryGroupsAdmin(props: {
   enabled: boolean;
@@ -24,8 +27,8 @@ export function DeliveryGroupsAdmin(props: {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [edit, setEdit] = useState<Record<string, { name: string; description: string; fee: string }>>(
-    Object.fromEntries(props.groups.map((g) => [g.id, { name: g.name, description: g.description, fee: rupees(g.customerFlatFeePaise) }])),
+  const [edit, setEdit] = useState<Record<string, { name: string; description: string; fee: string; small: string; free: string }>>(
+    Object.fromEntries(props.groups.map((g) => [g.id, { name: g.name, description: g.description, fee: rupees(g.customerFlatFeePaise), small: optional(g.smallOrderMaxPaise), free: optional(g.freeAbovePaise) }])),
   );
   const [overrideShop, setOverrideShop] = useState(props.shops[0]?.id ?? "");
   const [overrideGroup, setOverrideGroup] = useState(props.groups[0]?.id ?? "");
@@ -52,9 +55,12 @@ export function DeliveryGroupsAdmin(props: {
       </Alert>
 
       <Card className="space-y-3 p-4">
-        <h2 className="text-base font-semibold">Groups and customer delivery fee</h2>
+        <h2 className="text-base font-semibold">Groups and delivery fee by order value</h2>
+        <p className="text-sm text-ink-600">
+          By the value of the items in one shop&apos;s order. Up to the first amount the customer pays the actual delivery cost and the shop nothing; then the customer pays the fee and the shop the rest; above the last amount delivery is free for the customer and the shop pays it all. Leave an amount empty to switch that step off.
+        </p>
         {props.groups.map((g) => (
-          <div key={g.id} className="grid gap-2 border-b border-cream-200 pb-3 sm:grid-cols-[1fr_2fr_9rem_auto] sm:items-end" data-testid={`group-${g.id}`}>
+          <div key={g.id} className="grid gap-2 border-b border-cream-200 pb-3 sm:grid-cols-[1fr_1fr_7rem_7rem_7rem_auto] sm:items-end" data-testid={`group-${g.id}`}>
             <label className="block text-xs text-ink-600">
               Group name
               <input className={inputClass} value={edit[g.id].name} onChange={(e) => setEdit({ ...edit, [g.id]: { ...edit[g.id], name: e.target.value } })} />
@@ -64,13 +70,21 @@ export function DeliveryGroupsAdmin(props: {
               <input className={inputClass} value={edit[g.id].description} onChange={(e) => setEdit({ ...edit, [g.id]: { ...edit[g.id], description: e.target.value } })} />
             </label>
             <label className="block text-xs text-ink-600">
-              Customer fee (₹)
+              Actual cost up to (₹)
+              <input className={inputClass} inputMode="decimal" placeholder="off" value={edit[g.id].small} onChange={(e) => setEdit({ ...edit, [g.id]: { ...edit[g.id], small: e.target.value } })} />
+            </label>
+            <label className="block text-xs text-ink-600">
+              Then customer fee (₹)
               <input className={inputClass} inputMode="decimal" value={edit[g.id].fee} onChange={(e) => setEdit({ ...edit, [g.id]: { ...edit[g.id], fee: e.target.value } })} />
+            </label>
+            <label className="block text-xs text-ink-600">
+              Free above (₹)
+              <input className={inputClass} inputMode="decimal" placeholder="off" value={edit[g.id].free} onChange={(e) => setEdit({ ...edit, [g.id]: { ...edit[g.id], free: e.target.value } })} />
             </label>
             <Button
               aria-label={`Save ${edit[g.id].name}`}
               disabled={busy}
-              onClick={() => void put({ action: "group", id: g.id, name: edit[g.id].name, description: edit[g.id].description, customerFlatFeePaise: Math.round(Number(edit[g.id].fee) * 100) })}
+              onClick={() => void put({ action: "group", id: g.id, name: edit[g.id].name, description: edit[g.id].description, customerFlatFeePaise: Math.round(Number(edit[g.id].fee) * 100), smallOrderMaxPaise: toPaise(edit[g.id].small), freeAbovePaise: toPaise(edit[g.id].free) })}
             >
               Save
             </Button>

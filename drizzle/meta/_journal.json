@@ -1781,6 +1781,20 @@
       "breakpoints": true
     },
     {
+      "idx": 255,
+      "version": "7",
+      "when": 1794748800000,
+      "tag": "0255_delivery_fee_slabs",
+      "breakpoints": true
+    },
+    {
+      "idx": 256,
+      "version": "7",
+      "when": 1794835200000,
+      "tag": "0256_delivery_gst_from_shop",
+      "breakpoints": true
+    },
+    {
       "idx": 257,
       "version": "7",
       "when": 1794835300000,

@@ -12,7 +12,7 @@ import { getCodEligibility } from "@/server/services/cod";
 import { getCart } from "@/server/services/cart";
 import { db } from "@/server/db";
 import { shops, users } from "@/server/db/schema";
-import { getCustomerLocation } from "@/server/location";
+import { getCustomerLocation, locationFromAddress } from "@/server/location";
 import { validateCartForLocation } from "@/server/services/cart-validation";
 import { listShopsForOwner } from "@/server/services/shops";
 import { listOpenOrdersForCheckout } from "@/server/services/orders";
@@ -100,22 +100,26 @@ export default async function CartPage({ searchParams }: { searchParams?: Promis
   }
 
   const canOrderB2B = can(user.role, PERMISSIONS.ORDER_PLACE_B2B);
-  const [cart, wallet, addresses, ownedShops, codEligibility, [account]] = await Promise.all([
-    getCart(user.id),
+  const [wallet, addresses, ownedShops, codEligibility, [account], location] = await Promise.all([
     getWalletByUserId(user.id),
     listAddresses(user.id),
     canOrderB2B ? listShopsForOwner(user.id) : Promise.resolve([]),
     getCodEligibility(user.id),
     db.select({ phoneE164: users.phoneE164 }).from(users).where(eq(users.id, user.id)),
+    getCustomerLocation(user.id),
   ]);
+  // docs/delivery-groups-2026-12: a small order's delivery is priced for the address the cart opens with (the same
+  // pick as CartView's), else the chosen location.
+  const opensWith = addresses.find((a) => a.id === location?.addressId) ?? addresses.find((a) => a.isDefault) ?? addresses[0];
+  const drop = opensWith ? locationFromAddress(opensWith) : location;
+  const cart = await getCart(user.id, { drop });
   // Cart re-validated against the chosen delivery location: shop eligibility,
   // availability, minimum order and delivery charge, each with a suggested
   // action. Checkout enforces the same rules (GS-026).
-  const location = await getCustomerLocation(user.id);
   const cartShopIds = cart.groups.map((g) => g.shop.id);
   const cartShops =
     cartShopIds.length > 0 ? await db.select().from(shops).where(inArray(shops.id, cartShopIds)) : [];
-  const validation = await validateCartForLocation(user.id, location);
+  const validation = await validateCartForLocation(user.id, location, drop);
   // C3: open orders the customer is asked about before paying (rule openOrderCheck).
   const openOrders = cart.groups.length > 0 ? await listOpenOrdersForCheckout(user.id, cartShopIds) : [];
   // GS-030: why cash on delivery is unavailable for this cart, if it is.
