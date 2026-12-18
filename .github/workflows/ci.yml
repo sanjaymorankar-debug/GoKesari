@@ -59,6 +59,10 @@ jobs:
       - name: Production database check tests
         run: bash scripts/prod-db/checks.test.sh
 
+      # Its gate on a PR: go, wait (no red check) or block, against a fake gh.
+      - name: Production database gate tests
+        run: bash scripts/prod-db/gate-decision.test.sh
+
   # The app is checked by three kinds of job that run side by side (24-Nov-2026:
   # one job doing everything took ~55 minutes, ~40 of them in the tests, which
   # made each PR in the staging queue take ~75 minutes):

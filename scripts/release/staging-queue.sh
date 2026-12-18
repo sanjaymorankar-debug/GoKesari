@@ -82,7 +82,7 @@ BATCH_SIZE="${QUEUE_BATCH_SIZE:-1}"     # batch mode (README, "Batches"): up to 
 CONTINUE_ON_FAIL="${QUEUE_CONTINUE_ON_FAIL:-0}" # 1 = a failure does not stop the queue (README, "Known failures")
 MAIN="${QUEUE_MAIN:-main}"               # one-PR flow: PRs into main, tested on $BASE
 STATUS_CONTEXT="${QUEUE_STATUS_CONTEXT:-staging-queue/verified}" # what prod-db's gate reads
-PROD_CHECK="${QUEUE_PROD_CHECK:-prod-db}" # red until verified: not a CI result to wait for
+PROD_CHECK="${QUEUE_PROD_CHECK:-prod-db}" # missing (or red) until verified: not a CI result to wait for
 ONE_PR="${QUEUE_ONE_PR:-auto}"           # auto = once main has the gate; 1 = always; 0 = never
 
 READY=ready-for-staging FIX=staging-fix HOLD=staging-hold SOLO=staging-solo
@@ -876,7 +876,7 @@ $( [ "$CONTINUE_ON_FAIL" = 1 ] && echo "The queue goes on testing the next PRs; 
 **Session that owns this PR — fix it now, no need to ask the owner:**
 1. \`git fetch origin $BASE\` and branch from \`origin/$BASE\` (this PR is already merged, so don't reuse its branch).
 2. Reproduce with the details above${RUN_URL:+ and the [run log]($RUN_URL) (artifact \`staging-queue-qa-*\`)}, fix, and run the tests locally.
-3. Open a PR into \`$BASE\` titled \`Fix #$n: …\` and add the label **\`$FIX\`** — do not merge it. The queue merges and tests fixes first and resumes by itself when one passes.
+3. Open a PR into \`$BASE\` titled \`Repair for #$n: …\` (not \`Fix #$n\`: GitHub would close #$n when it merges) and add the label **\`$FIX\`** — do not merge it. The queue merges and tests fixes first and resumes by itself when one passes.
 4. If the failure was not caused by this change (site/host down), say so here and close the \`$PAUSED\` issue instead."
   note "#$n FAILED: $fail"
   echo "$fail"; return 1
@@ -1095,7 +1095,7 @@ Failing checks:
 $failed_tests
 \`\`\`
 }
-$( [ "$CONTINUE_ON_FAIL" = 1 ] && echo "The queue goes on testing the next PRs; production waits for the fix." || echo "The queue is paused.") **Session whose change the failing checks point at:** $( [ -n "${ISMAIN[$n]:-}" ] && echo "fix it on this same branch (the PR is still open — no new PR), push, and add the label **\`$FIX\`**" || echo "branch from \`origin/$BASE\`, fix, and open a PR into \`$BASE\` titled \`Fix #$n: …\` with the label **\`$FIX\`**"). If it is not this PR's, say so here."
+$( [ "$CONTINUE_ON_FAIL" = 1 ] && echo "The queue goes on testing the next PRs; production waits for the fix." || echo "The queue is paused.") **Session whose change the failing checks point at:** $( [ -n "${ISMAIN[$n]:-}" ] && echo "fix it on this same branch (the PR is still open — no new PR), push, and add the label **\`$FIX\`**" || echo "branch from \`origin/$BASE\`, fix, and open a PR into \`$BASE\` titled \`Repair for #$n: …\` (not \`Fix #$n\`, which closes #$n) with the label **\`$FIX\`**"). If it is not this PR's, say so here."
   done
   note "batch #$bpr ($list) FAILED: $fail"
   close_if_open "$bpr" "${inb[@]}"
