@@ -25,9 +25,9 @@ cherry-picks (#846). Now:
 |---|---|
 | CI | The PR is opened **into `main`**. CI runs on it as before. |
 | Staging | Label it **`ready-for-staging`**. The queue merges the PR's head into `staging` itself (a merge commit it pushes; **no second PR**), waits for the deploy of test.gokesari.com, runs the post-deploy check and the guest QA tier, then labels the PR **`staging-verified`** — or `staging-blocked` / `staging-failed` with a comment. **The PR stays open.** |
-| Production database | `staging-verified` starts the "Production database" check (`prod-db`). It applies the PR's migrations to production, only if the PR is staging-verified on its current head commit and not labelled `not-for-production`. Until then the check is red and production is untouched. |
+| Production database | `staging-verified` starts the "Production database" check (`prod-db`). It applies the PR's migrations to production, only if the PR is staging-verified on its current head commit and not labelled `not-for-production`. Until then the check waits: the job "Waiting for staging?" runs, `prod-db` itself is missing ("Expected — waiting for status to be reported"), which blocks the merge, and nothing fails, so no "Run failed" e-mail (since 18-Dec-2026; before, it was red on every push). It is red only when a commit that already had a green `prod-db` loses its approval. |
 | Production | In the release window, the **same PR is merged into `main`**. The server deploys gokesari.com; the Post-deploy check runs and **comments the live time on the PR** (label `live-on-production`). |
-| Not for production | Label **`not-for-production`** and say in a PR comment that it is for testing only. It can still go through staging; it must **never** be merged into `main` (its `prod-db` check stays red). Remove the label once the owner approves it for production. |
+| Not for production | Label **`not-for-production`** and say in a PR comment that it is for testing only. It can still go through staging; it must **never** be merged into `main` (its `prod-db` check stays missing). Remove the label once the owner approves it for production. |
 
 Why the PR targets `main`: GitHub closes a PR when it is merged, so the one
 PR that lives from CI to production has to be the one into `main`; staging
@@ -63,7 +63,7 @@ branches pass the gate as before.
    - `staging-blocked` → fix on the same branch, push, add `ready-for-staging`
      again;
    - `staging-failed` → fix it **on the same branch** (the PR is still open;
-     no `Fix #<n>` PR), push, and add **`staging-fix`**. The queue merges the
+     no separate fix PR), push, and add **`staging-fix`**. The queue merges the
      new commits into `staging` and tests them before anything else. The
      failure comment lists the failing checks and links the run.
 5. **Production**: once it is `staging-verified` and the "Production
@@ -81,7 +81,7 @@ A PR that is still being worked on simply has no label; the queue ignores it.
 ### Old flow (PRs into `staging`, until none is left)
 
 PRs already open into `staging` are still merged and tested as before; a
-`staging-failed` one is fixed by a new PR into `staging` titled `Fix #<n>: …`
+`staging-failed` one is fixed by a new PR into `staging` titled `Repair for #<n>: …` (never `Fix #<n>`: GitHub reads "Fix #890" as "close #890" and closed PR #890 when #892 was merged, 18-Dec-2026)
 labelled `staging-fix`, and it reaches production through a release PR
 (staging → main or a `release/*` branch). Don't open new PRs into `staging`
 once the one-PR flow is live.
@@ -349,7 +349,7 @@ was about 30 hours. So the queue now tests **up to 4 PRs together**:
    GitHub has not shown as merged is closed with a pointer to the batch).
    **Fails:** they all get `staging-failed` and the queue pauses as for one PR.
    The failing checks in the comments name the culprit; its session opens the
-   `Fix #<n>: …` PR with `staging-fix`.
+   `Repair for #<n>: …` PR with `staging-fix`.
 
 About 50 minutes per batch of 4 instead of about 90 minutes per PR.
 

@@ -110,8 +110,9 @@ release at a time" and "After every production deploy".
     two outages that day came from code going live without its
     migrations) — since 12-Dec-2026 only for a PR that is
     `staging-verified` on its current head commit and not
-    `not-for-production`; until then it is red on purpose and production is
-    untouched. Never merge while it is red, pending or missing; read its
+    `not-for-production`; until then it is missing on purpose ("Expected —
+    waiting for status"; since 18-Dec-2026 it waits instead of failing, so
+    no "Run failed" e-mails) and production is untouched. Never merge while it is red, pending or missing; read its
     summary. A push to `main` runs it again as a safety net. By hand, if
     needed: Actions → "Production database" → `migrate` (source `main`).
 - **After the merge:**
@@ -153,7 +154,7 @@ to production".
 - **Not approved for production:** add the label **`not-for-production`**
   and a PR comment saying it is only for testing, not for production. It may
   still go through staging; it must never be merged into `main` (its
-  "Production database" check stays red). The owner removes the label to
+  "Production database" check stays missing). The owner removes the label to
   approve it later.
 - **Never merge `staging` into a PR branch** (not even for a conflict): it
   holds unreleased and not-for-production work. On a conflict with staging,
@@ -174,10 +175,10 @@ and act on the queue's comments yourself, without asking the owner:
 - **`staging-failed`** (merged into staging, then failed on test.gokesari.com;
   the queue pauses or continues per its settings): reproduce from the comment
   and the run's `staging-queue-qa-*` artifact, fix **on the same branch** (no
-  new `Fix #<n>` PR), test locally, push, and add **`staging-fix`**. Stay on
+  new fix PR), test locally, push, and add **`staging-fix`**. Stay on
   it the same way until it is verified; the queue then resumes.
 - **New commits after `staging-verified`** go through staging again: add
-  `ready-for-staging` (the `prod-db` check is red until then).
+  `ready-for-staging` (the `prod-db` check is missing until then).
 - Any session may pick up a failure whose owning session has ended (the
   "Staging queue paused" issue names the PR).
 
