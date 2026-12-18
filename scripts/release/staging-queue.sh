@@ -282,7 +282,7 @@ renumber_migrations() {
   g() { git -C "$dir" -c http.extraheader="$auth" -c user.name="GoKesari staging queue" \
           -c user.email="staging-queue@users.noreply.github.com" "$@"; }
   {
-    git -c http.extraheader="$auth" clone -q --filter=blob:none --no-checkout \
+    git -c http.extraheader="$auth" clone -q --no-checkout \
       "$GIT_URL" "$dir" 2>/dev/null &&
       g fetch -q origin "$BASE" "$ref" && g checkout -q -b queue-renumber "$sha"
   } || { log "#$n: could not fetch its branch to renumber migrations"; rm -rf "$dir"; return 2; }
@@ -492,14 +492,17 @@ ${done_rows:-| – | none yet | | |}"
 
 # ---------------------------------------------------------------- one PR into main
 # (owner, 12-Dec-2026; README, "One PR from CI to production")
-# Git work happens in a fresh partial clone; qg runs git there with the token.
+# Git work happens in a fresh full clone; qg runs git there with the token. Not a partial
+# (--filter=blob:none) clone: git 2.56 on the runner then asked GitHub for the blob a
+# merge was writing ("upload-pack: not our ref", #885, 18-Dec-2026) and the merge failed.
+# A full clone takes a few seconds (about 140 MB).
 QG_DIR="" QG_AUTH=""
 qg() { git -C "$QG_DIR" -c http.extraheader="$QG_AUTH" -c user.name="GoKesari staging queue" \
          -c user.email="staging-queue@users.noreply.github.com" "$@"; }
 qg_clone() { # → QG_DIR with origin/$BASE and origin/$MAIN; fails = could not
   QG_DIR="$(mktemp -d)"
   QG_AUTH="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-  git -c http.extraheader="$QG_AUTH" clone -q --filter=blob:none --no-checkout "$GIT_URL" "$QG_DIR" 2>/dev/null &&
+  git -c http.extraheader="$QG_AUTH" clone -q --no-checkout "$GIT_URL" "$QG_DIR" 2>/dev/null &&
     qg fetch -q origin "$BASE" "$MAIN"
 }
 qg_done() { [ -z "$QG_DIR" ] || rm -rf "$QG_DIR"; QG_DIR=""; }
@@ -966,7 +969,7 @@ process_batch() {
           -c user.email="staging-queue@users.noreply.github.com" "$@"; }
   local tool="$QUEUE_DIR/renumber-migrations.mjs"
   [ -f "$tool" ] || tool="$QUEUE_DIR/../db/renumber-migrations.mjs"
-  if ! { git -c http.extraheader="$auth" clone -q --filter=blob:none --no-checkout "$GIT_URL" "$dir" 2>/dev/null &&
+  if ! { git -c http.extraheader="$auth" clone -q --no-checkout "$GIT_URL" "$dir" 2>/dev/null &&
          b fetch -q origin "$BASE" && b checkout -q -b batch "$base"; }; then
     log "batch: could not clone"; rm -rf "$dir"; return 2
   fi
