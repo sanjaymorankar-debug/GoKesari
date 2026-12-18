@@ -12,8 +12,11 @@
 #     queue's token cannot write statuses, the queue's last "verified" comment
 #     names exactly that commit), so a commit pushed after the test has to go
 #     through staging again.
-# Otherwise this check fails (red), which keeps the PR from being merged
-# (ruleset "main: production database migrated before merge" requires it).
+# Otherwise it exits 1. On a PR, gate-decision.sh runs it first: then the
+# prod-db job is skipped and the required check stays missing, which keeps the
+# PR from being merged (ruleset "main: production database migrated before
+# merge" requires it); only when that commit already had a green prod-db does
+# the job run this again and fail red.
 # The queue's staging-verified label runs the check again by itself.
 #
 # Old-flow release PRs (head staging or release/*) keep the old behaviour
