@@ -345,7 +345,7 @@ export async function registerInWizard(page: Page, input: { code: string | null;
   await page.getByLabel("I agree that GoKesari checks this number with the government record.").check();
   await page.getByTestId("verify-identity").click();
 
-  await expect(page.getByRole("heading", { name: "Shop type" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: "Shop category" })).toBeVisible({ timeout: 30_000 });
   await page.getByTestId("type-step-shop-type").selectOption(input.shopType);
   await page.getByTestId("type-continue").click();
   await expect(page.getByRole("heading", { name: "Licences for your shop" })).toBeVisible({ timeout: 30_000 });

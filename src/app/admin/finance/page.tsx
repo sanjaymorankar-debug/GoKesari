@@ -182,7 +182,7 @@ export default async function FinancePage({
                     {r.scope === "DEFAULT"
                       ? "Platform default"
                       : r.scope === "SHOP_TYPE"
-                        ? `Shop type: ${shopTypeLabel(r.shopType!)}`
+                        ? `Shop category: ${shopTypeLabel(r.shopType!)}`
                         : `Shop: ${r.shopName ?? r.shopId}`}
                   </span>
                   <span className="font-medium">{(r.rateBp / 100).toFixed(2)}%</span>

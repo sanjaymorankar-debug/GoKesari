@@ -1793,6 +1793,13 @@
       "when": 1794835200000,
       "tag": "0256_delivery_gst_from_shop",
       "breakpoints": true
+    },
+    {
+      "idx": 257,
+      "version": "7",
+      "when": 1794835300000,
+      "tag": "0257_shop_category_replaces_type",
+      "breakpoints": true
     }
   ]
 }

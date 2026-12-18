@@ -49,7 +49,7 @@ manual("TC-PUJA-060", "The Android app opens /puja links and the Puja screens wo
 // Admin & operations console
 manual("TC-ADM-023", "Admin Shops hub no longer holds Consultants or Health", "added 23-Nov-2026 for manual testing; not automated yet");
 manual("TC-ADM-024", "Admin Categories hub shows only Shop and Product", "added 23-Nov-2026 for manual testing; not automated yet");
-manual("TC-ADM-025", "Shop categories opens with “Shop types with their own setup”: Puja Samagri, Consultants, Health", "added 23-Nov-2026 for manual testing; not automated yet");
+manual("TC-ADM-025", "Shop categories opens with “Shop categories with their own setup”: Puja Samagri, Consultants, Health", "added 23-Nov-2026 for manual testing; not automated yet");
 manual("TC-ADM-026", "Operator board: Consultants and Health leave Shop onboarding; Catalogue holds Shop categories and Product categories", "added 23-Nov-2026 for manual testing; not automated yet");
 manual("TC-ADM-027", "Product categories shows staff the Puja line and link; shop owners do not see it", "added 23-Nov-2026 for manual testing; not automated yet");
 manual("TC-ADM-028", "Moving the tiles opened nothing new: the strip and the module pages stay staff-only", "added 23-Nov-2026 for manual testing; not automated yet");

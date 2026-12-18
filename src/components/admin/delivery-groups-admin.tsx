@@ -93,7 +93,7 @@ export function DeliveryGroupsAdmin(props: {
       </Card>
 
       <Card className="space-y-2 p-4">
-        <h2 className="text-base font-semibold">Shop types → group</h2>
+        <h2 className="text-base font-semibold">Shop categories → group</h2>
         {props.shopTypes.map((t) => (
           <div key={t.key} className="flex items-center justify-between gap-3 text-sm">
             <span>{t.label}</span>
@@ -119,7 +119,7 @@ export function DeliveryGroupsAdmin(props: {
           <EmptyState title="Every shop is mapped" />
         ) : (
           <>
-            <p className="text-sm text-amber-800">These shops fall back to “{groupName("DAILY_NEEDS")}” until their shop type or the shop is mapped.</p>
+            <p className="text-sm text-amber-800">These shops fall back to “{groupName("DAILY_NEEDS")}” until their shop category or the shop is mapped.</p>
             <ul className="text-sm" data-testid="unmapped-shops">
               {props.unmapped.map((s) => (
                 <li key={s.id}>{s.name} — {s.shopType}</li>

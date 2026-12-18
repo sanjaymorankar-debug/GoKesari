@@ -37,7 +37,7 @@ async function fillForm(page: Page, values: { name: string; owner?: string; phon
   await page.getByLabel(/^Phone/).fill(values.phone);
   await page.getByLabel(/^Address/).fill(values.address ?? "12 QA Form Lane, Paud Road");
   await page.getByLabel(/^PIN code/).fill(values.pincode ?? "411038");
-  await page.getByLabel(/^Shop type/).selectOption("STATIONERY_STORE");
+  await page.getByLabel(/^Shop category/).selectOption("STATIONERY_STORE");
   const group = page.getByRole("group", { name: "Shop categories" });
   await group.getByLabel("Stationery Store").check();
   if (values.shopAct !== undefined) await page.getByLabel(/^Shop Act \/ Gumasta licence number/).fill(values.shopAct);
@@ -280,7 +280,7 @@ qa("TC-ONB-006", "a refused submission (duplicate) shows the error and the form 
     await expect(page.getByLabel(/^Shop Act/)).toHaveValue(act);
     await expect(page.getByLabel("About your shop (optional)")).toHaveValue("Typed description that must survive");
     await expect(page.getByRole("group", { name: "Shop categories" }).getByLabel("Stationery Store")).toBeChecked();
-    await expect(page.getByLabel(/^Shop type/)).toHaveValue("STATIONERY_STORE");
+    await expect(page.getByLabel(/^Shop category/)).toHaveValue("STATIONERY_STORE");
   } finally {
     await context.close();
   }
@@ -407,7 +407,7 @@ qa("TC-FLD-034", "shop name: blank, spaces and 1 character refused on the field;
     await page.getByLabel(/^Phone/).fill(owner.phone);
     await page.getByLabel(/^Address/).fill("1 Lane");
     await page.getByLabel(/^PIN code/).fill("411038");
-    await page.getByLabel(/^Shop type/).selectOption("STATIONERY_STORE");
+    await page.getByLabel(/^Shop category/).selectOption("STATIONERY_STORE");
     await page.getByRole("button", { name: "Submit for approval" }).click();
     await expect(page.getByText("Shop name is required.")).toBeVisible();
   } finally {

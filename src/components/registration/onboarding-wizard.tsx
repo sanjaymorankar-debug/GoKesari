@@ -1333,7 +1333,7 @@ function TypeStep({ state, busy, fields, send, back, lang }: { state: WizardStat
   const licence = shopType ? mandatoryLicenceFor(shopType) : null;
   const notices = shopType ? (state.documentNotices?.[shopType] ?? []) : [];
   return (
-    <StepCard title="Shop type" intro="What does your shop sell or do? It decides which licences we ask for next.">
+    <StepCard title="Shop category" intro="What does your shop sell or do? It decides which licences we ask for next. You can add more categories later.">
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -1341,7 +1341,7 @@ function TypeStep({ state, busy, fields, send, back, lang }: { state: WizardStat
         }}
         className="space-y-3"
       >
-        <Field label="Shop type" error={fields.shopType}>
+        <Field label="Shop category" error={fields.shopType}>
           <select className={inputClass} value={shopType} onChange={(e) => setShopType(e.target.value)} required data-testid="type-step-shop-type">
             <option value="">Choose…</option>
             {shopTypes.map((t) => (
@@ -1758,7 +1758,7 @@ function ShopStep({
               </button>
             </div>
           )}
-          <Field label="Shop type" error={fields.shopType}>
+          <Field label="Shop category" error={fields.shopType}>
             <select className={inputClass} value={form.shopType} onChange={set("shopType")} required data-testid="shop-type">
               <option value="">Choose…</option>
               {shopTypes.map((t) => (

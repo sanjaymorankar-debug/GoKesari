@@ -98,7 +98,7 @@ export function ShopFilters({
         <select
           value={type}
           onChange={(e) => set({ type: e.target.value || null })}
-          aria-label="Shop type"
+          aria-label="Shop category"
           className={fieldClass}
         >
           <option value="">All shop types</option>
