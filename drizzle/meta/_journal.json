@@ -1781,10 +1781,10 @@
       "breakpoints": true
     },
     {
-      "idx": 256,
+      "idx": 257,
       "version": "7",
-      "when": 1794748800000,
-      "tag": "0256_shop_category_replaces_type",
+      "when": 1794835300000,
+      "tag": "0257_shop_category_replaces_type",
       "breakpoints": true
     }
   ]

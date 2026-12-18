@@ -13,7 +13,7 @@
 --      Admin → Shop categories is the one list. Shops keep the type they have.
 --
 -- Additive and safe to re-run. Categories, links and types added here are listed in backup_0256_* so
--- scripts/rollback-0256-shop-category-replaces-type.sql can take exactly them out again.
+-- scripts/rollback-0257-shop-category-replaces-type.sql can take exactly them out again.
 ALTER TABLE "shop_categories" ADD COLUMN IF NOT EXISTS "shop_type_key" text;
 --> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "shop_categories_shop_type_key_unique" ON "shop_categories" ("shop_type_key") WHERE "shop_type_key" IS NOT NULL;
