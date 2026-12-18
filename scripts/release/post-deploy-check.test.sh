@@ -37,9 +37,12 @@ WANT=cd48ed667f94aaaabbbbccccddddeeeeffff0000 NEWER=8e9c4a6a5935 OLD=0478e13a111
 bad=0
 t() { # name, expected exit, text expected, versions (space separated), AHEAD, page code, args…
   local name="$1" rc="$2" text="$3" versions="$4" ahead="$5" code="$6" got out; shift 6
+  # A healthy case ends by itself after its rounds, so it gets a roomy deadline:
+  # with 1 s the clock can tick over between two rounds (staging CI, 17-Dec-2026).
+  local limit=1; [ "$rc" != 0 ] || limit=60
   local d="$WORK/$name"; mkdir -p "$d"; tr ' ' '\n' <<<"$versions" > "$d/versions"
   out="$(env -u GITHUB_STEP_SUMMARY PATH="$WORK/bin:$PATH" FAKE_DIR="$d" FAKE_AHEAD="$ahead" FAKE_CODE="$code" \
-    bash "$SCRIPT" https://test.example --rounds 2 --every 0 --deadline 1 --version-wait 1 "$@" 2>&1)"; got=$?
+    bash "$SCRIPT" https://test.example --rounds 2 --every 0 --deadline "$limit" --version-wait 1 "$@" 2>&1)"; got=$?
   if [ "$got" = "$rc" ] && grep -qF -- "$text" <<<"$out"; then echo "ok   $name"; return; fi
   bad=1; printf 'FAIL %s: exit %s (wanted %s, saying "%s")\n%s\n' "$name" "$got" "$rc" "$text" "$out" >&2
 }
