@@ -282,7 +282,7 @@ renumber_migrations() {
   g() { git -C "$dir" -c http.extraheader="$auth" -c user.name="GoKesari staging queue" \
           -c user.email="staging-queue@users.noreply.github.com" "$@"; }
   {
-    git -c http.extraheader="$auth" clone -q --filter=blob:none --no-checkout \
+    git -c http.extraheader="$auth" clone -q --no-checkout \
       "$GIT_URL" "$dir" 2>/dev/null &&
       g fetch -q origin "$BASE" "$ref" && g checkout -q -b queue-renumber "$sha"
   } || { log "#$n: could not fetch its branch to renumber migrations"; rm -rf "$dir"; return 2; }
@@ -492,14 +492,17 @@ ${done_rows:-| – | none yet | | |}"
 
 # ---------------------------------------------------------------- one PR into main
 # (owner, 12-Dec-2026; README, "One PR from CI to production")
-# Git work happens in a fresh partial clone; qg runs git there with the token.
+# Git work happens in a fresh full clone; qg runs git there with the token. Not a partial
+# (--filter=blob:none) clone: git 2.56 on the runner then asked GitHub for the blob a
+# merge was writing ("upload-pack: not our ref", #885, 18-Dec-2026) and the merge failed.
+# A full clone takes a few seconds (about 140 MB).
 QG_DIR="" QG_AUTH=""
 qg() { git -C "$QG_DIR" -c http.extraheader="$QG_AUTH" -c user.name="GoKesari staging queue" \
          -c user.email="staging-queue@users.noreply.github.com" "$@"; }
 qg_clone() { # → QG_DIR with origin/$BASE and origin/$MAIN; fails = could not
   QG_DIR="$(mktemp -d)"
   QG_AUTH="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-  git -c http.extraheader="$QG_AUTH" clone -q --filter=blob:none --no-checkout "$GIT_URL" "$QG_DIR" 2>/dev/null &&
+  git -c http.extraheader="$QG_AUTH" clone -q --no-checkout "$GIT_URL" "$QG_DIR" 2>/dev/null &&
     qg fetch -q origin "$BASE" "$MAIN"
 }
 qg_done() { [ -z "$QG_DIR" ] || rm -rf "$QG_DIR"; QG_DIR=""; }
@@ -553,8 +556,9 @@ bring_in() {
   elif [ "$rc" != 0 ]; then
     log "#$n: could not check its migrations: $out"; return 2
   fi
-  if qg merge -q --no-ff -m "Merge pull request #$n from $ref into $BASE (staging queue; the PR stays open for $MAIN)" \
-       "$BROUGHT_SHA" >/dev/null 2>&1; then
+  local merge_out
+  if merge_out="$(qg merge -q --no-ff -m "Merge pull request #$n from $ref into $BASE (staging queue; the PR stays open for $MAIN)" \
+       "$BROUGHT_SHA" 2>&1)"; then
     return 0
   fi
   CONFLICTS="$(qg diff --name-only --diff-filter=U | paste -sd ' ' -)"
@@ -564,8 +568,27 @@ bring_in() {
     return 0
   fi
   qg merge --abort 2>/dev/null || true
-  [ -n "$CONFLICTS" ] || CONFLICTS="(git could not merge it)"
+  if [ -z "$CONFLICTS" ]; then
+    # No file left unmerged, so git refused for another reason (#885, 17-Dec-2026: three blocks
+    # with no cause shown). Its own words go to the run log in full and, in short, to the PR.
+    log "#$n: git merge failed without a conflicting file:"; merge_reason "$merge_out" full >&2
+    CONFLICTS="(git could not merge it: $(merge_reason "$merge_out"))"
+  fi
   return 4
+}
+
+# git's message from a failed merge, with anything that looks like a credential
+# removed. $2 = full: every line (run log); otherwise the first error-like line,
+# at most 300 characters (PR comment).
+merge_reason() {
+  local clean
+  clean="$(printf '%s\n' "$1" | sed -E 's#(AUTHORIZATION|[Aa]uthorization)[^ ]*:? *[^ ]+ +[^ ]+#\1: [hidden]#g; s#(x-access-token|gh[pousr]_)[A-Za-z0-9_:-]+#[hidden]#g; s#://[^/@ ]+@#://[hidden]@#g' | grep -v '^[[:space:]]*$')"
+  if [ "${2:-}" = full ]; then printf '%s\n' "${clean:-(git printed nothing)}" | sed 's/^/    /'; return; fi
+  local line
+  line="$(grep -m1 -iE '^(fatal|error):' <<<"$clean" || true)"
+  [ -n "$line" ] || line="$(head -n1 <<<"$clean")"
+  line="${line:-git printed nothing}"
+  printf '%s' "${line:0:300}" | tr '`' "'"
 }
 
 # The test after a merge reached staging, as for the old flow: staging's own
@@ -946,7 +969,7 @@ process_batch() {
           -c user.email="staging-queue@users.noreply.github.com" "$@"; }
   local tool="$QUEUE_DIR/renumber-migrations.mjs"
   [ -f "$tool" ] || tool="$QUEUE_DIR/../db/renumber-migrations.mjs"
-  if ! { git -c http.extraheader="$auth" clone -q --filter=blob:none --no-checkout "$GIT_URL" "$dir" 2>/dev/null &&
+  if ! { git -c http.extraheader="$auth" clone -q --no-checkout "$GIT_URL" "$dir" 2>/dev/null &&
          b fetch -q origin "$BASE" && b checkout -q -b batch "$base"; }; then
     log "batch: could not clone"; rm -rf "$dir"; return 2
   fi

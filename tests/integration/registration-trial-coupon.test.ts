@@ -55,11 +55,15 @@ async function verifiedCustomer(): Promise<Owner> {
   return { id: u.id, role: "CUSTOMER", email: u.email };
 }
 
-/** A PAN of the company kind (4th letter C), different each call. */
+/**
+ * A PAN of the company kind (4th letter C), different each call. Its four digits stay in 1000–4999: the mock
+ * KYC vendor reads 5555 / 7777 / 8888 / 9999 (and 0000) as test scenarios (unsupported, name mismatch,
+ * inactive, timeout), so a random hit on one failed the GSTIN step now and then (staging CI, 18-Dec-2026).
+ */
 function companyPan(): string {
   const letters = "ABCDEFGHJKLMNPQRSTUVWXYZ";
   const pick = () => letters[Math.floor(Math.random() * letters.length)];
-  return `${pick()}${pick()}${pick()}C${pick()}${String(1000 + Math.floor(Math.random() * 9000))}${pick()}`;
+  return `${pick()}${pick()}${pick()}C${pick()}${String(1000 + Math.floor(Math.random() * 4000))}${pick()}`;
 }
 
 async function walkToFee(who: Owner, pan = companyPan(), state = "27") {
