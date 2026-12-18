@@ -553,8 +553,9 @@ bring_in() {
   elif [ "$rc" != 0 ]; then
     log "#$n: could not check its migrations: $out"; return 2
   fi
-  if qg merge -q --no-ff -m "Merge pull request #$n from $ref into $BASE (staging queue; the PR stays open for $MAIN)" \
-       "$BROUGHT_SHA" >/dev/null 2>&1; then
+  local merge_out
+  if merge_out="$(qg merge -q --no-ff -m "Merge pull request #$n from $ref into $BASE (staging queue; the PR stays open for $MAIN)" \
+       "$BROUGHT_SHA" 2>&1)"; then
     return 0
   fi
   CONFLICTS="$(qg diff --name-only --diff-filter=U | paste -sd ' ' -)"
@@ -564,8 +565,27 @@ bring_in() {
     return 0
   fi
   qg merge --abort 2>/dev/null || true
-  [ -n "$CONFLICTS" ] || CONFLICTS="(git could not merge it)"
+  if [ -z "$CONFLICTS" ]; then
+    # No file left unmerged, so git refused for another reason (#885, 17-Dec-2026: three blocks
+    # with no cause shown). Its own words go to the run log in full and, in short, to the PR.
+    log "#$n: git merge failed without a conflicting file:"; merge_reason "$merge_out" full >&2
+    CONFLICTS="(git could not merge it: $(merge_reason "$merge_out"))"
+  fi
   return 4
+}
+
+# git's message from a failed merge, with anything that looks like a credential
+# removed. $2 = full: every line (run log); otherwise the first error-like line,
+# at most 300 characters (PR comment).
+merge_reason() {
+  local clean
+  clean="$(printf '%s\n' "$1" | sed -E 's#(AUTHORIZATION|[Aa]uthorization)[^ ]*:? *[^ ]+ +[^ ]+#\1: [hidden]#g; s#(x-access-token|gh[pousr]_)[A-Za-z0-9_:-]+#[hidden]#g; s#://[^/@ ]+@#://[hidden]@#g' | grep -v '^[[:space:]]*$')"
+  if [ "${2:-}" = full ]; then printf '%s\n' "${clean:-(git printed nothing)}" | sed 's/^/    /'; return; fi
+  local line
+  line="$(grep -m1 -iE '^(fatal|error):' <<<"$clean" || true)"
+  [ -n "$line" ] || line="$(head -n1 <<<"$clean")"
+  line="${line:-git printed nothing}"
+  printf '%s' "${line:0:300}" | tr '`' "'"
 }
 
 # The test after a merge reached staging, as for the old flow: staging's own
