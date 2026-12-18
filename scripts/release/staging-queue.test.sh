@@ -524,6 +524,21 @@ check "asks for the fix on the same branch" called '^POST repos/acme/shop/issues
 check "sets no verified status" not_called '^POST repos/acme/shop/statuses/'
 end_case
 
+# #885 (17-Dec-2026): git refused a merge with no file left unmerged, and the queue only
+# said "git could not merge it". merge_reason gives git's own words (credentials hidden).
+eval "$(sed -n '/^merge_reason() {/,/^}/p' "$QUEUE")"
+mr_case() { # $1 what, $2 expected, $3 git output, $4 mode
+  local got; got="$(merge_reason "$3" "${4:-}")"
+  if [ "$got" = "$2" ]; then echo "ok   merge_reason: $1"; passed=$((passed + 1))
+  else echo "FAIL merge_reason: $1 — got: $got" >&2; failed=$((failed + 1)); fi
+}
+mr_case "picks git's error line" "fatal: refusing to merge unrelated histories" $'\nhint: x\nfatal: refusing to merge unrelated histories'
+mr_case "first error wins" "error: Your local changes to the following files would be overwritten by merge:" $'error: Your local changes to the following files would be overwritten by merge:\n\tsrc/a.ts\nfatal: x'
+mr_case "hides a token in a URL" "fatal: unable to access 'https://[hidden]@github.com/x/': 403" "fatal: unable to access 'https://x-access-token:ghs_abc123@github.com/x/': 403"
+mr_case "hides an auth header" "fatal: AUTHORIZATION: [hidden] rejected" "fatal: AUTHORIZATION: basic eDpTRUNSRVQ= rejected"
+mr_case "says when git printed nothing" "git printed nothing" ""
+mr_case "full: every line, indented" $'    hint: a\n    fatal: b' $'hint: a\n\nfatal: b' full
+
 # The version check (17-Dec-2026): /sw.js serves the merge commit → verified. (A
 # commit id was read as a date, which failed #876 on a good build.)
 git -C "$REMOTE1" update-ref refs/heads/staging "$ST1"
