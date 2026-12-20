@@ -99,6 +99,7 @@ import {
   pgEnum,
   pgTable,
   primaryKey,
+  serial,
   smallint,
   text,
   timestamp,
@@ -12670,6 +12671,56 @@ export const dealerPayoutBatches = pgTable(
   ],
 );
 export type DealerPayoutBatch = typeof dealerPayoutBatches.$inferSelect;
+
+/** 0258 (docs/dealer-sbi-payout-2026-12): one payment file of dealer payouts given to GoKesari's own bank (SBI). */
+export const dealerBankRuns = pgTable("dealer_bank_runs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  runNumber: serial("run_number").notNull().unique(),
+  status: text("status", { enum: ["WITH_BANK", "DONE", "CANCELLED"] }).notNull().default("WITH_BANK"),
+  payDate: date("pay_date").notNull(),
+  itemCount: integer("item_count").notNull(),
+  totalPaise: bigint("total_paise", { mode: "number" }).notNull(),
+  createdBy: uuid("created_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  cancelledBy: uuid("cancelled_by"),
+  cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+  cancelReason: text("cancel_reason"),
+});
+export type DealerBankRun = typeof dealerBankRuns.$inferSelect;
+
+/** 0258: a payout in a payment file. The unique index keeps a payout out of a second file while one may still pay it. */
+export const dealerBankRunItems = pgTable(
+  "dealer_bank_run_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => dealerBankRuns.id, { onDelete: "restrict" }),
+    payoutId: uuid("payout_id")
+      .notNull()
+      .references(() => dealerPayoutBatches.id, { onDelete: "restrict" }),
+    /** Short reference printed in the file ("GKC00012003"): finds the payout again in the bank's result file. */
+    reference: text("reference").notNull().unique(),
+    amountPaise: bigint("amount_paise", { mode: "number" }).notNull(),
+    /** Encrypted JSON {name, accountNumber, ifsc} as it went to the bank. */
+    bankLineEnc: text("bank_line_enc").notNull(),
+    /** Fingerprint of account + IFSC: tells an account already paid before from a new beneficiary. */
+    bankKey: text("bank_key").notNull(),
+    accountLast4: text("account_last4").notNull(),
+    payeeName: text("payee_name").notNull(),
+    status: text("status", { enum: ["WITH_BANK", "PAID", "REJECTED", "CANCELLED"] }).notNull().default("WITH_BANK"),
+    utr: text("utr"),
+    failureReason: text("failure_reason"),
+    settledBy: uuid("settled_by"),
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("dealer_bank_run_items_payout_open").on(t.payoutId).where(sql`${t.status} IN ('WITH_BANK', 'PAID')`),
+    index("dealer_bank_run_items_run_idx").on(t.runId),
+    index("dealer_bank_run_items_bank_key_idx").on(t.bankKey).where(sql`${t.status} = 'PAID'`),
+  ],
+);
+export type DealerBankRunItem = typeof dealerBankRunItems.$inferSelect;
 
 /** Monthly payout (0116): one row per closed month — the guard that makes a close run once. */
 export const dealerCommissionMonths = pgTable("dealer_commission_months", {

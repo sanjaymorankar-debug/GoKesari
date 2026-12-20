@@ -268,6 +268,9 @@ export const DAILY: readonly Job[] = [
   // and every active territory gets today's rating — before the month close, which reads it. A no-op while off.
   { name: "dealer-territory-daily", run: async () => (await import("@/server/dealers/territory")).runTerritoryDaily() },
   { name: "dealer-monthly-payout", run: async () => (await import("@/server/dealers/monthly-payout")).runMonthlyDealerPayout() },
+  // docs/dealer-sbi-payout-2026-12: after the close, the commission report to finance, then reminders around the payout
+  // day until every payout is settled; a no-op while rule dealerBankRun is off.
+  { name: "dealer-bank-run-notices", run: async () => (await import("@/server/dealers/bank-run")).sendBankRunNotices() },
   // TIERED (0136): shops past their TRADING window lapse (part 2 and overrides not earned); a no-op while the rule is off.
   { name: "dealer-tiered-daily", run: async () => (await import("@/server/dealers/tiered")).runTieredDaily() },
   // Owner, 5 Nov 2026: dealer team reports — yesterday's every day, last week's on Mondays (dealer, team leads, admins).
