@@ -1242,6 +1242,50 @@ export const RULES = {
     }),
     defaults: { enabled: false, provider: "SANDBOX", mode: "IMPS", maxRetries: 3, retryBackoffMinutes: 60, sandboxAutoWebhook: true },
   },
+  dealerBankRun: {
+    description:
+      "Dealer commission paid from GoKesari's own SBI account by a payment file (owner, 20-Dec-2026; docs/dealer-sbi-payout-2026-12; Admin → Dealers → Commission → Pay through SBI). On: the month is closed on closeDay (the 1st) instead of the payout day; the payout day stays the day dealers are paid (the 5th). The commission report is e-mailed to notifyEmails after the close, with reminders from two days before the payout day until every payout is settled. An admin approves the payouts and makes the payment file; SBI's authoriser releases it at the bank; the bank's result file (or each UTR by hand) marks the payouts paid. Use it with dealerAutoPayout off. fileFormat / delimiter / headerRow / columns: the layout SBI gives for its file upload — fields srNo, payeeName, accountNumber, ifsc, amount, paymentType, payDate, debitAccount, reference, narration, blank, each with its heading. sameBankType / otherBankType: what paymentType prints for an SBI account and for any other bank. separateSbiFile: SBI accounts and other banks in two files.",
+    schema: z.object({
+      enabled: z.boolean(),
+      closeDay: int(1, 28),
+      notifyEmails: z.array(z.string().email()).max(10),
+      debitAccountNumber: z.string().trim().regex(/^\d{0,20}$/),
+      fileFormat: z.enum(["XLSX", "CSV", "TXT"]),
+      delimiter: z.enum([",", "|", "#", ";", "~", "\t"]),
+      headerRow: z.boolean(),
+      separateSbiFile: z.boolean(),
+      sameBankType: z.string().trim().max(20),
+      otherBankType: z.string().trim().max(20),
+      columns: z
+        .array(z.object({ field: z.enum(["srNo", "payeeName", "accountNumber", "ifsc", "amount", "paymentType", "payDate", "debitAccount", "reference", "narration", "blank"]), heading: z.string().trim().max(60) }))
+        .min(3)
+        .max(30),
+    }),
+    defaults: {
+      enabled: false,
+      closeDay: 1,
+      notifyEmails: ["ceo@gokesari.com"],
+      debitAccountNumber: "",
+      fileFormat: "XLSX",
+      delimiter: ",",
+      headerRow: true,
+      separateSbiFile: false,
+      sameBankType: "SBI",
+      otherBankType: "NEFT",
+      // A readable general layout until SBI gives its own template.
+      columns: [
+        { field: "srNo", heading: "Sr No" },
+        { field: "payeeName", heading: "Beneficiary Name" },
+        { field: "accountNumber", heading: "Beneficiary Account No" },
+        { field: "ifsc", heading: "IFSC" },
+        { field: "amount", heading: "Amount" },
+        { field: "paymentType", heading: "Payment Type" },
+        { field: "payDate", heading: "Payment Date" },
+        { field: "reference", heading: "Reference" },
+        { field: "narration", heading: "Narration" },
+      ],
+    },
+  },
   shopReferrals: {
     description:
       "Shop-refers-shop rewards (not the same as shopReferral, the operator-issued codes a shop needs to register; docs/dealer-programme/TIERED_COMMISSION.md, Part B), like the customer referral reward. On: every approved shop has its own code (SHOP…) and link (/r/CODE) on its manage page. A registering shop enters one code — a dealer code or a shop code, never both; the first code entered is locked. The referred shop gets referredDiscountBp off its registration fee (referredMode DISCOUNT) or referredCreditPaise of promotional wallet credit (WALLET_CREDIT). The referring shop gets referrerCreditPaise of promotional wallet credit (referrerMode WALLET_CREDIT) or referrerExtensionMonths more membership (MEMBERSHIP_EXTENSION), once the referred shop is approved and its first order is delivered. Promotional credit pays GoKesari commission and delivery charges only; it is never paid out to a bank. No reward when the two shops share a PAN, GSTIN, mobile, bank account or owner, or the new shop looks like a branch or a duplicate; at most maxRewardsPerYear rewards per referring shop in 12 months. An admin can reverse a reward (Admin → Shop referrals).",

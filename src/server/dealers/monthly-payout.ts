@@ -127,7 +127,8 @@ export async function closeCommissionMonth(month: string, actor: Actor | null, n
   // docs/flows-v3/wave4.md F22 (flag flow_f22): entries earned less than the hold (3 days) ago wait for the next close;
   // a GST-registered dealer's payout adds GST with a commission invoice.
   const { commissionHoldCutoff, commissionGstFor, issueCommissionInvoice } = await import("@/server/flows/f22-commission");
-  const holdCutoff = await commissionHoldCutoff(now);
+  // Closed on the 1st for a payment on the 5th (rule dealerBankRun): the hold counts to the day the money is paid.
+  const holdCutoff = await commissionHoldCutoff(await paymentMoment(now));
   const f22 = holdCutoff !== null;
   const held = holdCutoff ? or(lt(dealerCommissionLedger.createdAt, holdCutoff), eq(dealerCommissionLedger.kind, "REVERSAL")) : undefined;
 
@@ -389,8 +390,23 @@ async function sendMonthStatements(month: string, start: Date, end: Date, payout
   return sent;
 }
 
+/** The day the month before is closed: the payout day, or earlier (the 1st) with rule dealerBankRun on. */
+export async function monthCloseDay(): Promise<number> {
+  const { payoutDayOfMonth } = await getCommissionSettings();
+  const run = await getRule("dealerBankRun");
+  return run.enabled ? Math.min(run.closeDay, payoutDayOfMonth) : payoutDayOfMonth;
+}
+
+/** When a close made `now` is paid: this month's payout day with rule dealerBankRun on and that day still ahead; otherwise now. */
+async function paymentMoment(now: Date): Promise<Date> {
+  if (!(await getRule("dealerBankRun")).enabled) return now;
+  const { payoutDayOfMonth } = await getCommissionSettings();
+  const payDay = new Date(`${todayIn(getEnv().APP_TIMEZONE, now).slice(0, 7)}-${String(payoutDayOfMonth).padStart(2, "0")}T00:00:00+05:30`);
+  return payDay > now ? payDay : now;
+}
+
 /**
- * The daily job: on or after the payout day, closes the month before (once).
+ * The daily job: on or after the payout day (the close day of rule dealerBankRun), closes the month before (once).
  * Nothing while the dealer programme is off or before the payout day.
  */
 export async function runMonthlyDealerPayout(now: Date = new Date()): Promise<{ skipped: string } | MonthCloseResult> {
@@ -398,8 +414,8 @@ export async function runMonthlyDealerPayout(now: Date = new Date()): Promise<{ 
   // Every day, not only on the payout day: the dealer sees his verified account and is not asked for it again.
   await syncAllDealerPayoutDetails();
   const today = todayIn(getEnv().APP_TIMEZONE, now);
-  const { payoutDayOfMonth } = await getCommissionSettings();
-  if (Number(today.slice(8, 10)) < payoutDayOfMonth) return { skipped: `before day ${payoutDayOfMonth}` };
+  const closeDay = await monthCloseDay();
+  if (Number(today.slice(8, 10)) < closeDay) return { skipped: `before day ${closeDay}` };
   const month = previousMonth(today);
   const [done] = await db.select({ m: dealerCommissionMonths.periodMonth }).from(dealerCommissionMonths).where(eq(dealerCommissionMonths.periodMonth, month));
   if (done) return { skipped: `${month} already closed` };

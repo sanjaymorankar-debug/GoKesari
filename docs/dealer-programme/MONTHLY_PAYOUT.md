@@ -10,6 +10,8 @@
 >   (`src/server/dealers/payout-details.ts`). Accounts verified earlier are picked up daily and before the close.
 > - **Automatic bank transfer** exists (rule `dealerAutoPayout`, off by default): a second admin approves the draft
 >   and it is sent through the payout provider. Off, an admin still pays by hand and records the UTR, as below.
+> - **Paid from our own SBI account** (20-Dec-2026, rule `dealerBankRun`, off by default): the month closes on the 1st, a payment
+>   file goes to SBI and dealers are paid on the 5th: [../dealer-sbi-payout-2026-12/README.md](../dealer-sbi-payout-2026-12/README.md).
 > - **TDS** is built (rule `dealerPayoutTds`, Admin → TDS on commission) and stays off until the CA confirms the rows.
 > - Franchise recurring lines and scheme lines (`SCHEME_*`, 23-Nov-2026) go through the same close.
 > - One database since Nov 2026: the `-- split: seller` header below is history.
