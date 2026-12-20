@@ -102,13 +102,15 @@ on:
   push:
     branches: [main]
 
-# One production run at a time; a queued run waits rather than cancelling one mid-migration.
-# A PR run that the gate will stop (no staging-verified, or not-for-production)
-# gets a group of its own: it touches nothing, and in the shared group it
-# would cancel a waiting run that may migrate.
-concurrency:
-  group: ${{ (github.event_name == 'pull_request_target' && github.event.pull_request.head.ref != 'staging' && !startsWith(github.event.pull_request.head.ref, 'release/') && (!contains(github.event.pull_request.labels.*.name, 'staging-verified') || contains(github.event.pull_request.labels.*.name, 'not-for-production'))) && format('prod-db-gate-{0}', github.run_id) || 'prod-db' }}
-  cancel-in-progress: false
+# One production run at a time: see the job production-database below. Its
+# concurrency group is "prod-db" for every run that gets past the gate, decided
+# when the job starts, not from the labels in the event that started the run.
+# (Until 20-Dec-2026 the group was decided here, from the event's labels. When the
+# queue verified a PR it removed staging-testing and added staging-verified one
+# second apart: the first event, without staging-verified, got a group of its own,
+# yet its gate read the PR as verified by then, so two runs connected to the
+# database server with the one WireGuard peer gh-prod-db at once and the second
+# failed "No WireGuard handshake" (#885 18-Dec, #898 19-Dec).)
 
 permissions:
   contents: read
@@ -176,6 +178,13 @@ jobs:
     # earlier runs found PROD_DATABASE_URL — and later PROD_DATABASE_HOST /
     # PROD_DATABASE_NAME — empty. Repository-level values stay visible too.
     environment: production
+    # One run at a time on production and on the WireGuard peer gh-prod-db, which
+    # takes one connection at a time. A run waiting for the gate never gets here,
+    # so it cannot stand in this queue. A second run that waits here finds the
+    # first one's migrations applied and passes in seconds ("Nothing to do").
+    concurrency:
+      group: prod-db
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # The production URL is passed only to the steps that need it (never to npm).
