@@ -122,6 +122,8 @@ const backToMigration0055 = () =>
     await sql.unsafe(readFileSync("scripts/rollback-0227-franchisee-request.sql", "utf8"));
     // docs/super-franchisee (0226): the team tables point at dealers and users.
     await sql.unsafe(readFileSync("scripts/rollback-0226-super-franchisee.sql", "utf8"));
+    // docs/dealer-sbi-payout-2026-12 (0258): payment file lines point at dealer_payout_batches.
+    await sql.unsafe(readFileSync("scripts/rollback-0258-dealer-bank-runs.sql", "utf8"));
     // docs/flows-v3/wave4.md (0225): commission invoice tables point at dealer_payout_batches and dealers.
     await sql.unsafe(readFileSync("scripts/rollback-0225-flows-v3-wave4.sql", "utf8"));
     // Dealer platform roles (0181): a table and a flag row.

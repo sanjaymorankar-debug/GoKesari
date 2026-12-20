@@ -15,7 +15,7 @@ import { and, eq, isNull, sql } from "drizzle-orm";
 import { getEnv } from "@/lib/env";
 import { db } from "@/server/db";
 import { dealerCodes, dealerCommissionLedger, dealers, referralCodes, scheduledNotices, type Dealer } from "@/server/db/schema";
-import { sendEmail } from "@/server/email/transport";
+import { sendEmail, type EmailAttachment } from "@/server/email/transport";
 import { getFeatureFlag } from "@/server/services/feature-flags";
 import { getRule } from "@/server/services/settings";
 import { inr } from "./report-email";
@@ -34,7 +34,7 @@ async function release(key: string) {
   await db.delete(scheduledNotices).where(and(eq(scheduledNotices.kind, KIND), eq(scheduledNotices.key, key)));
 }
 
-async function sendOnce(key: string, mail: { to: string; subject: string; text: string; html: string }, now: Date): Promise<"sent" | "already" | "failed"> {
+export async function sendOnce(key: string, mail: { to: string; subject: string; text: string; html?: string; attachments?: EmailAttachment[] }, now: Date): Promise<"sent" | "already" | "failed"> {
   if (!(await claim(key, now))) return "already";
   try {
     await sendEmail(mail);
