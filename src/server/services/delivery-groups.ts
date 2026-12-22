@@ -5,7 +5,7 @@
  */
 import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 
-import { customerDeliveryFee, withDeliveryGst, type FeeRates, type FeeSlab } from "@/lib/delivery-fee-calc";
+import { customerDeliveryFee, platformFeeFor, shopCapPaise, withDeliveryGst, type FeeRates, type FeeSlab } from "@/lib/delivery-fee-calc";
 import { notFound, validationFailed } from "@/lib/errors";
 import { db, type DbClient } from "@/server/db";
 import { cartFeeQuotes, deliveryGroupShopOverrides, deliveryGroupShopTypes, deliveryGroups, orderDeliveryFees, shops, type DeliveryGroup, type UserRole } from "@/server/db/schema";
@@ -24,12 +24,14 @@ export interface AdminActor {
 export interface DeliveryFeeConfig {
   enabled: boolean;
   platformFeePaise: number;
+  /** The platform fee is the higher of platformFeePaise and this share of the items (200 = 2%). */
+  platformFeeBp: number;
   quoteLockMinutes: number;
 }
 
 export async function getDeliveryFeeConfig(): Promise<DeliveryFeeConfig> {
   const r = await getRule("deliveryFees");
-  return { enabled: r.enabled, platformFeePaise: r.platformFeePaise, quoteLockMinutes: r.quoteLockMinutes };
+  return { enabled: r.enabled, platformFeePaise: r.platformFeePaise, platformFeeBp: r.platformFeeBp, quoteLockMinutes: r.quoteLockMinutes };
 }
 
 export async function listGroups(client: DbClient = db): Promise<DeliveryGroup[]> {
@@ -99,6 +101,8 @@ export async function listOverrides(client: DbClient = db) {
 /* ------------------------------------------------------------ admin changes (all audited) */
 
 export interface GroupPatch {
+  /** null switches the shop's share off (the flat fee / free steps apply again). */
+  shopCapBp?: number | null;
   name?: string;
   description?: string;
   customerFlatFeePaise?: number;
@@ -117,6 +121,9 @@ export async function updateGroup(id: string, patch: GroupPatch, actor: AdminAct
     const v = patch[key];
     if (v != null && (!Number.isInteger(v) || v < 0 || v > 10_000_000)) throw validationFailed(`The ${label} must be between ₹0 and ₹1,00,000.`, { fields: { [key]: "Between 0 and 10000000 paise." } });
   }
+  if (patch.shopCapBp != null && (!Number.isInteger(patch.shopCapBp) || patch.shopCapBp < 0 || patch.shopCapBp > 10_000)) {
+    throw validationFailed("The shop's share must be between 0% and 100%.", { fields: { shopCapBp: "Between 0 and 10000 basis points." } });
+  }
   return db.transaction(async (tx) => {
     const [before] = await tx.select().from(deliveryGroups).where(eq(deliveryGroups.id, id)).for("update");
     if (!before) throw notFound("Delivery group");
@@ -133,6 +140,7 @@ export async function updateGroup(id: string, patch: GroupPatch, actor: AdminAct
         ...(patch.customerFlatFeePaise != null ? { customerFlatFeePaise: patch.customerFlatFeePaise } : {}),
         ...(patch.smallOrderMaxPaise !== undefined ? { smallOrderMaxPaise: patch.smallOrderMaxPaise } : {}),
         ...(patch.freeAbovePaise !== undefined ? { freeAbovePaise: patch.freeAbovePaise } : {}),
+        ...(patch.shopCapBp !== undefined ? { shopCapBp: patch.shopCapBp } : {}),
         ...(patch.isActive != null ? { isActive: patch.isActive } : {}),
         updatedBy: actor.id,
         updatedAt: new Date(),
@@ -147,7 +155,7 @@ export async function updateGroup(id: string, patch: GroupPatch, actor: AdminAct
   });
 }
 
-const pick = (g: DeliveryGroup) => ({ name: g.name, description: g.description, customerFlatFeePaise: g.customerFlatFeePaise, smallOrderMaxPaise: g.smallOrderMaxPaise, freeAbovePaise: g.freeAbovePaise, isActive: g.isActive });
+const pick = (g: DeliveryGroup) => ({ name: g.name, description: g.description, customerFlatFeePaise: g.customerFlatFeePaise, smallOrderMaxPaise: g.smallOrderMaxPaise, freeAbovePaise: g.freeAbovePaise, shopCapBp: g.shopCapBp, isActive: g.isActive });
 
 async function assertGroup(tx: DbClient, groupId: string) {
   const [g] = await tx.select({ id: deliveryGroups.id, isActive: deliveryGroups.isActive }).from(deliveryGroups).where(eq(deliveryGroups.id, groupId));
@@ -216,16 +224,27 @@ export interface OrderFees {
   /** The trip price behind the fee, when one was asked. */
   actualCostPaise: number | null;
   rates: FeeRates;
+  /** Slab SHARED: the most the shop pays towards the trip. */
+  shopCapPaise: number | null;
 }
 
-const ratesOf = (g: DeliveryGroup): FeeRates => ({ flatFeePaise: g.customerFlatFeePaise, smallOrderMaxPaise: g.smallOrderMaxPaise, freeAbovePaise: g.freeAbovePaise });
+const ratesOf = (g: DeliveryGroup, platformFeeBp = 0): FeeRates => ({
+  flatFeePaise: g.customerFlatFeePaise,
+  smallOrderMaxPaise: g.smallOrderMaxPaise,
+  freeAbovePaise: g.freeAbovePaise,
+  shopCapBp: g.shopCapBp,
+  platformFeeBp,
+});
 
 function priceFees(base: { groupId: string; platformFeePaise: number; rates: FeeRates }, delivers: boolean, subtotalPaise: number, actualCostPaise: number | null): OrderFees {
   const common = { groupId: base.groupId, rates: base.rates, actualCostPaise };
-  if (subtotalPaise <= 0) return { ...common, deliveryFeePaise: 0, platformFeePaise: 0, slab: null, pending: false };
-  if (!delivers) return { ...common, deliveryFeePaise: 0, platformFeePaise: base.platformFeePaise, slab: null, pending: false };
+  if (subtotalPaise <= 0) return { ...common, deliveryFeePaise: 0, platformFeePaise: 0, slab: null, pending: false, shopCapPaise: null };
+  // Every order, pickup too: the higher of the minimum and the % of the items (owner 23-Dec-2026: ₹5 or 2%).
+  const platformFeePaise = platformFeeFor(subtotalPaise, base.platformFeePaise, base.rates.platformFeeBp ?? 0);
+  if (!delivers) return { ...common, deliveryFeePaise: 0, platformFeePaise, slab: null, pending: false, shopCapPaise: null };
   const { slab, feePaise } = customerDeliveryFee(subtotalPaise, base.rates, actualCostPaise);
-  return { ...common, deliveryFeePaise: feePaise ?? 0, platformFeePaise: base.platformFeePaise, slab, pending: feePaise == null };
+  const cap = slab === "SHARED" ? shopCapPaise(subtotalPaise, base.rates.shopCapBp!) : null;
+  return { ...common, deliveryFeePaise: feePaise ?? 0, platformFeePaise, slab, pending: feePaise == null, shopCapPaise: cap };
 }
 
 /**
@@ -236,7 +255,7 @@ function priceFees(base: { groupId: string; platformFeePaise: number; rates: Fee
 export function feesForOrder(ctx: FeeContext, shopId: string, delivers: boolean, subtotalPaise: number): OrderFees | null {
   const resolved = ctx.enabled ? ctx.groups.get(shopId) : undefined;
   if (!resolved) return null;
-  return priceFees({ groupId: resolved.group.id, platformFeePaise: ctx.platformFeePaise, rates: ratesOf(resolved.group) }, delivers, subtotalPaise, null);
+  return priceFees({ groupId: resolved.group.id, platformFeePaise: ctx.platformFeePaise, rates: ratesOf(resolved.group, ctx.platformFeeBp) }, delivers, subtotalPaise, null);
 }
 
 /** The same quote for another cart value (checkout re-reads the cart under its lock). Pure. */
@@ -248,7 +267,7 @@ export function repriceFees<T extends OrderFees>(quote: T, delivers: boolean, su
 export async function shopFeeRates(shopId: string): Promise<FeeRates | null> {
   const ctx = await loadFeeContext([shopId]);
   const g = ctx.groups.get(shopId)?.group;
-  return g ? ratesOf(g) : null;
+  return g ? ratesOf(g, ctx.platformFeeBp) : null;
 }
 
 /* ------------------------------------------------------------ the 15-minute locked quote */
@@ -260,7 +279,7 @@ export type QuotedFees = OrderFees & { quotePlatformFeePaise: number; quoteLocke
  * quoteLockMinutes whatever the admin changes, and the fee follows the cart's value by them. Without one the rules in
  * force are used, and — when `lock` — locked now. Returns null when the rule is off.
  *
- * `drop` (the delivery place) lets a small order's trip be priced: the price is asked once per place and kept in the
+ * `drop` (the delivery place) lets the trip be priced (small orders pay it, SHARED orders pay it less the shop's part): the price is asked once per place and kept in the
  * quote. That calls delivery partners, so pass it only outside a transaction. No price possible → the flat fee.
  */
 export async function quotedFees(
@@ -318,7 +337,8 @@ export async function recordOrderFees(
     customerDeliveryFeePaise: input.fees.deliveryFeePaise,
     platformFeePaise: input.fees.platformFeePaise,
     feeSlab: input.fees.slab,
-    quotedCostPaise: input.fees.slab === "ACTUAL" ? input.fees.actualCostPaise : null,
+    quotedCostPaise: input.fees.slab === "ACTUAL" || input.fees.slab === "SHARED" ? input.fees.actualCostPaise : null,
+    shopCapPaise: input.fees.shopCapPaise,
     quoteLockedAt: input.fees.quoteLockedAt,
     quoteExpiresAt: input.fees.quoteExpiresAt,
   });

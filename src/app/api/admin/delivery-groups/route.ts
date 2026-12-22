@@ -32,6 +32,7 @@ const body = z.discriminatedUnion("action", [
     customerFlatFeePaise: z.number().int().min(0).max(100_000).optional(),
     smallOrderMaxPaise: z.number().int().min(0).max(10_000_000).nullable().optional(),
     freeAbovePaise: z.number().int().min(0).max(10_000_000).nullable().optional(),
+    shopCapBp: z.number().int().min(0).max(10_000).nullable().optional(),
     isActive: z.boolean().optional(),
   }),
   z.object({ action: z.literal("shopType"), shopType: z.string().min(1).max(80), groupId: z.string().min(1).max(40) }),
@@ -55,7 +56,7 @@ export const PUT = route(async (request: NextRequest) => {
   const input = await parseBody(request, body);
   const actor = { id: admin.id, role: admin.role };
   if (input.action === "group") {
-    return ok(await updateGroup(input.id, { name: input.name, description: input.description, customerFlatFeePaise: input.customerFlatFeePaise, smallOrderMaxPaise: input.smallOrderMaxPaise, freeAbovePaise: input.freeAbovePaise, isActive: input.isActive }, actor));
+    return ok(await updateGroup(input.id, { name: input.name, description: input.description, customerFlatFeePaise: input.customerFlatFeePaise, smallOrderMaxPaise: input.smallOrderMaxPaise, freeAbovePaise: input.freeAbovePaise, shopCapBp: input.shopCapBp, isActive: input.isActive }, actor));
   }
   if (input.action === "shopType") {
     await mapShopType(input.shopType, input.groupId, actor);

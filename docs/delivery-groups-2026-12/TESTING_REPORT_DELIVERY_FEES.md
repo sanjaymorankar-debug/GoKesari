@@ -96,3 +96,7 @@ Not tested yet: test.gokesari.com, a real delivery partner's quote before the or
 | The shop sees the GST, and the wallet must cover it, before it chooses | pass |
 
 Not tested yet: the screens in a browser, test.gokesari.com, a weekly settlement end to end.
+
+## Delivery by distance with a shop share (23-Dec-2026, local)
+
+New cases in `delivery-groups-fees.test.ts` and `delivery-fee-calc.test.ts`: ₹199.99 → actual cost, ₹200 → shared, for grocery, supermarket, speciality (5%) and restaurant / bakery (15%); platform fee ₹5 below ₹250 and 2% above (₹1,000 → ₹20, ₹3,000 → ₹60), pickup included; at delivery the shop pays final cost − customer part, 0 to its limit, with a dearer and two cheaper trips; the shop's choice screen shows its limit; admin refuses a share above 100% and logs the change. All pass.

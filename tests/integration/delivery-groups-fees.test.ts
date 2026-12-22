@@ -17,6 +17,7 @@ import {
   setShopOverride,
   updateGroup,
 } from "@/server/services/delivery-groups";
+import { describeGroupChange } from "@/lib/delivery-group-log";
 import { estimateDeliveryCost } from "@/server/services/delivery-cost-estimate";
 import { applyShopWalletEntry, getShopWalletBalance } from "@/server/services/shop-wallet";
 import { getShopDeliveryChoices } from "@/server/services/delivery-fee-choices";
@@ -44,9 +45,9 @@ beforeEach(async () => {
   await resetDatabase();
   await db.execute(sql`DELETE FROM delivery_group_shop_types WHERE shop_type = 'SOMETHING_NEW'`);
   // The groups' fees may have been edited by an earlier test: back to one flat fee each, no slabs (the slabs have their own tests below).
-  await db.update(deliveryGroups).set({ customerFlatFeePaise: 4000, smallOrderMaxPaise: null, freeAbovePaise: null }).where(eq(deliveryGroups.id, "DAILY_NEEDS"));
-  await db.update(deliveryGroups).set({ customerFlatFeePaise: 2500, smallOrderMaxPaise: null, freeAbovePaise: null }).where(eq(deliveryGroups.id, "FOOD_CLOUD"));
-  await db.update(deliveryGroups).set({ customerFlatFeePaise: 3000, smallOrderMaxPaise: null, freeAbovePaise: null }).where(eq(deliveryGroups.id, "SPECIALITY"));
+  await db.update(deliveryGroups).set({ customerFlatFeePaise: 4000, smallOrderMaxPaise: null, freeAbovePaise: null, shopCapBp: null }).where(eq(deliveryGroups.id, "DAILY_NEEDS"));
+  await db.update(deliveryGroups).set({ customerFlatFeePaise: 2500, smallOrderMaxPaise: null, freeAbovePaise: null, shopCapBp: null }).where(eq(deliveryGroups.id, "FOOD_CLOUD"));
+  await db.update(deliveryGroups).set({ customerFlatFeePaise: 3000, smallOrderMaxPaise: null, freeAbovePaise: null, shopCapBp: null }).where(eq(deliveryGroups.id, "SPECIALITY"));
 });
 
 async function admin() {
@@ -54,7 +55,7 @@ async function admin() {
   return { id: a.id, role: "ADMIN" as const };
 }
 const turnOn = async (a: { id: string; role: "ADMIN" }, extra: Record<string, unknown> = {}) => {
-  await setRule("deliveryFees", { enabled: true, platformFeePaise: 500, quoteLockMinutes: 15, ...extra }, a);
+  await setRule("deliveryFees", { enabled: true, platformFeePaise: 500, platformFeeBp: 0, quoteLockMinutes: 15, ...extra }, a);
   clearRuleCache();
 };
 
@@ -431,7 +432,7 @@ describe("the real delivery path (nothing prepared by hand)", () => {
 /* ------------------------------------------------------------ fee by order value (owner 16-Dec-2026) */
 
 describe("fee by order value", () => {
-  const SLABS = { customerFlatFeePaise: 4000, smallOrderMaxPaise: 19_900 };
+  const SLABS = { customerFlatFeePaise: 4000, smallOrderMaxPaise: 19_900, shopCapBp: null };
   beforeEach(async () => {
     await db.update(deliveryGroups).set({ ...SLABS, freeAbovePaise: 100_000 });
     await db.update(deliveryGroups).set({ freeAbovePaise: 50_000 }).where(eq(deliveryGroups.id, "FOOD_CLOUD"));
@@ -708,5 +709,98 @@ describe("delivery GST recovered from the shop", () => {
     const g = view.choices.find((c) => c.option === "GOKESARI_DELIVERY")!;
     expect(g.shopPaysPaise).toBe(view.actualCostPaise! - 4000 + 190);
     expect(g.label).toContain("+ GST on delivery ₹1.90 = you pay");
+  });
+});
+
+/* ------------------------------------------------------------ delivery by distance with a shop share (owner 23-Dec-2026) */
+
+describe("delivery by distance, shop pays up to its share, platform fee ₹5 or 2%", () => {
+  beforeEach(async () => {
+    await db.update(deliveryGroups).set({ customerFlatFeePaise: 4000, smallOrderMaxPaise: 19_999, freeAbovePaise: null, shopCapBp: 500 });
+    await db.update(deliveryGroups).set({ shopCapBp: 1500 }).where(eq(deliveryGroups.id, "FOOD_CLOUD"));
+  });
+
+  async function cartOf(type: ShopTypeKey, paise: number) {
+    const a = await admin();
+    await turnOn(a, { platformFeeBp: 200 });
+    const s = await setup(type);
+    await db.update(shopProducts).set({ onlinePricePaise: paise }).where(eq(shopProducts.id, s.sp.id));
+    await addToCart(s.customer.id, s.sp.id, 1);
+    const addressId = await deliveryAddressId(s.customer.id);
+    // Rider pay ₹30 + ₹10 a km, both places on the map: the trip costs the same for every test.
+    await db.insert(deliveryEarningsConfig).values({ baseFeePaise: 3000, perKmFeePaise: 1000, isActive: true });
+    await db.update(shops).set({ latitude: "18.5500", longitude: "73.9400" }).where(eq(shops.id, s.shop.id));
+    await db.update(addresses).set({ latitude: "18.5750", longitude: "73.9600" }).where(eq(addresses.id, addressId));
+    const drop = { latitude: 18.575, longitude: 73.96, pincode: "411014" };
+    const trip = (await estimateDeliveryCost(s.shop.id, drop, paise))!;
+    return { ...s, a, addressId, drop, trip };
+  }
+
+  it.each([
+    // [shop type, items, shop's % in basis points (null = small order), platform fee]
+    ["GROCERY_KIRANA", 19_999, null, 500],
+    ["GROCERY_KIRANA", 20_000, 500, 500],
+    ["GROCERY_KIRANA", 100_000, 500, 2000],
+    ["SUPERMARKET", 300_000, 500, 6000],
+    ["RESTAURANT", 19_999, null, 500],
+    ["RESTAURANT", 20_000, 1500, 500],
+    ["BAKERY", 40_000, 1500, 800],
+    ["GIFT_SHOP", 50_000, 500, 1000],
+  ] as [ShopTypeKey, number, number | null, number][])("%s, items %i paise: customer pays the trip less the shop's %s bp, platform fee %i", async (type, items, capBp, platform) => {
+    const { customer, addressId, drop, trip } = await cartOf(type, items);
+    expect(trip).toBeGreaterThan(0);
+    const cap = capBp == null ? 0 : Math.round((items * capBp) / 10_000);
+    const fee = Math.max(0, trip - cap);
+    const cart = await getCart(customer.id, { drop });
+    expect(cart.groups[0]).toMatchObject({ deliveryFeePaise: fee, platformFeePaise: platform, totalPaise: items + fee + platform });
+    const { orders: placed } = await checkout({ userId: customer.id, addressId, requestId: `share-${type}-${items}`, expectedCartTotalPaise: cart.grandTotalPaise });
+    expect(placed[0]).toMatchObject({ deliveryFeePaise: fee, totalPaise: items + fee + platform });
+    const [row] = await db.select().from(orderDeliveryFees).where(eq(orderDeliveryFees.orderId, placed[0].id));
+    expect(row).toMatchObject({ feeSlab: capBp == null ? "ACTUAL" : "SHARED", quotedCostPaise: trip, shopCapPaise: capBp == null ? null : cap, platformFeePaise: platform });
+  });
+
+  it("pickup pays no delivery but the platform fee: ₹5 or 2%, whichever is higher", async () => {
+    const { customer } = await cartOf("GROCERY_KIRANA", 60_000);
+    const { orders: placed } = await checkout({ userId: customer.id, addressId: null, pickupAtShop: true, requestId: "share-pickup" });
+    expect(placed[0]).toMatchObject({ deliveryFeePaise: 0, totalPaise: 60_000 + 1200 });
+  });
+
+  it("at delivery the shop pays the trip less what the customer paid, never above its limit", async () => {
+    // ₹300 of groceries: the shop's limit is ₹15.
+    for (const [extra, share] of [
+      [0, 1500], // the trip costs what was quoted: the shop pays its ₹15
+      [2000, 1500], // ₹20 dearer: still ₹15, GoKesari bears the ₹20
+      [-1000, 500], // ₹10 cheaper: the shop pays only what is left above the customer's part
+      [-3000, 0], // ₹30 cheaper: the customer's part covers it, the shop pays nothing
+    ] as [number, number][]) {
+      const { customer, shop, addressId, trip } = await cartOf("GROCERY_KIRANA", 30_000);
+      const { orders: placed } = await checkout({ userId: customer.id, addressId, requestId: `share-settle-${extra}`, paymentMethod: "WALLET" });
+      const id = placed[0].id;
+      const cost = trip + extra;
+      await db.insert(deliveryBookings).values({ orderId: id, shopId: shop.id, channel: "EXTERNAL", status: "DELIVERED", quotedFeePaise: cost, finalFeePaise: cost, idempotencyKey: `share-${id}` });
+      await db.update(orders).set({ status: "DELIVERED" }).where(eq(orders.id, id));
+      await recordOrderFinancials(id);
+      const [row] = await db.select().from(orderDeliveryFees).where(eq(orderDeliveryFees.orderId, id));
+      expect(row).toMatchObject({ actualDeliveryCostPaise: cost, shopSharePaise: share, gokesariDeliveryMarginPaise: row.customerDeliveryFeePaise + share - cost });
+      expect((await deliveryAdjustment(id))?.amountPaise ?? 0).toBe(share === 0 ? 0 : -share);
+    }
+  });
+
+  it("the shop sees its share and its limit before choosing GoKesari delivery", async () => {
+    const { customer, addressId } = await cartOf("BAKERY", 30_000); // limit 15% = ₹45
+    const { orders: placed } = await checkout({ userId: customer.id, addressId, requestId: "share-choice" });
+    await db.update(orders).set({ deliveryAddressSnapshot: { line1: "x", city: "Pune", pincode: "411014", latitude: "18.5750", longitude: "73.9600" } }).where(eq(orders.id, placed[0].id));
+    const view = (await getShopDeliveryChoices(placed[0].id))!;
+    const g = view.choices.find((c) => c.option === "GOKESARI_DELIVERY")!;
+    expect(g.shopPaysPaise).toBeLessThanOrEqual(4500);
+    expect(g.label).toContain("(your limit ₹45)");
+  });
+
+  it("admin: the shop's share is 0–100% and logged", async () => {
+    const a = await admin();
+    await expect(updateGroup("FOOD_CLOUD", { shopCapBp: 10_001 }, a)).rejects.toThrow(/between 0% and 100%/);
+    expect(await updateGroup("FOOD_CLOUD", { shopCapBp: 1200 }, a)).toMatchObject({ shopCapBp: 1200 });
+    const [log] = await db.select().from(auditLogs).where(eq(auditLogs.entityId, "FOOD_CLOUD"));
+    expect(describeGroupChange(log.previousValue, log.newValue, new Map())).toBe("shop pays up to 15% → 12%");
   });
 });
