@@ -21,6 +21,7 @@ import { describeGroupChange } from "@/lib/delivery-group-log";
 import { estimateDeliveryCost } from "@/server/services/delivery-cost-estimate";
 import { applyShopWalletEntry, getShopWalletBalance } from "@/server/services/shop-wallet";
 import { getShopDeliveryChoices } from "@/server/services/delivery-fee-choices";
+import { renderShopDayEmail, sendShopDailyStatements, shopDayStatement } from "@/server/services/shop-daily-statement";
 import { getFinanceSummary, getShopPendingPayable, listOrderFinancialsForShop, recordOrderFinancials } from "@/server/services/finance";
 import { invoiceTextLines, issueInvoiceForOrder, type InvoiceSnapshot } from "@/server/services/invoices";
 import { markDelivered } from "@/server/services/delivery-assignment";
@@ -714,15 +715,16 @@ describe("delivery GST recovered from the shop", () => {
 
 /* ------------------------------------------------------------ delivery by distance with a shop share (owner 23-Dec-2026) */
 
-describe("delivery by distance, shop pays up to its share, platform fee ₹5 or 2%", () => {
+describe("delivery by distance, shop pays up to its share, platform fee ₹5 flat", () => {
   beforeEach(async () => {
     await db.update(deliveryGroups).set({ customerFlatFeePaise: 4000, smallOrderMaxPaise: 19_999, freeAbovePaise: null, shopCapBp: 500 });
     await db.update(deliveryGroups).set({ shopCapBp: 1500 }).where(eq(deliveryGroups.id, "FOOD_CLOUD"));
   });
 
-  async function cartOf(type: ShopTypeKey, paise: number) {
+  // Owner 23-Dec-2026 (second brief): ₹5 flat to every customer; the rule may still set a %, then the higher applies.
+  async function cartOf(type: ShopTypeKey, paise: number, platformFeeBp = 0) {
     const a = await admin();
-    await turnOn(a, { platformFeeBp: 200 });
+    await turnOn(a, { platformFeeBp });
     const s = await setup(type);
     await db.update(shopProducts).set({ onlinePricePaise: paise }).where(eq(shopProducts.id, s.sp.id));
     await addToCart(s.customer.id, s.sp.id, 1);
@@ -740,12 +742,12 @@ describe("delivery by distance, shop pays up to its share, platform fee ₹5 or 
     // [shop type, items, shop's % in basis points (null = small order), platform fee]
     ["GROCERY_KIRANA", 19_999, null, 500],
     ["GROCERY_KIRANA", 20_000, 500, 500],
-    ["GROCERY_KIRANA", 100_000, 500, 2000],
-    ["SUPERMARKET", 300_000, 500, 6000],
+    ["GROCERY_KIRANA", 100_000, 500, 500],
+    ["SUPERMARKET", 300_000, 500, 500],
     ["RESTAURANT", 19_999, null, 500],
     ["RESTAURANT", 20_000, 1500, 500],
-    ["BAKERY", 40_000, 1500, 800],
-    ["GIFT_SHOP", 50_000, 500, 1000],
+    ["BAKERY", 40_000, 1500, 500],
+    ["GIFT_SHOP", 50_000, 500, 500],
   ] as [ShopTypeKey, number, number | null, number][])("%s, items %i paise: customer pays the trip less the shop's %s bp, platform fee %i", async (type, items, capBp, platform) => {
     const { customer, addressId, drop, trip } = await cartOf(type, items);
     expect(trip).toBeGreaterThan(0);
@@ -759,10 +761,41 @@ describe("delivery by distance, shop pays up to its share, platform fee ₹5 or 
     expect(row).toMatchObject({ feeSlab: capBp == null ? "ACTUAL" : "SHARED", quotedCostPaise: trip, shopCapPaise: capBp == null ? null : cap, platformFeePaise: platform });
   });
 
-  it("pickup pays no delivery but the platform fee: ₹5 or 2%, whichever is higher", async () => {
+  it("pickup pays no delivery but the ₹5 platform fee", async () => {
     const { customer } = await cartOf("GROCERY_KIRANA", 60_000);
     const { orders: placed } = await checkout({ userId: customer.id, addressId: null, pickupAtShop: true, requestId: "share-pickup" });
-    expect(placed[0]).toMatchObject({ deliveryFeePaise: 0, totalPaise: 60_000 + 1200 });
+    expect(placed[0]).toMatchObject({ deliveryFeePaise: 0, totalPaise: 60_000 + 500 });
+  });
+
+  it("if the rule sets a % too, the customer pays the higher of ₹5 and that %", async () => {
+    const { customer } = await cartOf("GROCERY_KIRANA", 100_000, 200);
+    const { orders: placed } = await checkout({ userId: customer.id, addressId: null, pickupAtShop: true, requestId: "share-pickup-bp" });
+    expect(placed[0]).toMatchObject({ deliveryFeePaise: 0, totalPaise: 100_000 + 2000 });
+  });
+
+  it("the shop's daily e-mail: each order's value, delivery collected / paid, platform charges and what it receives; none on a quiet day", async () => {
+    const { customer, shop, addressId, trip } = await cartOf("GROCERY_KIRANA", 30_000);
+    const { orders: placed } = await checkout({ userId: customer.id, addressId, requestId: "share-daily", paymentMethod: "WALLET" });
+    const id = placed[0].id;
+    await db.insert(deliveryBookings).values({ orderId: id, shopId: shop.id, channel: "EXTERNAL", status: "DELIVERED", quotedFeePaise: trip, finalFeePaise: trip, idempotencyKey: `daily-${id}` });
+    await db.update(orders).set({ status: "DELIVERED" }).where(eq(orders.id, id));
+    await recordOrderFinancials(id);
+    const [f] = await db.select().from(orderFinancials).where(eq(orderFinancials.orderId, id));
+    const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+    const st = (await shopDayStatement(shop.id, today))!;
+    expect(st.orders).toEqual([
+      expect.objectContaining({ orderNumber: placed[0].orderNumber, goodsPaise: 30_000, deliveryCollectedPaise: trip - 1500, deliveryGetPaise: 0, deliveryPayPaise: 1500, platformChargesPaise: f.commissionPaise, netPaise: 30_000 - f.commissionPaise - 1500 }),
+    ]);
+    const mail = renderShopDayEmail(st, "https://test.gokesari.com/shop/finance");
+    expect(mail.subject).toContain("1 order");
+    expect(mail.html).toContain(placed[0].orderNumber);
+    expect(mail.text).toContain("refund");
+    // Rule off: nothing is sent. On: tomorrow morning one e-mail for this shop; a day without orders sends none.
+    const tomorrowMorning = new Date(Date.now() + 24 * 3_600_000);
+    expect(await sendShopDailyStatements(tomorrowMorning)).toMatchObject({ skipped: expect.any(String) });
+    await turnOn(await admin(), { shopDailyEmail: true });
+    expect(await sendShopDailyStatements(tomorrowMorning)).toMatchObject({ sent: 1 });
+    expect(await sendShopDailyStatements(new Date(Date.now() + 3 * 24 * 3_600_000))).toMatchObject({ sent: 0 });
   });
 
   it("at delivery the shop pays the trip less what the customer paid, never above its limit", async () => {

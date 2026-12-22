@@ -4,7 +4,10 @@
  * All amounts are paise (integers). Times are instants; show them in IST.
  *
  * Customer pays:  items + delivery fee (by the order's value and the trip's cost, see feeSlab; 0 on pickup)
- *                 + platform fee (the higher of a minimum and a % of the items, every order) + tax on top (0 today).
+ *                 + platform fee (₹5 flat on every order — owner 23-Dec-2026; a % of the items only if the rule sets one)
+ *                 + tax on top (0 today: prices include GST).
+ * Shop also pays: commission on the items (its "platform charge", 2% by default) + its share of the trip; never shown
+ *                 to the customer.
  * Shop pays (GoKesari delivery only): share = max(0, actual delivery cost − customer delivery fee), at most its cap
  *   (slab SHARED, owner 23-Dec-2026: up to 5% of the items for grocery, 15% for food).
  *   actual < fee  → the difference is GoKesari's delivery margin (ledgered).
@@ -33,7 +36,7 @@ export interface FeeRates {
    * Optional so a quote locked before 0259 still reads.
    */
   shopCapBp?: number | null;
-  /** The platform fee is the higher of the rule's minimum and this share of the items (200 = 2%). Locked with the quote. */
+  /** When above 0, the platform fee is the higher of the rule's minimum and this share of the items (200 = 2%); 0 = flat. Locked with the quote. */
   platformFeeBp?: number;
 }
 /**
@@ -382,4 +385,27 @@ export function fallbackToGokesari(input: { customerFeePaise: number; actualCost
   const { sharePaise, gokesariMarginPaise } = shopShare(input.actualCostPaise, input.customerFeePaise);
   const walletOk = sharePaise === 0 || input.walletBalancePaise - sharePaise >= input.minWalletBalancePaise;
   return { sharePaise, gokesariMarginPaise, walletOk };
+}
+
+export interface ShopOrderMoneyInput {
+  goodsPaise: number;
+  /** The shop's platform charge: commission on the items (2% by default). */
+  commissionPaise: number;
+  /** From order_delivery_fees once the order is settled; null fields for an order placed before the rule. */
+  deliveredBy?: string | null;
+  customerDeliveryFeePaise?: number | null;
+  shopSharePaise?: number | null;
+  shopDeliveryGstPaise?: number | null;
+}
+
+/**
+ * What one delivered order means for the shop (owner 23-Dec-2026: shown on the shop's finance page and in its daily
+ * e-mail): the delivery fee it keeps (own delivery), what it pays towards GoKesari's trip, its platform charge, and
+ * the net it receives — goods − platform charge + delivery kept − delivery paid. The same sums the settlement books
+ * (delivery-fee-settlement.ts), however the money moves (settlement, wallet or cash at the door).
+ */
+export function shopOrderMoney(i: ShopOrderMoneyInput): { deliveryGetPaise: number; deliveryPayPaise: number; netPaise: number } {
+  const deliveryGetPaise = i.deliveredBy === "SHOP" ? (i.customerDeliveryFeePaise ?? 0) : 0;
+  const deliveryPayPaise = i.deliveredBy === "GOKESARI_RIDER" || i.deliveredBy === "COURIER" ? (i.shopSharePaise ?? 0) + (i.shopDeliveryGstPaise ?? 0) : 0;
+  return { deliveryGetPaise, deliveryPayPaise, netPaise: i.goodsPaise - i.commissionPaise + deliveryGetPaise - deliveryPayPaise };
 }
