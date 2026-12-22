@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { Card, EmptyState, Money, PageHeader, Section, StatusBadge } from "@/components/ui";
 import { FillText } from "@/components/board/fill-text";
 import { L, tr } from "@/lib/board/i18n";
+import { shopOrderMoney } from "@/lib/delivery-fee-calc";
 import { getBoardLang } from "@/server/board-lang";
 import { activeShop } from "@/server/active-shop";
 import { getCurrentUser } from "@/server/authz/guards";
@@ -38,7 +39,7 @@ const T = {
   notSettled: L("Not yet settled", "अभी सेटल नहीं हुआ", "अजून सेटल झाले नाही"),
   deliveredOrders: L("{n} delivered orders", "{n} डिलीवर हुए ऑर्डर", "{n} पोहोचलेल्या ऑर्डर"),
   goodsValue: L("Goods value", "सामान का मूल्य", "मालाचे मूल्य"),
-  commission: L("Commission", "कमीशन", "कमिशन"),
+  commission: L("Platform charges", "प्लेटफ़ॉर्म शुल्क", "प्लॅटफॉर्म शुल्क"),
   refundsAdj: L("Refunds / adjustments", "रिफंड / समायोजन", "परतावे / समायोजन"),
   refundsOther: L("refunds {refunds} · other {other}", "रिफंड {refunds} · अन्य {other}", "परतावे {refunds} · इतर {other}"),
   settlements: L("Settlements", "सेटलमेंट", "सेटलमेंट"),
@@ -49,20 +50,22 @@ const T = {
   ),
   noSettlements: L("No settlements yet.", "अभी कोई सेटलमेंट नहीं।", "अजून सेटलमेंट नाही."),
   weekFrom: L("Week from {date}", "{date} से शुरू हफ़्ता", "{date} पासूनचा आठवडा"),
-  settleLine: L("{n} orders · goods {goods} − commission {commission}", "{n} ऑर्डर · सामान {goods} − कमीशन {commission}", "{n} ऑर्डर · माल {goods} − कमिशन {commission}"),
+  settleLine: L("{n} orders · goods {goods} − platform charges {commission}", "{n} ऑर्डर · सामान {goods} − प्लेटफ़ॉर्म शुल्क {commission}", "{n} ऑर्डर · माल {goods} − प्लॅटफॉर्म शुल्क {commission}"),
   refundsPart: L(" · refunds {amount}", " · रिफंड {amount}", " · परतावे {amount}"),
   adjPart: L(" · adjustments {amount}", " · समायोजन {amount}", " · समायोजन {amount}"),
   paidRef: L(" · paid, ref {ref}", " · भुगतान हुआ, रेफ़ {ref}", " · पैसे दिले, संदर्भ {ref}"),
   delivered: L("Delivered orders", "डिलीवर हुए ऑर्डर", "पोहोचलेल्या ऑर्डर"),
   noDelivered: L("No delivered orders yet.", "अभी कोई ऑर्डर डिलीवर नहीं हुआ।", "अजून कोणतीही ऑर्डर पोहोचलेली नाही."),
-  orderLine: L("goods {goods} · {rate}% commission {commission}", "सामान {goods} · {rate}% कमीशन {commission}", "माल {goods} · {rate}% कमिशन {commission}"),
+  orderLine: L("goods {goods} · {rate}% platform charges {commission}", "सामान {goods} · {rate}% प्लेटफ़ॉर्म शुल्क {commission}", "माल {goods} · {rate}% प्लॅटफॉर्म शुल्क {commission}"),
   fromWallet: L(" (paid from wallet)", " (वॉलेट से चुकाया)", " (वॉलेटमधून भरले)"),
   // docs/delivery-groups-2026-12 — shown only for orders placed under the delivery-fee rules.
   ownDelivery: L("own delivery: customer's {fee} delivery fee is yours", "अपनी डिलीवरी: ग्राहक का {fee} डिलीवरी शुल्क आपका", "स्वतःची डिलिव्हरी: ग्राहकाचे {fee} डिलिव्हरी शुल्क तुमचे"),
   ownDeliveryCash: L("own delivery: {fee} delivery fee collected in cash", "अपनी डिलीवरी: {fee} डिलीवरी शुल्क नकद लिया", "स्वतःची डिलिव्हरी: {fee} डिलिव्हरी शुल्क रोख घेतले"),
   gkDelivery: L("GoKesari delivery: actual {actual} − customer paid {fee} = your share {share}", "GoKesari डिलीवरी: असल {actual} − ग्राहक ने दिए {fee} = आपका हिस्सा {share}", "GoKesari डिलिव्हरी: प्रत्यक्ष {actual} − ग्राहकाने दिले {fee} = तुमचा वाटा {share}"),
   gkDeliveryGst: L("GoKesari delivery: actual {actual} − customer paid {fee} + GST on delivery {gst} = you pay {share}", "GoKesari डिलीवरी: असल {actual} − ग्राहक ने दिए {fee} + डिलीवरी पर GST {gst} = आप देते हैं {share}", "GoKesari डिलिव्हरी: प्रत्यक्ष {actual} − ग्राहकाने दिले {fee} + डिलिव्हरीवरील GST {gst} = तुम्ही देता {share}"),
-  platformFeeLine: L("platform fee {fee}, paid by the customer to GoKesari", "प्लेटफ़ॉर्म शुल्क {fee}, ग्राहक ने GoKesari को दिया", "प्लॅटफॉर्म शुल्क {fee}, ग्राहकाने GoKesari ला दिले"),
+  platformFeeLine: L("customer's {fee} platform fee went to GoKesari (not from you)", "ग्राहक का {fee} प्लेटफ़ॉर्म शुल्क GoKesari को (आपसे नहीं)", "ग्राहकाचे {fee} प्लॅटफॉर्म शुल्क GoKesari ला (तुमच्याकडून नाही)"),
+  // Owner 23-Dec-2026: what the shop receives for the order — goods − platform charges + delivery kept − delivery paid.
+  youReceive: L("you receive {net}", "आपको मिलेंगे {net}", "तुम्हाला मिळतील {net}"),
   settlementStatus: L("settlement {status}", "सेटलमेंट {status}", "सेटलमेंट {status}"),
   notYetSettled: L("not yet settled", "अभी सेटल नहीं हुआ", "अजून सेटल झाले नाही"),
   invoices: L("Invoices ({n})", "इनवॉइस ({n})", "इनव्हॉइस ({n})"),
@@ -199,7 +202,18 @@ export default async function ShopFinancePage() {
                   <span className="text-xs text-ink-500">
                     {settlementStatus ? tr(T.settlementStatus, lang).replace("{status}", settlementStatus.toLowerCase()) : tr(T.notYetSettled, lang)}
                   </span>
-                  <span className="font-semibold"><Money paise={f.shopPayablePaise} /></span>
+                  <span className="font-semibold" data-testid="order-net">
+                    <FillText
+                      text={tr(T.youReceive, lang)}
+                      parts={{
+                        net: (
+                          <Money
+                            paise={d?.settledAt ? shopOrderMoney({ goodsPaise: f.goodsPaise, commissionPaise: f.commissionPaise, deliveredBy: d.deliveredBy, customerDeliveryFeePaise: d.customerDeliveryFeePaise, shopSharePaise: d.shopSharePaise, shopDeliveryGstPaise: d.shopDeliveryGstPaise }).netPaise : f.shopPayablePaise}
+                          />
+                        ),
+                      }}
+                    />
+                  </span>
                 </span>
               </div>
             ))}

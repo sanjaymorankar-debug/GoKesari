@@ -40,6 +40,8 @@ describe("schedule", () => {
         "dealer-territory-daily",
         // Owner, 5 Nov 2026: dealer team reports (daily, and weekly on Mondays).
         "dealer-team-report-daily", "dealer-team-report-weekly",
+        // Owner, 23 Dec 2026: each shop owner's daily business e-mail.
+        "shop-daily-statement",
         // Owner, 27 Nov 2026: dealers' monthly report on the 1st (daily run, a no-op on other days).
         "dealer-monthly-report",
         // Owner, 6 Dec 2026: the CEO's dealer summary (weekly on Mondays, monthly on the 1st).
@@ -95,8 +97,8 @@ describe("schedule", () => {
   });
 
   it("runs the finance week on Mondays only; the payout cycle every day (it acts on Saturdays)", () => {
-    expect(names(dueDaily("2026-10-19"))).toEqual(["daily-orders", "seller-verification", "gst-reminders", "payout-cycle", "finance-weekly", "dealer-territory-daily", "dealer-monthly-payout", "dealer-bank-run-notices", "dealer-tiered-daily", "dealer-team-report-daily", "dealer-team-report-weekly", "dealer-monthly-report", "dealer-ceo-report-weekly", "dealer-ceo-report-monthly", "fix-data-scan", "purchase-list-reminders", "shop-document-follow-up", "billing-daily", "smart-list-photo-retention", "photo-listing-purge", "account-deletion-purge"]); // Monday
-    expect(names(dueDaily("2026-10-24"))).toEqual(["daily-orders", "seller-verification", "gst-reminders", "payout-cycle", "dealer-territory-daily", "dealer-monthly-payout", "dealer-bank-run-notices", "dealer-tiered-daily", "dealer-team-report-daily", "dealer-monthly-report", "dealer-ceo-report-monthly", "fix-data-scan", "purchase-list-reminders", "shop-document-follow-up", "billing-daily", "smart-list-photo-retention", "photo-listing-purge", "account-deletion-purge"]); // Saturday
+    expect(names(dueDaily("2026-10-19"))).toEqual(["daily-orders", "seller-verification", "gst-reminders", "payout-cycle", "finance-weekly", "dealer-territory-daily", "dealer-monthly-payout", "dealer-bank-run-notices", "dealer-tiered-daily", "shop-daily-statement", "dealer-team-report-daily", "dealer-team-report-weekly", "dealer-monthly-report", "dealer-ceo-report-weekly", "dealer-ceo-report-monthly", "fix-data-scan", "purchase-list-reminders", "shop-document-follow-up", "billing-daily", "smart-list-photo-retention", "photo-listing-purge", "account-deletion-purge"]); // Monday
+    expect(names(dueDaily("2026-10-24"))).toEqual(["daily-orders", "seller-verification", "gst-reminders", "payout-cycle", "dealer-territory-daily", "dealer-monthly-payout", "dealer-bank-run-notices", "dealer-tiered-daily", "shop-daily-statement", "dealer-team-report-daily", "dealer-monthly-report", "dealer-ceo-report-monthly", "fix-data-scan", "purchase-list-reminders", "shop-document-follow-up", "billing-daily", "smart-list-photo-retention", "photo-listing-purge", "account-deletion-purge"]); // Saturday
   });
 });
 

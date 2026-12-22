@@ -15,6 +15,7 @@ import {
   customerDeliveryFee,
   describeFeeRates,
   platformFeeFor,
+  shopOrderMoney,
   feeSlab,
 } from "@/lib/delivery-fee-calc";
 
@@ -249,5 +250,13 @@ describe("delivery by distance with a shop share (owner 23-Dec-2026)", () => {
   });
   it("is described in one line", () => {
     expect(describeFeeRates(grocery)).toBe("by distance: the actual cost below ₹200; from ₹200 the shop pays up to 5% of the order, you pay the rest");
+  });
+});
+
+describe("shopOrderMoney (owner 23-Dec-2026: what the shop receives per order)", () => {
+  it("own delivery keeps the customer's delivery charges; GoKesari delivery pays the share; the 2% is on products only", () => {
+    expect(shopOrderMoney({ goodsPaise: 50_000, commissionPaise: 1000, deliveredBy: "SHOP", customerDeliveryFeePaise: 3500, shopSharePaise: 0 })).toEqual({ deliveryGetPaise: 3500, deliveryPayPaise: 0, netPaise: 52_500 });
+    expect(shopOrderMoney({ goodsPaise: 50_000, commissionPaise: 1000, deliveredBy: "COURIER", customerDeliveryFeePaise: 3500, shopSharePaise: 2500, shopDeliveryGstPaise: 125 })).toEqual({ deliveryGetPaise: 0, deliveryPayPaise: 2625, netPaise: 46_375 });
+    expect(shopOrderMoney({ goodsPaise: 50_000, commissionPaise: 1000 })).toEqual({ deliveryGetPaise: 0, deliveryPayPaise: 0, netPaise: 49_000 });
   });
 });

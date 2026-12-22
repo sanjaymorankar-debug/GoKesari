@@ -446,6 +446,8 @@ export const NOTIFICATION_TYPES = {
   SHOP_REFERRAL_REWARDED: "shop.referral_rewarded",
   /** Shop-refers-shop (0137): to the shop owner — a referral reward was taken back after a review; push too. */
   SHOP_REFERRAL_REVERSED: "shop.referral_reversed",
+  /** Owner 23-Dec-2026 (rule deliveryFees.shopDailyEmail): to the shop owner — yesterday's delivered orders with delivery and platform charges and the amount to receive; none on a day without orders. */
+  SHOP_DAILY_STATEMENT: "shop.daily_statement",
   /** To the shop owner: approved instantly on GST/PAN verification + payment — ready for product upload (email). */
   SHOP_READY_FOR_PRODUCT_UPLOAD: "shop.ready_for_product_upload",
   /* <<< end dealer programme */

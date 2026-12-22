@@ -21,7 +21,7 @@ Defaults taken (change on request): platform fee **per order**; the group's fee 
 
 ## Current policy: delivery by distance with a shop share (owner, 23-Dec-2026)
 
-See [DELIVERY_CHARGES_POLICY.md](DELIVERY_CHARGES_POLICY.md): below ₹200 the customer pays the actual trip cost; from ₹200 the shop pays the trip up to 5% of the order (food 15%) and the customer the rest; platform fee ₹5 or 2% of the order, whichever is higher. Migration `0259_delivery_fee_shop_cap.sql` (slab `SHARED`, `delivery_groups.shop_cap_bp`, `order_delivery_fees.shop_cap_paise`, rule `deliveryFees.platformFeeBp`). The section below describes the 16-Dec policy it replaces; its mechanics (quote lock, pricing before the order, total check) are unchanged.
+See [DELIVERY_CHARGES_POLICY.md](DELIVERY_CHARGES_POLICY.md): below ₹200 the customer pays the actual trip cost; from ₹200 the shop pays the trip up to 5% of the order (food 15%) and the customer the rest; customer's platform fee ₹5 flat (second brief, 23-Dec-2026; `platformFeeBp` 0); the shop's platform charges are its 2% commission on products, shown to the shop only (order screen, Finance "you receive", payout statement, daily e-mail `deliveryFees.shopDailyEmail`, `src/server/services/shop-daily-statement.ts`). Migration `0259_delivery_fee_shop_cap.sql` (slab `SHARED`, `delivery_groups.shop_cap_bp`, `order_delivery_fees.shop_cap_paise`, rule `deliveryFees.platformFeeBp`). The section below describes the 16-Dec policy it replaces; its mechanics (quote lock, pricing before the order, total check) are unchanged.
 
 ## Delivery fee by order value (owner, 16-Dec-2026) — replaced 23-Dec-2026
 

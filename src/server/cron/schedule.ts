@@ -283,6 +283,9 @@ export const DAILY: readonly Job[] = [
   // TIERED (0136): shops past their TRADING window lapse (part 2 and overrides not earned); a no-op while the rule is off.
   { name: "dealer-tiered-daily", run: async () => (await import("@/server/dealers/tiered")).runTieredDaily() },
   // Owner, 5 Nov 2026: dealer team reports — yesterday's every day, last week's on Mondays (dealer, team leads, admins).
+  // Owner 23-Dec-2026: each shop owner's business of yesterday (orders, delivery, platform charges, amount to receive);
+  // only shops with delivered orders; a no-op while rule deliveryFees.shopDailyEmail is off.
+  { name: "shop-daily-statement", run: async () => (await import("@/server/services/shop-daily-statement")).sendShopDailyStatements() },
   { name: "dealer-team-report-daily", run: async () => (await import("@/server/dealers/team-report")).sendTeamReports("DAY") },
   { name: "dealer-team-report-weekly", weekday: 1, run: async () => (await import("@/server/dealers/team-report")).sendTeamReports("WEEK") },
   // Owner, 27-Nov-2026: on the 1st, every dealer's report for last month (shops by name, commission, a super franchisee's team).

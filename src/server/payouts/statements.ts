@@ -16,7 +16,7 @@ import { periodLabel } from "./cycle";
 
 export const LINE_LABELS: Record<string, string> = {
   GOODS: "Delivered orders",
-  COMMISSION: "Commission",
+  COMMISSION: "Platform charges (commission on products)",
   DELIVERY_CHARGE: "Delivery charges",
   FEE_GST: "GST on GoKesari fees",
   PLATFORM_FEE: "Billing / inventory management",
