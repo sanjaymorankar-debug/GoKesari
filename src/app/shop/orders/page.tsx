@@ -225,6 +225,7 @@ export default async function ShopOrdersPage({
     packFromAccepted: packFromAccepted,
     deliveryPartner: partners.has(o.id) ? { label: partners.get(o.id)!.label, partner: partners.get(o.id)!.partner } : null,
     deliveryFeePaise: o.deliveryFeePaise,
+    subtotalPaise: o.subtotalPaise,
     deliveryStatus: deliveryOrders.get(o.id)?.status ?? null,
     pickupCode: deliveryOrders.get(o.id)?.pickupCode ?? null,
     pickupQr: pickupQrs.has(o.id) ? { svg: pickupQrs.get(o.id)!.svg, expiresAt: pickupQrs.get(o.id)!.expiresAt } : null,

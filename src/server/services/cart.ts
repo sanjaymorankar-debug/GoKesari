@@ -92,7 +92,7 @@ export interface CartShopGroup {
   platformFeePaise: number;
   /** A small order pays the actual delivery cost, and no delivery place is known yet: the fee above is still 0. */
   deliveryFeePending?: boolean;
-  /** A small order: the customer pays the actual delivery cost. */
+  /** The fee comes from the trip's cost by distance (small order: all of it; larger: less the shop's part). */
   deliveryAtActualCost?: boolean;
   taxPaise: number;
   totalPaise: number;
@@ -530,7 +530,7 @@ export async function priceLines(rows: LineToPrice[], opts: { lockForUserId?: st
     group.deliveryFeePaise = fees ? fees.deliveryFeePaise : computeDeliveryFee(group.shop, group.subtotalPaise);
     group.platformFeePaise = fees ? fees.platformFeePaise : 0;
     if (fees?.pending) group.deliveryFeePending = true;
-    if (fees?.slab === "ACTUAL") group.deliveryAtActualCost = true;
+    if (fees?.slab === "ACTUAL" || fees?.slab === "SHARED") group.deliveryAtActualCost = true;
     // Dairy and bakery staples are zero-rated; the field exists so GST can be
     // introduced later without reshaping orders.
     group.taxPaise = 0;

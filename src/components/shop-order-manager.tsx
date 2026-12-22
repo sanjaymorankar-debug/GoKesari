@@ -18,6 +18,8 @@ import { L, tr, type Lang, type Text } from "@/lib/board/i18n";
 
 /** Module 6: Hindi / Marathi for the shop's order queue (English unchanged). */
 const T = {
+  // Owner 23-Dec-2026: the shop sees what the customer paid for products and delivery (not GoKesari's ₹5 platform fee).
+  moneySplit: L("Products {items} · delivery collected {delivery}", "सामान {items} · डिलीवरी शुल्क लिया {delivery}", "माल {items} · डिलिव्हरी शुल्क घेतले {delivery}"),
   outOwn: L("Out for delivery (own delivery)", "डिलीवरी के लिए निकला (अपनी डिलीवरी)", "डिलिव्हरीसाठी निघाली (स्वतःची डिलिव्हरी)"),
   handed: L("Handed to customer", "ग्राहक को सौंपा", "ग्राहकाला दिली"),
   markDelivered: L("Mark delivered", "डिलीवर हुआ मार्क करें", "पोहोचली म्हणून नोंदवा"),
@@ -174,6 +176,8 @@ export interface ShopOrderRow {
   addressPending?: boolean;
   /** The customer's delivery fee still on the order (pickup gives it back). */
   deliveryFeePaise?: number;
+  /** The products' value (the order's subtotal), shown with the delivery fee collected. */
+  subtotalPaise?: number;
   /** batch-2026-10 WS-B (rule pickupQr): the signed single-use pickup QR for a packed order (SVG markup from the server). */
   pickupQr?: { svg: string; expiresAt: string } | null;
   /** batch-2026-10 WS-B: printable packing slip with the QR. */
@@ -336,8 +340,15 @@ function OrderRow({
             </Badge>
           ) : null}
         </div>
-        <span className="font-semibold text-ink-900">
-          <Money paise={order.totalPaise} />
+        <span className="text-right">
+          <span className="block font-semibold text-ink-900">
+            <Money paise={order.totalPaise} />
+          </span>
+          {order.subtotalPaise != null && (order.deliveryFeePaise ?? 0) > 0 ? (
+            <span className="block text-xs text-ink-500" data-testid="shop-order-money-split">
+              <MoneySplit text={tr(T.moneySplit, lang)} items={order.subtotalPaise} delivery={order.deliveryFeePaise ?? 0} />
+            </span>
+          ) : null}
         </span>
       </div>
 
@@ -662,5 +673,20 @@ function ItemRow({
         </div>
       ) : null}
     </li>
+  );
+}
+
+/** "Products ₹X · delivery collected ₹Y" with the amounts formatted as money. */
+export function MoneySplit({ text, items, delivery }: { text: string; items: number; delivery: number }) {
+  const [before, rest] = text.split("{items}");
+  const [middle, after] = (rest ?? "").split("{delivery}");
+  return (
+    <>
+      {before}
+      <Money paise={items} />
+      {middle}
+      <Money paise={delivery} />
+      {after}
+    </>
   );
 }

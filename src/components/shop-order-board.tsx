@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { Alert, Badge, Button, Card, Money, StatusBadge } from "@/components/ui";
-import { ShopOrderManager, type ShopFulfilmentSettings, type ShopOrderRow, type SubstituteOption } from "@/components/shop-order-manager";
+import { MoneySplit, ShopOrderManager, type ShopFulfilmentSettings, type ShopOrderRow, type SubstituteOption } from "@/components/shop-order-manager";
 import { boardActionFor, type BoardAction, type BoardActionKey, type BoardStateKey } from "@/lib/board/order-board";
 import { errorText } from "@/lib/board/error-text";
 import { L, tr, type Lang, type Text } from "@/lib/board/i18n";
@@ -18,6 +18,8 @@ import { formatScheduledSlot } from "@/lib/scheduled-slots";
  */
 
 const T = {
+  // Owner 23-Dec-2026: the shop sees what the customer paid for products and delivery (not GoKesari's ₹5 platform fee).
+  moneySplit: L("Products {items} · delivery collected {delivery}", "सामान {items} · डिलीवरी शुल्क लिया {delivery}", "माल {items} · डिलिव्हरी शुल्क घेतले {delivery}"),
   accept: L("Accept order", "ऑर्डर स्वीकारें", "ऑर्डर स्वीकारा"),
   startPreparing: L("Start preparing", "तैयारी शुरू करें", "तयारी सुरू करा"),
   markReady: L("Ready", "तैयार है", "तयार आहे"),
@@ -266,6 +268,11 @@ function BoardCard({
             <p className="text-lg font-bold text-ink-900">
               <Money paise={order.totalPaise} />
             </p>
+            {order.subtotalPaise != null && (order.deliveryFeePaise ?? 0) > 0 ? (
+              <p className="text-xs text-ink-500" data-testid="board-money-split">
+                <MoneySplit text={tr(T.moneySplit, lang)} items={order.subtotalPaise} delivery={order.deliveryFeePaise ?? 0} />
+              </p>
+            ) : null}
             <p className="text-xs font-semibold tracking-wide text-ink-500" data-testid="board-payment">
               {order.paymentMethod === "COD" ? `${tr(T.cod, lang)}${order.cashCollected ? ` · ${tr(T.cashCollected, lang)}` : ""}` : tr(T.online, lang)}
             </p>

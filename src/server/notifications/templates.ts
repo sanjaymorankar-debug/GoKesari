@@ -493,6 +493,7 @@ export const TEMPLATES: Record<string, Template> = {
   [T.FRANCHISE_NOTICE]: t("{{title}}", "{{message}}"),
   [T.SHOP_REFERRAL_REWARDED]: t("Referral reward: {{reward}}", "{{shopName}}, which joined GoKesari with your shop's referral code, is live and has delivered its first order. {{reward}} — {{detail}}"),
   [T.SHOP_REFERRAL_REVERSED]: t("Referral reward reversed", "A shop referral reward was reversed after a review. {{detail}}"),
+  [T.SHOP_DAILY_STATEMENT]: t("Your business on {{day}}: you receive {{net}}", "{{orders}} orders delivered on {{day}}. After delivery and platform charges you receive {{net}}. Details are under Finance."),
   [T.SHOP_FIRST_PRODUCTS_LIVE]: t(
     "{{count}} products are live in {{shopName}}",
     "Customers near you can now order from {{shopName}}. Check stock and prices any time in Products, and share your shop link to get your first order.",

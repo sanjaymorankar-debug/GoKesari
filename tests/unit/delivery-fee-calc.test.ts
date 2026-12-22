@@ -14,6 +14,8 @@ import {
   shopShare,
   customerDeliveryFee,
   describeFeeRates,
+  platformFeeFor,
+  shopOrderMoney,
   feeSlab,
 } from "@/lib/delivery-fee-calc";
 
@@ -225,5 +227,36 @@ describe("GST on the delivery fee, recovered from the shop", () => {
     expect(g(0)).toMatchObject({ enabled: true, shopPaysPaise: 3_000, label: "GoKesari delivery: actual ₹70 − customer paid ₹40 = you pay ₹30" });
     expect(g(190)).toMatchObject({ enabled: false, shopPaysPaise: 3_190, label: "GoKesari delivery: actual ₹70 − customer paid ₹40 + GST on delivery ₹1.90 = you pay ₹31.90" });
     expect(g(190).disabledReason).toContain("₹31.90");
+  });
+});
+
+describe("delivery by distance with a shop share (owner 23-Dec-2026)", () => {
+  const grocery = { flatFeePaise: 4000, smallOrderMaxPaise: 19_999, freeAbovePaise: null, shopCapBp: 500, platformFeeBp: 200 };
+  it("below ₹200 the customer pays the trip; from ₹200 the shop pays up to 5%", () => {
+    expect(customerDeliveryFee(19_999, grocery, 6000)).toEqual({ slab: "ACTUAL", feePaise: 6000 });
+    expect(customerDeliveryFee(20_000, grocery, 6000)).toEqual({ slab: "SHARED", feePaise: 5000 });
+    expect(customerDeliveryFee(200_000, grocery, 6000)).toEqual({ slab: "SHARED", feePaise: 0 });
+    expect(customerDeliveryFee(20_000, grocery, null)).toEqual({ slab: "SHARED", feePaise: null });
+  });
+  it("platform fee: ₹5 or 2%, whichever is higher", () => {
+    expect(platformFeeFor(24_999, 500, 200)).toBe(500);
+    expect(platformFeeFor(25_000, 500, 200)).toBe(500);
+    expect(platformFeeFor(100_000, 500, 200)).toBe(2000);
+  });
+  it("the shop never pays above its limit; GoKesari bears the rest", () => {
+    expect(shopShare(9000, 5000, false, 0, 1000)).toEqual({ sharePaise: 1000, shopGstPaise: 0, gokesariMarginPaise: -3000 });
+    expect(shopShare(5500, 5000, false, 0, 1000)).toEqual({ sharePaise: 500, shopGstPaise: 0, gokesariMarginPaise: 0 });
+    expect(shopShare(5500, 5000, false, 300, 1000)).toEqual({ sharePaise: 500, shopGstPaise: 300, gokesariMarginPaise: 0 });
+  });
+  it("is described in one line", () => {
+    expect(describeFeeRates(grocery)).toBe("by distance: the actual cost below ₹200; from ₹200 the shop pays up to 5% of the order, you pay the rest");
+  });
+});
+
+describe("shopOrderMoney (owner 23-Dec-2026: what the shop receives per order)", () => {
+  it("own delivery keeps the customer's delivery charges; GoKesari delivery pays the share; the 2% is on products only", () => {
+    expect(shopOrderMoney({ goodsPaise: 50_000, commissionPaise: 1000, deliveredBy: "SHOP", customerDeliveryFeePaise: 3500, shopSharePaise: 0 })).toEqual({ deliveryGetPaise: 3500, deliveryPayPaise: 0, netPaise: 52_500 });
+    expect(shopOrderMoney({ goodsPaise: 50_000, commissionPaise: 1000, deliveredBy: "COURIER", customerDeliveryFeePaise: 3500, shopSharePaise: 2500, shopDeliveryGstPaise: 125 })).toEqual({ deliveryGetPaise: 0, deliveryPayPaise: 2625, netPaise: 46_375 });
+    expect(shopOrderMoney({ goodsPaise: 50_000, commissionPaise: 1000 })).toEqual({ deliveryGetPaise: 0, deliveryPayPaise: 0, netPaise: 49_000 });
   });
 });
