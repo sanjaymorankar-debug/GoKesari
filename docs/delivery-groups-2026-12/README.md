@@ -19,7 +19,11 @@ Defaults taken (change on request): platform fee **per order**; the group's fee 
 
 **Needs the rule `fulfilmentOptions` on:** the shop's amounts per delivery option, and the wallet check, live in the plan form shown while an order is PREPARING. With that rule off, a shop uses the plain "Find rider now" / "Out for delivery" buttons and sees the amounts only afterwards, in Finance.
 
-## Delivery fee by order value (owner, 16-Dec-2026)
+## Current policy: delivery by distance with a shop share (owner, 23-Dec-2026)
+
+See [DELIVERY_CHARGES_POLICY.md](DELIVERY_CHARGES_POLICY.md): below ₹200 the customer pays the actual trip cost; from ₹200 the shop pays the trip up to 5% of the order (food 15%) and the customer the rest; platform fee ₹5 or 2% of the order, whichever is higher. Migration `0259_delivery_fee_shop_cap.sql` (slab `SHARED`, `delivery_groups.shop_cap_bp`, `order_delivery_fees.shop_cap_paise`, rule `deliveryFees.platformFeeBp`). The section below describes the 16-Dec policy it replaces; its mechanics (quote lock, pricing before the order, total check) are unchanged.
+
+## Delivery fee by order value (owner, 16-Dec-2026) — replaced 23-Dec-2026
 
 Replaces the one flat fee per group (₹40 / ₹25 / ₹30). By the value of the items in one shop's order, before any coupon:
 

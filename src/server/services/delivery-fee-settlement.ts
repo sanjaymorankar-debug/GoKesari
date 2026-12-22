@@ -97,6 +97,7 @@ export async function settleDeliveryFees(orderId: string, client: DbClient = db)
     actualCostPaise: costUnknown ? fee.customerDeliveryFeePaise : facts.actualCostPaise,
     courier: facts.courier,
     customerPaysActual: fee.feeSlab === "ACTUAL",
+    shopCapPaise: fee.feeSlab === "SHARED" ? fee.shopCapPaise : null,
     deliveryGstPaise,
   });
 

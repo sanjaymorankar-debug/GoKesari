@@ -14306,6 +14306,8 @@ export const deliveryGroups = pgTable("delivery_groups", {
   smallOrderMaxPaise: bigint("small_order_max_paise", { mode: "number" }),
   /** 0255: items above this are delivered free to the customer, the shop pays the whole cost (null = never free). */
   freeAbovePaise: bigint("free_above_paise", { mode: "number" }),
+  /** 0259: above the small-order limit the shop pays the trip up to this share of the items (500 = 5%); null = off. */
+  shopCapBp: integer("shop_cap_bp"),
   isActive: boolean("is_active").notNull().default(true),
   createdBy: uuid("created_by"),
   updatedBy: uuid("updated_by"),
@@ -14343,8 +14345,10 @@ export const orderDeliveryFees = pgTable(
     customerDeliveryFeePaise: bigint("customer_delivery_fee_paise", { mode: "number" }).notNull(),
     platformFeePaise: bigint("platform_fee_paise", { mode: "number" }).notNull(),
     /** 0255: which slab set the customer's fee (null on pickup), and the trip price it was based on (ACTUAL). */
-    feeSlab: text("fee_slab", { enum: ["ACTUAL", "FLAT", "FREE"] }),
+    feeSlab: text("fee_slab", { enum: ["ACTUAL", "FLAT", "FREE", "SHARED"] }),
     quotedCostPaise: bigint("quoted_cost_paise", { mode: "number" }),
+    /** 0259, slab SHARED: the most the shop pays towards the trip (its % of the items at checkout). */
+    shopCapPaise: bigint("shop_cap_paise", { mode: "number" }),
     quoteLockedAt: timestamp("quote_locked_at", { withTimezone: true }).notNull(),
     quoteExpiresAt: timestamp("quote_expires_at", { withTimezone: true }).notNull(),
     // Set when the shop picks how the order is delivered, and at delivery.
@@ -14373,7 +14377,7 @@ export const cartFeeQuotes = pgTable(
     deliveryFeePaise: bigint("delivery_fee_paise", { mode: "number" }).notNull(),
     platformFeePaise: bigint("platform_fee_paise", { mode: "number" }).notNull(),
     /** 0255: the slabs in force when locked; the fee follows the cart's value by these until the quote ends. */
-    rates: jsonb("rates").$type<{ flatFeePaise: number; smallOrderMaxPaise: number | null; freeAbovePaise: number | null } | null>(),
+    rates: jsonb("rates").$type<{ flatFeePaise: number; smallOrderMaxPaise: number | null; freeAbovePaise: number | null; shopCapBp?: number | null; platformFeeBp?: number } | null>(),
     /** 0255: the trip price asked for the place `dropKey`. */
     actualCostPaise: bigint("actual_cost_paise", { mode: "number" }),
     dropKey: text("drop_key"),

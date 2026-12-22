@@ -74,9 +74,9 @@ const T = {
   free: L("Free", "मुफ़्त", "मोफत"),
   deliveryPending: L("Set by your address", "पते के अनुसार तय होगा", "पत्त्यानुसार ठरेल"),
   actualCostNote: L(
-    "Small order: you pay the actual delivery cost to your address.",
-    "छोटा ऑर्डर: आप अपने पते तक की डिलीवरी का वास्तविक खर्च देते हैं।",
-    "लहान ऑर्डर: तुमच्या पत्त्यापर्यंतच्या डिलिव्हरीचा प्रत्यक्ष खर्च तुम्ही देता.",
+    "Delivery is priced by distance to your address. On orders of ₹200 or more the shop pays part of it.",
+    "डिलीवरी शुल्क आपके पते की दूरी से तय होता है। ₹200 या उससे बड़े ऑर्डर पर दुकान इसका कुछ हिस्सा देती है।",
+    "डिलिव्हरी शुल्क तुमच्या पत्त्याच्या अंतरावरून ठरते. ₹200 किंवा त्याहून मोठ्या ऑर्डरवर दुकान त्याचा काही भाग देते.",
   ),
   deliveryTime: L("Delivery time", "डिलीवरी का समय", "डिलिव्हरीची वेळ"),
   deliveryClosedBook: L(
