@@ -384,6 +384,24 @@ describe("feature 3 — police verification form and character certificate", () 
 
 /* ---------------------------------------------------------- feature 5 */
 
+describe("Aadhaar verification switched off (owner, 23-Dec-2026)", () => {
+  it("KYC is complete with the PAN alone, no Aadhaar check can start, and the gate asks only for the PAN", async () => {
+    const { user, partner, adminActor } = await approvedRider();
+    await setRule("riderVerification", { digilockerProvider: "kyc_provider", aadhaarMethod: "off" }, adminActor);
+    await expect(startMyAadhaarDigilocker(user.id, { consentGiven: true })).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("switched off") });
+    await expect(requestMyAadhaarOtp(user.id, { aadhaar: "2345 6789 0124", consentGiven: true })).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(goOnline(user.id, 18.52, 73.85, "READY")).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("PAN verified") });
+
+    await verifyMyPan(user.id, { pan: PAN, consentGiven: true });
+    expect(await isRiderKycComplete(partner.id)).toBe(true);
+    expect((await getMyRiderKyc(user.id)).complete).toBe(true);
+
+    // Switched on again: Aadhaar is needed again.
+    await setRule("riderVerification", { digilockerProvider: "kyc_provider", aadhaarMethod: "digilocker" }, adminActor);
+    expect(await isRiderKycComplete(partner.id)).toBe(false);
+  });
+});
+
 describe("feature 5 — Offline / Active / Ready toggle", () => {
   it("Active and Ready are blocked until KYC and police verification are approved", async () => {
     const { user, partner, adminActor } = await approvedRider();

@@ -657,7 +657,7 @@ export async function getAvailabilityGate(
   const [kycComplete, backgroundApproved] = await Promise.all([isRiderKycComplete(partner.id), isRiderBackgroundApproved(partner.id)]);
   const overridden = Boolean(partner.availabilityOverrideAt);
   const missing: string[] = [];
-  if (!kycComplete) missing.push("PAN and Aadhaar verified (KYC)");
+  if (!kycComplete) missing.push(rule.aadhaarMethod === "off" ? "PAN verified (KYC)" : "PAN and Aadhaar verified (KYC)");
   if (!backgroundApproved) {
     const police = rule.requirePoliceVerification;
     const character = rule.requireCharacterCertificate;
