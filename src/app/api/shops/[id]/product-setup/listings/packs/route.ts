@@ -6,6 +6,7 @@
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
+import { MAX_PACKS } from "@/lib/pack-options";
 import { ok, parseBody, route, type RouteContext } from "@/server/api/handler";
 import { requireUser } from "@/server/authz/guards";
 import { setListingPacks } from "@/server/services/listing-packs";
@@ -18,11 +19,13 @@ const body = z.object({
     .array(
       z.object({
         grams: z.number().int().positive(),
+        unit: z.enum(["g", "ml", "pcs"]).optional(),
         pricePaise: z.number().int().positive().nullable(),
+        mrpPaise: z.number().int().positive().nullish(),
         inStock: z.boolean(),
       }),
     )
-    .max(6)
+    .max(MAX_PACKS)
     .nullable(),
 });
 

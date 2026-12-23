@@ -173,10 +173,10 @@ function PackProductCard({
     offlineSaleEnabled: pack.pricePaise != null,
     isAvailable: pack.inStock,
     trackInventory: false,
-    // The shop's offers are applied by the cart and checkout; the MRP is the listing's, not a pack's.
+    // The shop's offers are applied by the cart and checkout; the MRP is the pack's own, never the listing's.
     offerPricePaise: null,
     offerTitle: null,
-    mrpPaise: null,
+    mrpPaise: pack.mrpPaise ?? null,
     subscribable: false,
     packOptions: null,
   };

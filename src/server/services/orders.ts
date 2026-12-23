@@ -719,7 +719,7 @@ export async function checkout(input: CheckoutInput): Promise<CheckoutResult> {
           quantityUnits: line.quantity,
           quantityMilli,
           lineTotalPaise: lineTotalPaise(unitPricePaise, quantityMilli),
-          mrpPaise: loaded.product.mrpPaise ?? null,
+          mrpPaise: loaded.pack ? (loaded.pack.mrpPaise ?? null) : (loaded.product.mrpPaise ?? null),
         });
       }
 

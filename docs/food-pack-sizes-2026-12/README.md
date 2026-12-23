@@ -38,3 +38,12 @@ dry items); dishes stay per piece (owner agreed).
 
 ## Tests
 `tests/unit/pack-options.test.ts`, `tests/integration/food-pack-sizes.test.ts`.
+
+## All products, not only 250 g / 500 g / 1 kg (23-Dec-2026)
+Owner request: one product with every size to pick from, each with its own price.
+- Sizes can be weights, volumes (`200 ml, 1 L`) or pieces (`100 pcs`), up to 12, one kind per
+  product. Stored packs gain optional `unit` ("ml" / "pcs"; absent = grams) and `mrpPaise`. No migration.
+- The card shows the chosen pack's MRP and "% off"; the order records that MRP. The size filter of
+  the shop page finds a product by any of its packs. My products has an MRP box per pack.
+- Bulk upload: a pack may carry its price and MRP, `1 kg @ 75 MRP 90, 5 kg @ 375 MRP 445`. A given
+  price replaces the stored one; a pack without one keeps what the shop set.
