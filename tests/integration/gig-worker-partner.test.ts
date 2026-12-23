@@ -32,7 +32,8 @@ import { POST as panRoute } from "@/app/api/delivery-partner/me/kyc/pan/route";
 import { decryptSecret } from "@/lib/pan-crypto";
 import { resetRateLimits } from "@/server/api/rate-limit";
 import { db } from "@/server/db";
-import { auditLogs, deliveryPartnerBackgroundDocs, deliveryPartnerKycChecks, deliveryPartners, users } from "@/server/db/schema";
+import { auditLogs, deliveryPartnerBackgroundDocs, deliveryPartnerKycChecks, deliveryPartners, platformSettings, users } from "@/server/db/schema";
+import { RULES } from "@/server/config/rules";
 import { decideMockDigilocker, MOCK_AADHAAR_OTP } from "@/server/kyc/adapters/mock";
 import {
   approveDeliveryPartner,
@@ -108,6 +109,8 @@ beforeEach(async () => {
   state.session = null;
   resetRateLimits();
   await resetDatabase();
+  // These tests drive DigiLocker through KYC_PROVIDER (the mock in tests); the site default is Cashfree's DigiLocker.
+  await db.insert(platformSettings).values({ key: "riderVerification", value: { ...RULES.riderVerification.defaults, digilockerProvider: "kyc_provider" } });
   clearRuleCache();
 });
 

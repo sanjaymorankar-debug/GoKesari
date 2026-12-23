@@ -42,7 +42,8 @@ import { POST as webhookRoute } from "@/app/api/webhooks/sandbox-co/digilocker/r
 import { GET as returnRoute } from "@/app/mobile-auth/digilocker-return/route";
 import { resetRateLimits } from "@/server/api/rate-limit";
 import { db } from "@/server/db";
-import { auditLogs, deliveryPartnerKycChecks, deliveryPartners, notifications } from "@/server/db/schema";
+import { auditLogs, deliveryPartnerKycChecks, deliveryPartners, platformSettings, notifications } from "@/server/db/schema";
+import { RULES } from "@/server/config/rules";
 import { setDigilockerAdapterForTests } from "@/server/kyc";
 import { clearMockDigilocker, decideMockDigilocker, MOCK_DIGILOCKER_LAST4, type MockDigilockerDecision } from "@/server/kyc/adapters/mock";
 import { KycConfigError, KycUnavailableError } from "@/server/kyc/types";
@@ -113,6 +114,8 @@ beforeEach(async () => {
   clearMockDigilocker();
   setDigilockerAdapterForTests(null);
   await resetDatabase();
+  // These tests drive DigiLocker through KYC_PROVIDER (the mock in tests); the site default is Cashfree's DigiLocker.
+  await db.insert(platformSettings).values({ key: "riderVerification", value: { ...RULES.riderVerification.defaults, digilockerProvider: "kyc_provider" } });
   clearRuleCache();
 });
 
