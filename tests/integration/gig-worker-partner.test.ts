@@ -258,7 +258,7 @@ describe("feature 2 — PAN and Aadhaar authorisation", () => {
 
   it("Aadhaar (legacy OTP method): OTP, then Verified — and the number is never stored, only masked and tokenised", async () => {
     const { user, partner, adminActor } = await approvedRider();
-    await setRule("riderVerification", { aadhaarMethod: "okyc_legacy" }, adminActor);
+    await setRule("riderVerification", { digilockerProvider: "kyc_provider", aadhaarMethod: "okyc_legacy" }, adminActor);
     const sent = await requestMyAadhaarOtp(user.id, { aadhaar: "2341 2341 2346", consentGiven: true });
     expect(sent).toMatchObject({ docType: "AADHAAR", status: "PENDING", awaitingOtp: true, numberMasked: "XXXX XXXX 2346" });
 
@@ -296,7 +296,7 @@ describe("feature 2 — PAN and Aadhaar authorisation", () => {
 
   it("too many wrong OTPs lock the attempt; an Aadhaar verified for one partner fails for another; an admin can decide by hand", async () => {
     const first = await approvedRider("9876543210");
-    await setRule("riderVerification", { aadhaarMethod: "okyc_legacy" }, first.adminActor);
+    await setRule("riderVerification", { digilockerProvider: "kyc_provider", aadhaarMethod: "okyc_legacy" }, first.adminActor);
     await requestMyAadhaarOtp(first.user.id, { aadhaar: AADHAAR, consentGiven: true });
     await confirmMyAadhaarOtp(first.user.id, "111111");
     await confirmMyAadhaarOtp(first.user.id, "222222");
@@ -331,7 +331,7 @@ describe("feature 3 — police verification form and character certificate", () 
     await expect(uploadMyBackgroundDoc(user.id, "DELIVERY_PARTNER", "POLICE_VERIFICATION", Buffer.from("plain text, named .pdf"))).rejects.toMatchObject({
       status: 422,
     });
-    await setRule("riderVerification", { maxDocumentBytes: 100_000 }, adminActor);
+    await setRule("riderVerification", { digilockerProvider: "kyc_provider", maxDocumentBytes: 100_000 }, adminActor);
     await expect(
       uploadMyBackgroundDoc(user.id, "DELIVERY_PARTNER", "POLICE_VERIFICATION", Buffer.concat([PDF, Buffer.alloc(200_000)])),
     ).rejects.toMatchObject({ status: 422, message: expect.stringContaining("0.1 MB") });
@@ -388,7 +388,7 @@ describe("feature 5 — Offline / Active / Ready toggle", () => {
   it("Active and Ready are blocked until KYC and police verification are approved", async () => {
     const { user, partner, adminActor } = await approvedRider();
     // Owner, 01-Dec-2026: the documents are off by default; an admin can require them again.
-    await setRule("riderVerification", { requirePoliceVerification: true, requireCharacterCertificate: true }, adminActor);
+    await setRule("riderVerification", { digilockerProvider: "kyc_provider", requirePoliceVerification: true, requireCharacterCertificate: true }, adminActor);
     expect(await isRiderBackgroundApproved(partner.id)).toBe(false);
     await expect(goOnline(user.id, 18.52, 73.85, "READY")).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("KYC") });
     await expect(goOnline(user.id, 18.52, 73.85, "ACTIVE")).rejects.toMatchObject({ code: "CONFLICT" });
@@ -403,7 +403,7 @@ describe("feature 5 — Offline / Active / Ready toggle", () => {
 
   it("the toggle route takes offline / active / ready; an admin (not an operator) can override the gate", async () => {
     const { user, partner, admin, adminActor } = await approvedRider();
-    await setRule("riderVerification", { requirePoliceVerification: true }, adminActor);
+    await setRule("riderVerification", { digilockerProvider: "kyc_provider", requirePoliceVerification: true }, adminActor);
     signInAs(user, "DELIVERY_PARTNER");
     const blocked = await call(statusRoute, "/api/delivery-partner/status", { method: "PATCH", body: { action: "ready", latitude: 18.52, longitude: 73.85 } });
     expect(blocked.status).toBe(409);
@@ -453,7 +453,7 @@ describe("feature 5 — Offline / Active / Ready toggle", () => {
 
   it("an approved partner without an emergency contact must add one before going Ready, even with the gate off (owner, 07-Dec-2026)", async () => {
     const { user, partner, adminActor } = await approvedRider();
-    await setRule("riderVerification", { gateAvailability: false }, adminActor);
+    await setRule("riderVerification", { digilockerProvider: "kyc_provider", gateAvailability: false }, adminActor);
     await db.update(deliveryPartners).set({ emergencyContactName: null, emergencyContactMobile: null }).where(eq(deliveryPartners.id, partner.id));
     const gate = await getAvailabilityGate((await db.query.deliveryPartners.findFirst({ where: eq(deliveryPartners.id, partner.id) }))!);
     expect(gate).toMatchObject({ allowed: false, emergencyContactMissing: true });
@@ -465,13 +465,13 @@ describe("feature 5 — Offline / Active / Ready toggle", () => {
 
   it("with only the character certificate required, the gate asks for that alone", async () => {
     const { partner, adminActor } = await approvedRider();
-    await setRule("riderVerification", { requireCharacterCertificate: true }, adminActor);
+    await setRule("riderVerification", { digilockerProvider: "kyc_provider", requireCharacterCertificate: true }, adminActor);
     expect((await getAvailabilityGate(partner)).missing).toContain("character certificate approved");
   });
 
   it("with the gate rule off, approved partners go online as before", async () => {
     const { user, adminActor } = await approvedRider();
-    await setRule("riderVerification", { gateAvailability: false }, adminActor);
+    await setRule("riderVerification", { digilockerProvider: "kyc_provider", gateAvailability: false }, adminActor);
     expect((await goOnline(user.id, 18.52, 73.85)).availability).toBe("READY");
     // `is_online` keeps tracking availability for every older reader.
     const [{ online }] = await db.execute<{ online: boolean }>(sql`select bool_and(is_online = (availability <> 'OFFLINE')) as online from delivery_partners`);
