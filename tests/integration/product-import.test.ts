@@ -55,11 +55,12 @@ import {
   productImages,
   productImportJobs,
   productImportRows,
+  productLocalNames,
   products,
   shopListingDetails,
   shopProducts,
 } from "@/server/db/schema";
-import { consumeOnlineStock, createProductForShop } from "@/server/services/catalogue";
+import { consumeOnlineStock, createProductForShop, listStorefrontProducts } from "@/server/services/catalogue";
 import { addCategoryToShop } from "@/server/services/product-categories";
 import {
   buildReport,
@@ -563,6 +564,37 @@ describe("rows sold in packs (docs/food-pack-sizes-2026-12)", () => {
       ["opt-fantsia", "Fantsia", 15000, 15000],
     ]);
     expect(sticks.sp.onlinePricePaise).toBe(15000);
+  });
+});
+
+describe("Marathi and Hindi names (owner, 24 Dec 2026)", () => {
+  const HEAD = ["SKU", "Product Name", "Category", "MRP", "Selling Price", "Stock Qty", "Marathi Name", "Hindi Name", "Keywords"];
+  const namesOf = async (productId: string) => (await db.select().from(productLocalNames).where(eq(productLocalNames.productId, productId)))[0];
+
+  it("are saved with the product, shown on its card and found by the shop's search; a blank cell keeps them", async () => {
+    const { owner, shop } = await ownerWithShop();
+    await importFile(shop.id, actorOf(owner), await simpleSheet(HEAD, [["S-1", "TOOR DAL 1 KG", "General", 150, 140, 10, "तूर डाळ", "अरहर दाल", "pulses, arhar"]]));
+    const { sp } = await listingBySku(shop.id, "S-1");
+    expect(await namesOf(sp.productId)).toMatchObject({ nameMr: "तूर डाळ", nameHi: "अरहर दाल", synonyms: ["pulses", "arhar"] });
+    for (const q of ["तूर", "अरहर", "arhar", "toor"]) {
+      const [card] = await listStorefrontProducts({ shopId: shop.id, query: q, includeOutOfStock: true });
+      expect(card, q).toMatchObject({ productName: "TOOR DAL 1 KG", nameMr: "तूर डाळ", nameHi: "अरहर दाल" });
+    }
+    await importFile(shop.id, actorOf(owner), await simpleSheet(HEAD, [["S-1", "TOOR DAL 1 KG", "General", 150, 140, 12, "", "", ""]]));
+    expect((await namesOf(sp.productId)).nameMr).toBe("तूर डाळ");
+  });
+
+  it("of a product another shop added are changed by GoKesari only", async () => {
+    const a = await ownerWithShop();
+    const b = await ownerWithShop();
+    await importFile(a.shop.id, actorOf(a.owner), await simpleSheet(HEAD, [["S-1", "SUGAR", "General", 50, 48, 10, "साखर", "चीनी", ""]]));
+    const file = await simpleSheet(HEAD, [["S-9", "SUGAR", "General", 50, 48, 10, "मीठ", "नमक", ""]]);
+    await importFile(b.shop.id, actorOf(b.owner), file);
+    const { sp } = await listingBySku(b.shop.id, "S-9");
+    expect(await namesOf(sp.productId)).toMatchObject({ nameMr: "साखर", nameHi: "चीनी" });
+    const admin = await createUser({ role: "ADMIN" });
+    await importFile(b.shop.id, actorOf(admin), await simpleSheet(HEAD, [["S-9", "SUGAR", "General", 50, 48, 10, "पांढरी साखर", "", ""]]));
+    expect(await namesOf(sp.productId)).toMatchObject({ nameMr: "पांढरी साखर", nameHi: "चीनी" });
   });
 });
 

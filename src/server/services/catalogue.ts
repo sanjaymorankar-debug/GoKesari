@@ -31,6 +31,7 @@ import {
   productCategories,
   productPriceHistory,
   products,
+  productLocalNames,
   shopListingDetails,
   shopProducts,
   shops,
@@ -1210,6 +1211,9 @@ export interface StorefrontProduct {
   packOptions?: PackOption[] | null;
   /** How many photos the product's page shows (the listing's own, else the product's). */
   photoCount?: number;
+  /** The product's Hindi and Marathi names, when it has them. */
+  nameHi?: string | null;
+  nameMr?: string | null;
 }
 
 /** The approved photos galleryFor() would show for a listing, counted. */
@@ -1437,12 +1441,15 @@ export async function listStorefrontProducts(
       shop: shops,
       shopMrpPaise: shopListingDetails.mrpPaise,
       photoCount: galleryCount,
+      nameHi: productLocalNames.nameHi,
+      nameMr: productLocalNames.nameMr,
     })
     .from(shopProducts)
     .innerJoin(products, eq(shopProducts.productId, products.id))
     .innerJoin(productCategories, eq(products.categoryId, productCategories.id))
     .innerJoin(shops, eq(shopProducts.shopId, shops.id))
     .leftJoin(shopListingDetails, eq(shopListingDetails.shopProductId, shopProducts.id))
+    .leftJoin(productLocalNames, eq(productLocalNames.productId, products.id))
     .where(and(...conditions))
     // Buyable listings first, then the catalogue order (TC-SPI-023: an
     // out-of-stock row came before buyable ones); the listing id breaks ties
@@ -1487,6 +1494,8 @@ export async function listStorefrontProducts(
     mrpPaise: r.shopMrpPaise ?? r.product.mrpPaise,
     packOptions: normalisePacks(r.sp.packOptions),
     photoCount: r.photoCount,
+    nameHi: r.nameHi,
+    nameMr: r.nameMr,
   }));
 }
 
@@ -1511,12 +1520,14 @@ export async function listStorefrontIndex(
       packOptions: shopProducts.packOptions,
       mrpPaise: sql<number | null>`coalesce(${shopListingDetails.mrpPaise}, ${products.mrpPaise})`.mapWith(Number),
       buyable: storefrontBuyable,
+      searchText: productLocalNames.searchText,
     })
     .from(shopProducts)
     .innerJoin(products, eq(shopProducts.productId, products.id))
     .innerJoin(productCategories, eq(products.categoryId, productCategories.id))
     .innerJoin(shops, eq(shopProducts.shopId, shops.id))
     .leftJoin(shopListingDetails, eq(shopListingDetails.shopProductId, shopProducts.id))
+    .leftJoin(productLocalNames, eq(productLocalNames.productId, products.id))
     .where(and(...storefrontConditions(options)))
     .orderBy(asc(productCategories.sortOrder), asc(productCategories.name), asc(products.name), asc(shopProducts.id));
   return options.limit ? rows.limit(options.limit) : rows;

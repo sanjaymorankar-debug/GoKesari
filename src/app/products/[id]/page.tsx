@@ -20,6 +20,7 @@ import { products, shopProducts } from "@/server/db/schema";
 import { listReferencesForProduct } from "@/server/services/price-references";
 import { PRICE_REFERENCES_DROPPED } from "@/lib/price-references-drop"; // batch-2026-10 WS-A
 import { galleryFor } from "@/server/services/product-images";
+import { localNamesLabel } from "@/lib/local-names";
 import { effectiveDescriptions } from "@/lib/product-text";
 import { listNearbyShops, serviceableShopIds } from "@/server/services/serviceability";
 import { isLocalPriceComparisonEnabled } from "@/server/services/price-comparison";
@@ -101,6 +102,7 @@ export default async function ProductComparePage({
   if (distances) for (const [id2, km] of pickupDistance) if (!distances.has(id2)) distances.set(id2, km);
 
   const product = offers[0];
+  const localNames = localNamesLabel(product);
   const packMilli = product.unitSizeMilli;
 
   // Three different numbers, kept apart: the printed MRP, each shop's price (compared below),
@@ -172,9 +174,18 @@ export default async function ProductComparePage({
     <>
       <PageHeader
         title={product.productName}
-        description={tr(offers.length === 1 ? T.soldBy : T.soldByMany, lang)
-          .replace("{category}", product.categoryName)
-          .replace("{n}", String(offers.length))}
+        description={
+          <>
+            {localNames ? (
+              <span className="mb-1 block text-base text-ink-700" lang="mr" data-testid="product-local-names">
+                {localNames}
+              </span>
+            ) : null}
+            {tr(offers.length === 1 ? T.soldBy : T.soldByMany, lang)
+              .replace("{category}", product.categoryName)
+              .replace("{n}", String(offers.length))}
+          </>
+        }
         action={favourites ? <FavouriteHeart productId={id} productName={product.productName} signedIn={Boolean(user)} lang={lang} size="md" /> : undefined}
       />
 

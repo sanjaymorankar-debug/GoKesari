@@ -38,6 +38,8 @@ const RULES: Rule[] = [
   { field: "parentSku", keys: [/^child_parent_sku_relationship\.parent_sku$/, /^parent_sku$/], labels: [/^parent sku$/] },
   { field: "variationTheme", keys: [/^variation_theme\.name$/, /^variation_theme$/], labels: [/^variation theme( name)?$/] },
   { field: "name", keys: [/^item_name\.value$/, /^item_name$/], labels: [/^(item|product) name$/, /^title$/, /^name$/] },
+  { field: "nameMr", labels: [/^(marathi name|name \(marathi\)|product name \(marathi\))$/] },
+  { field: "nameHi", labels: [/^(hindi name|name \(hindi\)|product name \(hindi\))$/] },
   { field: "highlight", keys: [/^title_differentiation\.value$/, /^item_highlight\.value$/], labels: [/^item highlights?$/] },
   { field: "brand", keys: [/^brand\.value$/, /^brand_name$/], labels: [/^brand( name)?$/] },
   { field: "subBrand", keys: [/^sub_brand\.value$/], labels: [/^sub[- ]?brand$/] },
@@ -219,6 +221,9 @@ export interface ImportFields {
   parentSku?: string;
   variationTheme?: string;
   name?: string;
+  /** The product's Marathi and Hindi names, shown under its name and found by the search. */
+  nameMr?: string;
+  nameHi?: string;
   highlight?: string;
   brand?: string;
   subBrand?: string;
@@ -376,7 +381,7 @@ export function extractRow(cells: CellValue[], map: FieldMap, columns: ColumnDef
   };
 
   for (const f of [
-    "sku", "productCode", "productType", "parentage", "parentSku", "variationTheme", "name", "highlight", "brand", "subBrand",
+    "sku", "productCode", "productType", "parentage", "parentSku", "variationTheme", "name", "nameMr", "nameHi", "highlight", "brand", "subBrand",
     "manufacturer", "modelNumber", "modelName", "partNumber", "asin", "category", "subcategory", "description", "keywords", "mainImage",
     "swatchImage", "color", "size", "style", "shape", "targetGender", "ageRange", "unitCountType", "unit", "packSize", "options",
     "taxCode", "condition", "conditionNote", "countryOfOrigin", "manufacturerContact", "packerContact", "importerContact",

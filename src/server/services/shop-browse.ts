@@ -55,7 +55,7 @@ export async function browseShop(shopId: string, filters: BrowseFilters, { groce
     // Not the shop's own name: "agarbatti" in "Sarvottam Agarbatti" would match everything.
     productWordsOnly: true,
   });
-  return browseIndex(index, (ids) => listStorefrontProducts({ shopId, shopProductIds: ids, limit: BROWSE_CHUNK, includeOutOfStock: ux.showOutOfStock }), filters, options);
+  return browseIndex(index, (ids) => listStorefrontProducts({ shopId, shopProductIds: ids, limit: BROWSE_CHUNK, includeOutOfStock: ux.showOutOfStock }), filters, options, filters.q && grocery ? expandGroceryQuery(filters.q) : filters.q);
 }
 
 /** /grocery: what grocery and supermarket shops list — all of them, or only `shopIds`. */
@@ -63,7 +63,7 @@ export async function browseGrocery(shopIds: readonly string[] | null, filters: 
   const [ux, matchBrands] = await Promise.all([uxAuditFlags(), favouritesOn()]);
   const scope = { shopTypes: GROCERY_SHOP_TYPES, ...(shopIds ? { shopIds } : {}), includeOutOfStock: ux.showOutOfStock };
   const index = await listStorefrontIndex({ ...scope, query: filters.q ? expandGroceryQuery(filters.q) : undefined, matchBrands, limit: MAX_INDEX });
-  return browseIndex(index, (ids) => listStorefrontProducts({ ...scope, shopProductIds: ids, limit: BROWSE_CHUNK }), filters, options);
+  return browseIndex(index, (ids) => listStorefrontProducts({ ...scope, shopProductIds: ids, limit: BROWSE_CHUNK }), filters, options, filters.q && expandGroceryQuery(filters.q));
 }
 
 /** /puja: the puja catalogue's listings, the live festivals' kits and items first. */
@@ -73,7 +73,8 @@ export async function browsePuja(
   { liveFestivals = [], ...options }: BrowseOptions & { liveFestivals?: readonly string[] } = {},
 ): Promise<ShopBrowsePage> {
   const index = await listPujaIndex({ q: filters.q, shopIds, liveFestivals, limit: MAX_INDEX });
-  return browseIndex(index, listPujaCards, filters, options);
+  // /puja's own search already ranks and has its own words: its order is kept.
+  return browseIndex(index, listPujaCards, filters, options, null);
 }
 
 /**
@@ -87,7 +88,7 @@ export async function nearbyScope(userId: string | null | undefined, all: boolea
   return served && served.size > 0 ? [...served.keys()] : null;
 }
 
-type IndexRow = Awaited<ReturnType<typeof listStorefrontIndex>>[number] & Pick<BrowseIndexRow, "festivals" | "loose">;
+type IndexRow = Omit<Awaited<ReturnType<typeof listStorefrontIndex>>[number], "searchText"> & { searchText?: string | null } & Pick<BrowseIndexRow, "festivals" | "loose">;
 
 
 async function browseIndex(
@@ -95,6 +96,8 @@ async function browseIndex(
   cards: (shopProductIds: string[]) => Promise<(StorefrontProduct & Pick<ShopBrowseItem, "priceOnConfirmation" | "nameHi" | "nameMr">)[]>,
   filters: BrowseFilters,
   { offset = 0, userId }: BrowseOptions,
+  /** The words the listings were searched by, as the search read them. */
+  search: string | null,
 ): Promise<ShopBrowsePage> {
   const offers = await getLiveOffers(index.map((r) => r.shopId));
   const rows: BrowseIndexRow[] = index.map((r) => {
@@ -113,7 +116,7 @@ async function browseIndex(
     };
   });
 
-  const { ids, facets } = browseProducts(rows, filters);
+  const { ids, facets } = browseProducts(rows, filters, search);
   const pageIds = ids.slice(offset, offset + BROWSE_CHUNK);
   const listed = pageIds.length ? await cards(pageIds) : [];
 
@@ -146,4 +149,5 @@ const base = (r: IndexRow) => ({
   categoryName: r.categoryName,
   festivals: r.festivals,
   loose: r.loose,
+  searchText: r.searchText,
 });
