@@ -4,6 +4,7 @@ import type { CartLineQuantity } from "@/server/services/cart";
 import type { listStorefrontProducts } from "@/server/services/catalogue";
 import type { Lang } from "@/lib/board/i18n";
 import type { ProductView } from "@/lib/shop-browse";
+import { localNamesLabel } from "@/lib/local-names";
 import { cartLineKey } from "@/lib/pack-options";
 
 /** Product cards grid shared by home, search, category, shop and product pages. */
@@ -31,8 +32,6 @@ export function ProductGrid({
     offerTitle?: string | null;
     /** /puja: no price yet — the card asks the shop for one. */
     priceOnConfirmation?: boolean;
-    nameHi?: string | null;
-    nameMr?: string | null;
   })[];
   signedIn: boolean;
   /**
@@ -97,6 +96,7 @@ export function ProductGrid({
             mrpPaise: p.mrpPaise ?? null,
             packOptions: p.packOptions ?? null,
             photoCount: p.photoCount ?? 0,
+            localNames: localNamesLabel(p),
             ...(favourites ? { favouriteProductId: p.productId } : {}),
           }}
         />

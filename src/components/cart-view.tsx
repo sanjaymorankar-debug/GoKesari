@@ -24,7 +24,7 @@ import { L, tr, type Lang, type Text } from "@/lib/board/i18n";
 import { payButtonLabel } from "@/lib/checkout-payment";
 import { HOME } from "@/lib/home-i18n";
 import { formatQuantity } from "@/lib/money";
-import { quantityToMilli, roundStock } from "@/lib/stock-quantity";
+import { looseLabel, quantityToMilli, stepCartQuantity } from "@/lib/stock-quantity";
 import { deliveryHoursSummary, formatShopTime, isDeliveryOpenNow, isShopOpenNow, nextDeliveryAt, nextOpeningAt } from "@/lib/shop-hours";
 import type { CartSummary } from "@/server/services/cart";
 import type { CartFees, CartIssue, ShopCartCheck } from "@/server/services/cart-validation";
@@ -701,6 +701,7 @@ export function CartView({
                     <p className="font-medium text-ink-900">
                       {line.productName}
                     </p>
+                    {line.localNames ? <p className="text-xs text-ink-700" lang="mr">{line.localNames}</p> : null}
                     <p className="text-xs text-ink-500">
                       {line.categoryName} ·{" "}
                       {formatQuantity(line.unitSizeMilli, line.unit)} {tr(T.perUnit, lang)}
@@ -743,7 +744,7 @@ export function CartView({
                         disabled={busy}
                         aria-label={tr(T.decrease, lang).replace("{name}", line.productName)}
                         onClick={() =>
-                          updateQuantity(line.cartItemId, Math.max(0, roundStock(line.quantity - line.quantityStep)))
+                          updateQuantity(line.cartItemId, stepCartQuantity(line.quantity, -1, line))
                         }
                       >
                         −
@@ -757,7 +758,7 @@ export function CartView({
                         disabled={busy}
                         aria-label={tr(T.increase, lang).replace("{name}", line.productName)}
                         onClick={() =>
-                          updateQuantity(line.cartItemId, roundStock(line.quantity + line.quantityStep))
+                          updateQuantity(line.cartItemId, stepCartQuantity(line.quantity, 1, line))
                         }
                       >
                         +
@@ -1357,6 +1358,6 @@ function SlotPicker({
 
 /** A cart line's quantity as the customer reads it: "2", or "250 g" / "1.5 kg" of a loose good (D-95). */
 function lineQuantity(line: CartSummary["groups"][number]["lines"][number]): string | number {
-  return line.kind === "LOOSE" ? formatQuantity(quantityToMilli(line.quantity, line.unitSizeMilli), line.unit) : line.quantity;
+  return line.kind === "LOOSE" ? looseLabel(line.quantity, line) ?? formatQuantity(quantityToMilli(line.quantity, line.unitSizeMilli), line.unit) : line.quantity;
 }
 

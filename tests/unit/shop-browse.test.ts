@@ -102,6 +102,42 @@ describe("filtering and sorting", () => {
   });
 });
 
+describe("searching a shop (owner, 24 Dec 2026: \"sugar\" showed salt first)", () => {
+  const sweet = { categoryName: "Sugar, Salt & Sweeteners" };
+  const rows = [
+    row("JAGGERY POWDER", 60, sweet),
+    row("SALT TATA", 33, sweet),
+    row("SUGAR", 56, sweet),
+    row("SUGAR PITHI - Powdered Sugar (Loose)", 60, sweet),
+    row("RED LABEL", 90, { categoryName: "Tea & Coffee" }),
+    row("NESCAFE COFFEE", 90, { categoryName: "Tea & Coffee" }),
+    row("DIGESTIVE SUGAR FREE", 40, { categoryName: "Biscuits" }),
+    row("TOOR DAL", 150, { categoryName: "Pulses", searchText: "toor dal | अरहर दाल | तूर डाळ" }),
+  ];
+  const find = (q: string, listed = rows) => browseProducts(listed, { ...none, q }).ids;
+  it("shows what is named for the search first and leaves out the category's other goods", () => {
+    const listed = rows.filter((r) => /sugar/i.test(`${r.name} ${r.categoryName}`));
+    expect(find("sugar", listed)).toEqual(["SUGAR", "SUGAR PITHI - Powdered Sugar (Loose)", "JAGGERY POWDER", "DIGESTIVE SUGAR FREE"]);
+  });
+  it("puts names that begin with the search before names that only mention it", () => {
+    const listed = [
+      row("KELLOGGS MUSALI NO ADDED SUGAR", 385, { categoryName: "Breakfast" }),
+      row("PATANJALI KHAND", 138, { categoryName: "Health", searchText: "patanjali khand | खांड | sugar" }),
+      row("SUGAR", 56, sweet),
+    ];
+    expect(find("sugar", listed)).toEqual(["PATANJALI KHAND", "SUGAR", "KELLOGGS MUSALI NO ADDED SUGAR"]);
+  });
+  it("keeps a product whose name does not say what it is", () => {
+    expect(find("tea", rows.filter((r) => r.categoryName.startsWith("Tea")))).toEqual(["RED LABEL"]);
+  });
+  it("matches Hindi and Marathi names", () => {
+    expect(find("तूर", rows.slice(-1))).toEqual(["TOOR DAL"]);
+  });
+  it("leaves the order alone without a search", () => {
+    expect(browseProducts(rows.slice(0, 3), none).ids).toEqual(["JAGGERY POWDER", "SALT TATA", "SUGAR"]);
+  });
+});
+
 describe("festival and loose / packed (/puja)", () => {
   const rows = [
     row("Diwali Kit", 200, { festivals: ["diwali"], loose: false }),

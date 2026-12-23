@@ -32,6 +32,7 @@ import {
   cartItems,
   carts,
   productCategories,
+  productLocalNames,
   products,
   shopProducts,
   shops,
@@ -41,6 +42,7 @@ import {
   type Shop,
   type ShopProduct,
 } from "@/server/db/schema";
+import { localNamesLabel } from "@/lib/local-names";
 import { normalisePacks, nameWithPack } from "@/lib/pack-options";
 import { assertOnlinePurchasable, isOnlinePurchasable, listingForPack } from "./catalogue";
 import { getLiveOffers, priceWithOffers } from "./shop-offers";
@@ -52,6 +54,8 @@ export interface CartLine {
   packKey: string;
   packLabel: string | null;
   productName: string;
+  /** "(साखर / चीनी)", when the product has Marathi / Hindi names. */
+  localNames?: string;
   categoryName: string;
   department: Department;
   unit: string;
@@ -430,6 +434,19 @@ export interface LineToPrice {
   shop: Shop;
 }
 
+async function localNamesOf(productIds: string[]): Promise<Map<string, string>> {
+  const ids = [...new Set(productIds)];
+  if (ids.length === 0) return new Map();
+  const names = await db
+    .select({ productId: productLocalNames.productId, nameHi: productLocalNames.nameHi, nameMr: productLocalNames.nameMr })
+    .from(productLocalNames)
+    .where(inArray(productLocalNames.productId, ids));
+  return new Map(names.flatMap((n) => {
+    const label = localNamesLabel(n);
+    return label ? [[n.productId, label] as const] : [];
+  }));
+}
+
 /**
  * Prices lines with live shop prices and offers, grouped by shop with each
  * shop's delivery fee — the cart's totals, and a purchase list's "check"
@@ -439,8 +456,10 @@ export async function priceLines(rows: LineToPrice[], opts: { lockForUserId?: st
   const byShop = new Map<string, CartShopGroup>();
   // F8: live shop offers (none unless the rule is on) — checkout prices the same way.
   const offers = await getLiveOffers(rows.map((r) => r.shop.id));
+  const localNames = await localNamesOf(rows.map((r) => r.product.id));
 
   for (const row of rows) {
+    const local = localNames.get(row.product.id);
     // A pack line is priced and checked as its pack (the listing's own columns for any other line).
     const sp = listingForPack(row.sp, row.packKey);
     const purchasable = isOnlinePurchasable(
@@ -470,6 +489,7 @@ export async function priceLines(rows: LineToPrice[], opts: { lockForUserId?: st
       packKey: row.packKey ?? "",
       packLabel: sp.pack?.label ?? null,
       productName: nameWithPack(row.product.name, sp.pack),
+      ...(local ? { localNames: local } : {}),
       categoryName: row.category.name,
       department: row.category.department,
       unit: row.product.unit,
