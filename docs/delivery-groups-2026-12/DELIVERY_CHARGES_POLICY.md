@@ -45,7 +45,7 @@ Code: `src/lib/delivery-fee-calc.ts`, `src/server/services/delivery-groups.ts`, 
 ## 4. What the shop sees on each order
 
 * The list of products the customer ordered, the order total, and **"Products ₹X · delivery collected ₹Y"**: the delivery charges the customer paid.
-* The shop may refund a customer's delivery charges to the customer directly (its own goodwill; GoKesari's settlement does not change).
+* **Return delivery fee (button, 23-Dec-2026).** On an order the shop delivered itself, the shop can press "Return delivery fee ₹X to customer" (it asks once). GoKesari refunds the customer the way they paid (cash orders: to the GoKesari wallet; online: to the original payment or wallet), and the same amount comes off the shop's next payout, so the shop never pays it from its own pocket. Once per order, the full fee, only after delivery, and not for GoKesari-rider or courier deliveries (there the shop already pays only its share). The order card then shows "Delivery fee ₹X returned to the customer"; Finance, the payout statement ("Adjustment: Delivery fee you returned…") and that day's e-mail show the deduction. Who: the shop owner, staff allowed to cancel orders, or GoKesari operations.
 * Before choosing GoKesari delivery, the shop sees its share of the trip and its limit ("your limit ₹45").
 
 ## 5. When the shop is paid
@@ -66,7 +66,7 @@ Every morning at 05:00 IST, each shop owner whose shop **delivered at least one 
 |---|---|---|---|---|---|---|
 | one row per order, then a total row | | | | | | |
 
-* "Delivery collected" is what the customer paid for delivery; the shop may refund it to the customer directly.
+* "Delivery collected" is what the customer paid for delivery. Delivery fees the shop returned that day (button) are listed and taken off "You receive". A day without orders still sends no e-mail; a return on such a day shows in Finance and the payout statement.
 * **No order that day → no e-mail.**
 * Sent once per shop and day (a repeated run sends nothing new). Switch: `deliveryFees.shopDailyEmail`.
 
@@ -99,7 +99,7 @@ flowchart TD
   E --> J[Customer pays products + delivery + ₹5 platform fee<br/>taxes included; price locked 15 minutes]
   I --> J
   P --> J
-  J --> K[Shop gets the order: products, total,<br/>delivery collected - may refund it to the customer]
+  J --> K[Shop gets the order: products, total,<br/>delivery collected - own delivery: may press<br/>Return delivery fee, taken from its payout]
   K --> L[Order delivered]
   L --> M{Who delivered?}
   M -- Shop itself --> N[Shop keeps the delivery collected]

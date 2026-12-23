@@ -5,13 +5,13 @@
  * commission on the products, 2% by default; never shown to the customer) and what it receives. A day with no
  * delivered order sends nothing. Rule deliveryFees.shopDailyEmail (off by default); run by the 05:00 IST daily cron.
  */
-import { and, eq, gte, lt } from "drizzle-orm";
+import { and, eq, gte, like, lt } from "drizzle-orm";
 
 import { addDays, todayIn, type IsoDate } from "@/lib/dates";
 import { shopOrderMoney } from "@/lib/delivery-fee-calc";
 import { getEnv } from "@/lib/env";
 import { db } from "@/server/db";
-import { orderDeliveryFees, orderFinancials, orders, shops } from "@/server/db/schema";
+import { financialAdjustments, orderDeliveryFees, orderFinancials, orders, shops } from "@/server/db/schema";
 import { NOTIFICATION_TYPES } from "@/server/notifications/types";
 
 import { notify } from "./notifications";
@@ -43,6 +43,10 @@ export interface ShopDayStatement {
   dayLabel: string;
   orders: ShopDayOrder[];
   totals: Omit<ShopDayOrder, "orderNumber" | "paymentMethod" | "platformRateBp">;
+  /** Delivery fees the shop returned to customers that day ("Return delivery fee" button), taken from its payout. */
+  returns?: { orderNumber: string; amountPaise: number }[];
+  /** totals.netPaise − the returns: what the day adds to the shop's next payout. */
+  payablePaise?: number;
 }
 
 export const inr = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -83,10 +87,17 @@ export function shopDayOrder(
 export function renderShopDayEmail(s: ShopDayStatement, financeUrl: string): { subject: string; text: string; html: string } {
   const t = s.totals;
   const n = s.orders.length;
-  const subject = `Your GoKesari business on ${s.dayLabel}: ${n} order${n === 1 ? "" : "s"}, you receive ${inr(t.netPaise)}`;
+  const returns = s.returns ?? [];
+  const returnedPaise = returns.reduce((sum, r) => sum + r.amountPaise, 0);
+  const payable = s.payablePaise ?? t.netPaise - returnedPaise;
+  const subject = `Your GoKesari business on ${s.dayLabel}: ${n} order${n === 1 ? "" : "s"}, you receive ${inr(payable)}`;
+  const returnsText = returns.length
+    ? [`Delivery fees you returned to customers: ${returns.map((r) => `${r.orderNumber} ${inr(r.amountPaise)}`).join(", ")} (total ${inr(returnedPaise)}, taken from your payout). You receive ${inr(payable)} in all.`, ""]
+    : [];
   const deliveryNote =
     "Delivery charges collected: what the customer paid for delivery. When you deliver yourself they are yours; when GoKesari delivers, " +
-    "you pay only your share of the trip. You may refund a customer's delivery charges to the customer directly.";
+    "you pay only your share of the trip. To give a customer their delivery charges back, press \"Return delivery fee\" on the order: " +
+    "GoKesari refunds the customer and takes the amount from your next payout.";
   const text = [
     `${s.shopName} — orders delivered on ${s.dayLabel}`,
     "",
@@ -98,6 +109,7 @@ export function renderShopDayEmail(s: ShopDayStatement, financeUrl: string): { s
     "",
     `Total: order value ${inr(t.goodsPaise)}, delivery collected ${inr(t.deliveryCollectedPaise)}, delivery you get ${inr(t.deliveryGetPaise)}, delivery you pay ${inr(t.deliveryPayPaise)}, platform charges ${inr(t.platformChargesPaise)}, you receive ${inr(t.netPaise)}.`,
     "",
+    ...returnsText,
     deliveryNote,
     "The amount you receive is paid with your next settlement; cash you collected at the door is counted against it.",
     `Details: ${financeUrl}`,
@@ -111,12 +123,13 @@ export function renderShopDayEmail(s: ShopDayStatement, financeUrl: string): { s
 <table width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:16px">
 <table width="640" cellpadding="0" cellspacing="0" style="background:#ffffff;border-radius:8px">
 <tr><td style="background:#ea580c;color:#ffffff;padding:16px 20px;font-size:18px;font-weight:700">GoKesari — daily business summary</td></tr>
-<tr><td style="padding:16px 20px;font-size:14px">${esc(s.shopName)}: ${n} order${n === 1 ? "" : "s"} delivered on <b>${esc(s.dayLabel)}</b>. You receive <b>${inr(t.netPaise)}</b>.</td></tr>
+<tr><td style="padding:16px 20px;font-size:14px">${esc(s.shopName)}: ${n} order${n === 1 ? "" : "s"} delivered on <b>${esc(s.dayLabel)}</b>. You receive <b>${inr(payable)}</b>.</td></tr>
 <tr><td style="padding:0 12px 8px"><table width="100%" cellpadding="0" cellspacing="0">
 <tr>${th("Order", false)}${th("Order value")}${th("Delivery collected")}${th("Delivery you get")}${th("Delivery you pay")}${th("Platform charges")}${th("You receive")}</tr>
 ${s.orders.map((o) => row({ ...o, label: `${esc(o.orderNumber)}${o.paymentMethod === "COD" ? " (cash)" : ""}` })).join("\n")}
 ${row({ ...t, orderNumber: "", label: "Total" }, true)}
 </table></td></tr>
+${returns.length ? `<tr><td style="padding:8px 20px;font-size:13px">Delivery fees you returned to customers: ${returns.map((r) => `${esc(r.orderNumber)} ${inr(r.amountPaise)}`).join(", ")} — total <b>−${inr(returnedPaise)}</b>, taken from your payout. You receive <b>${inr(payable)}</b> in all.</td></tr>` : ""}
 <tr><td style="padding:8px 20px;font-size:12px;color:#57534e">${esc(deliveryNote)} Platform charges are GoKesari's commission on the products (not on delivery). The amount you receive is paid with your next settlement; cash you collected at the door is counted against it.</td></tr>
 <tr><td style="padding:8px 20px 20px;font-size:13px"><a href="${esc(financeUrl)}" style="color:#c2410c">Open Finance on GoKesari</a></td></tr>
 </table></td></tr></table></body></html>`;
@@ -134,10 +147,27 @@ export async function shopDayStatement(shopId: string, day: IsoDate): Promise<Sh
     .leftJoin(orderDeliveryFees, eq(orderDeliveryFees.orderId, orderFinancials.orderId))
     .where(and(eq(orderFinancials.shopId, shopId), gte(orderFinancials.deliveredAt, dayStart(day)), lt(orderFinancials.deliveredAt, dayStart(addDays(day, 1)))))
     .orderBy(orderFinancials.deliveredAt);
+  // Owner, 23-Dec-2026 (rule 7): no orders that day, no e-mail (a return on such a day shows in Finance and the payout).
   if (!rows.length) return null;
   const list = rows.map((r) => shopDayOrder(r.f, r.d, r.orderNumber, r.paymentMethod));
   const sum = (k: keyof ShopDayStatement["totals"]) => list.reduce((s, o) => s + o[k], 0);
+  const returnRows = await db
+    .select({ orderNumber: orders.orderNumber, amountPaise: financialAdjustments.customerRefundPaise })
+    .from(financialAdjustments)
+    .innerJoin(orders, eq(orders.id, financialAdjustments.orderId))
+    .where(
+      and(
+        eq(financialAdjustments.shopId, shopId),
+        like(financialAdjustments.idempotencyKey, "delivery-fee-return:%"),
+        gte(financialAdjustments.createdAt, dayStart(day)),
+        lt(financialAdjustments.createdAt, dayStart(addDays(day, 1))),
+      ),
+    )
+    .orderBy(financialAdjustments.createdAt);
+  const returned = returnRows.reduce((s2, r) => s2 + r.amountPaise, 0);
   return {
+    returns: returnRows,
+    payablePaise: sum("netPaise") - returned,
     shopName: shop.name,
     dayLabel: nice(day),
     orders: list,
@@ -174,7 +204,7 @@ export async function sendShopDailyStatements(now: Date = new Date()): Promise<{
     await notify({
       userId: ownerId,
       type: NOTIFICATION_TYPES.SHOP_DAILY_STATEMENT,
-      vars: { day: statement.dayLabel, orders: statement.orders.length, net: inr(statement.totals.netPaise) },
+      vars: { day: statement.dayLabel, orders: statement.orders.length, net: inr(statement.payablePaise ?? statement.totals.netPaise) },
       actionUrl: "/shop/finance",
       channels: ["EMAIL"],
       emailContent: email,

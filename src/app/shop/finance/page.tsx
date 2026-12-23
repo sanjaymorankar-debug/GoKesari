@@ -4,6 +4,7 @@ import { Card, EmptyState, Money, PageHeader, Section, StatusBadge } from "@/com
 import { FillText } from "@/components/board/fill-text";
 import { L, tr } from "@/lib/board/i18n";
 import { shopOrderMoney } from "@/lib/delivery-fee-calc";
+import { returnedDeliveryFees } from "@/server/services/delivery-fee-return";
 import { getBoardLang } from "@/server/board-lang";
 import { activeShop } from "@/server/active-shop";
 import { getCurrentUser } from "@/server/authz/guards";
@@ -65,6 +66,7 @@ const T = {
   gkDeliveryGst: L("GoKesari delivery: actual {actual} − customer paid {fee} + GST on delivery {gst} = you pay {share}", "GoKesari डिलीवरी: असल {actual} − ग्राहक ने दिए {fee} + डिलीवरी पर GST {gst} = आप देते हैं {share}", "GoKesari डिलिव्हरी: प्रत्यक्ष {actual} − ग्राहकाने दिले {fee} + डिलिव्हरीवरील GST {gst} = तुम्ही देता {share}"),
   platformFeeLine: L("customer's {fee} platform fee went to GoKesari (not from you)", "ग्राहक का {fee} प्लेटफ़ॉर्म शुल्क GoKesari को (आपसे नहीं)", "ग्राहकाचे {fee} प्लॅटफॉर्म शुल्क GoKesari ला (तुमच्याकडून नाही)"),
   // Owner 23-Dec-2026: what the shop receives for the order — goods − platform charges + delivery kept − delivery paid.
+  feeReturned: L("{fee} delivery fee returned to the customer (from your payout)", "{fee} डिलीवरी शुल्क ग्राहक को लौटाया (आपके भुगतान से)", "{fee} डिलिव्हरी शुल्क ग्राहकाला परत (तुमच्या पेमेंटमधून)"),
   youReceive: L("you receive {net}", "आपको मिलेंगे {net}", "तुम्हाला मिळतील {net}"),
   settlementStatus: L("settlement {status}", "सेटलमेंट {status}", "सेटलमेंट {status}"),
   notYetSettled: L("not yet settled", "अभी सेटल नहीं हुआ", "अजून सेटल झाले नाही"),
@@ -98,6 +100,8 @@ export default async function ShopFinancePage() {
     listInvoicesForShop(shop.id, 50),
     getBoardLang(),
   ]);
+  // docs/delivery-groups-2026-12: delivery fees the shop returned to customers ("Return delivery fee").
+  const feeReturns = await returnedDeliveryFees(recent.map((r) => r.financial.orderId));
 
   return (
     <>
@@ -195,6 +199,11 @@ export default async function ShopFinancePage() {
                       ) : null}
                       {d.deliveredBy === "SHOP" || (d.actualDeliveryCostPaise != null && d.deliveredBy !== "NONE") ? " · " : ""}
                       <FillText text={tr(T.platformFeeLine, lang)} parts={{ fee: <Money paise={d.platformFeePaise} /> }} />
+                      {feeReturns.has(f.orderId) ? (
+                        <span className="block" data-testid="delivery-fee-returned-line">
+                          <FillText text={tr(T.feeReturned, lang)} parts={{ fee: <Money paise={feeReturns.get(f.orderId)!} /> }} />
+                        </span>
+                      ) : null}
                     </span>
                   ) : null}
                 </span>
@@ -208,7 +217,7 @@ export default async function ShopFinancePage() {
                       parts={{
                         net: (
                           <Money
-                            paise={d?.settledAt ? shopOrderMoney({ goodsPaise: f.goodsPaise, commissionPaise: f.commissionPaise, deliveredBy: d.deliveredBy, customerDeliveryFeePaise: d.customerDeliveryFeePaise, shopSharePaise: d.shopSharePaise, shopDeliveryGstPaise: d.shopDeliveryGstPaise }).netPaise : f.shopPayablePaise}
+                            paise={d?.settledAt ? shopOrderMoney({ goodsPaise: f.goodsPaise, commissionPaise: f.commissionPaise, deliveredBy: d.deliveredBy, customerDeliveryFeePaise: d.customerDeliveryFeePaise, shopSharePaise: d.shopSharePaise, shopDeliveryGstPaise: d.shopDeliveryGstPaise }).netPaise - (feeReturns.get(f.orderId) ?? 0) : f.shopPayablePaise}
                           />
                         ),
                       }}

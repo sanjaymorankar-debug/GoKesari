@@ -1,0 +1,209 @@
+/**
+ * docs/delivery-groups-2026-12 (owner, 23-Dec-2026): the shop that delivered an order itself may give the customer's
+ * delivery fee back with one button. The customer paid the fee up front; settlement credited it to the shop
+ * (delivery-fee-settlement.ts, "own delivery"). Returning it:
+ *
+ *   customer   gets the fee back the way they paid: an online / wallet order through refundOrderPart (original
+ *              payment or wallet), a cash order as a wallet credit (they paid the rider in cash)
+ *   shop       a PENDING SHOP_ADJUSTMENT of −fee (the mirror of the own-delivery credit), which the next settlement / payout recovers, so the shop
+ *              does not pay it twice (no cash or UPI of its own)
+ *   GoKesari   nothing: the platform fee and the shop's platform charges (commission on items) are unchanged
+ *
+ * Once per order, the full fee, only after delivery and only for the shop's own delivery. The idempotency key of the
+ * adjustment is the record (no extra column): `delivery-fee-return:<orderId>`.
+ */
+import { eq, inArray } from "drizzle-orm";
+
+import { conflict, notFound } from "@/lib/errors";
+import { formatPaise } from "@/lib/money";
+import { db } from "@/server/db";
+import { financialAdjustments, orderDeliveryFees, orders, type UserRole } from "@/server/db/schema";
+import { NOTIFICATION_TYPES } from "@/server/notifications/types";
+
+import { AUDIT_ACTIONS, recordAudit } from "./audit";
+import { postLedger } from "./finance";
+import { notify } from "./notifications";
+import { applyWalletMutation } from "./wallet";
+
+export const deliveryFeeReturnKey = (orderId: string) => `delivery-fee-return:${orderId}`;
+
+export interface Actor {
+  id: string;
+  role: UserRole;
+}
+
+export type ReturnableReason = "OK" | "NOT_DELIVERED" | "NOT_OWN_DELIVERY" | "NO_FEE" | "ALREADY_RETURNED" | "NO_FEE_ROW";
+
+export interface DeliveryFeeReturnState {
+  feePaise: number;
+  returnedPaise: number;
+  returnedAt: Date | null;
+  reason: ReturnableReason;
+}
+
+type FeeRow = typeof orderDeliveryFees.$inferSelect;
+
+/** Pure: may the shop return this order's delivery fee now? */
+export function returnableReason(
+  order: { status: string },
+  fee: Pick<FeeRow, "customerDeliveryFeePaise" | "deliveredBy" | "settledAt"> | null | undefined,
+  alreadyReturned: boolean,
+): ReturnableReason {
+  if (!fee) return "NO_FEE_ROW";
+  if (alreadyReturned) return "ALREADY_RETURNED";
+  if (order.status !== "DELIVERED" || fee.settledAt == null) return "NOT_DELIVERED";
+  if (fee.deliveredBy !== "SHOP") return "NOT_OWN_DELIVERY";
+  if (fee.customerDeliveryFeePaise <= 0) return "NO_FEE";
+  return "OK";
+}
+
+/** For the shop's order lists: per order, the fee, what was returned and whether the button shows. */
+export async function deliveryFeeReturnStates(
+  rows: { id: string; status: string }[],
+): Promise<Map<string, DeliveryFeeReturnState>> {
+  const out = new Map<string, DeliveryFeeReturnState>();
+  if (rows.length === 0) return out;
+  const ids = rows.map((r) => r.id);
+  const fees = await db.select().from(orderDeliveryFees).where(inArray(orderDeliveryFees.orderId, ids));
+  const returns = await db
+    .select({ orderId: financialAdjustments.orderId, refund: financialAdjustments.customerRefundPaise, at: financialAdjustments.createdAt })
+    .from(financialAdjustments)
+    .where(inArray(financialAdjustments.idempotencyKey, ids.map(deliveryFeeReturnKey)));
+  const feeBy = new Map(fees.map((f) => [f.orderId, f]));
+  const retBy = new Map(returns.map((r) => [r.orderId, r]));
+  for (const r of rows) {
+    const fee = feeBy.get(r.id);
+    if (!fee) continue;
+    const ret = retBy.get(r.id);
+    out.set(r.id, {
+      feePaise: fee.customerDeliveryFeePaise,
+      returnedPaise: ret?.refund ?? 0,
+      returnedAt: ret?.at ?? null,
+      reason: returnableReason(r, fee, ret != null),
+    });
+  }
+  return out;
+}
+
+/** Per order, the delivery fee the shop returned to the customer (none: not in the map). */
+export async function returnedDeliveryFees(orderIds: string[]): Promise<Map<string, number>> {
+  if (orderIds.length === 0) return new Map();
+  const rows = await db
+    .select({ orderId: financialAdjustments.orderId, refund: financialAdjustments.customerRefundPaise })
+    .from(financialAdjustments)
+    .where(inArray(financialAdjustments.idempotencyKey, orderIds.map(deliveryFeeReturnKey)));
+  return new Map(rows.filter((r) => r.orderId).map((r) => [r.orderId!, r.refund]));
+}
+
+const REFUSALS: Record<Exclude<ReturnableReason, "OK" | "ALREADY_RETURNED">, string> = {
+  NO_FEE_ROW: "This order has no delivery fee to return.",
+  NOT_DELIVERED: "The delivery fee can be returned once the order is delivered.",
+  NOT_OWN_DELIVERY: "Only a delivery you made yourself can have its fee returned here.",
+  NO_FEE: "The customer paid no delivery fee on this order.",
+};
+
+/**
+ * Returns the customer's delivery fee for an order the shop delivered itself. Idempotent: a second press returns the
+ * first result. The caller has checked the shop permission. The customer's message goes out after the commit.
+ */
+export async function returnDeliveryFee(orderId: string, actor: Actor): Promise<{ orderNumber: string; amountPaise: number; toWallet: boolean; repeated: boolean }> {
+  const key = deliveryFeeReturnKey(orderId);
+  const result = await db.transaction(async (tx) => {
+    const [order] = await tx.select().from(orders).where(eq(orders.id, orderId)).for("update");
+    if (!order) throw notFound("Order");
+    const [fee] = await tx.select().from(orderDeliveryFees).where(eq(orderDeliveryFees.orderId, orderId)).for("update");
+    const [existing] = await tx.select().from(financialAdjustments).where(eq(financialAdjustments.idempotencyKey, key));
+    if (existing) return { order, amountPaise: existing.customerRefundPaise, toWallet: true, repeated: true };
+
+    const reason = returnableReason(order, fee, false);
+    if (reason !== "OK") throw conflict(REFUSALS[reason as keyof typeof REFUSALS]);
+    const amountPaise = Math.min(fee.customerDeliveryFeePaise, order.totalPaise);
+    if (amountPaise <= 0) throw conflict(REFUSALS.NO_FEE);
+
+    const description = `Delivery fee returned by the shop for order ${order.orderNumber}`;
+    let walletTransactionId: string | null = null;
+    let reference: string;
+    let toWallet = true;
+    if (order.paymentMethod === "COD") {
+      const credit = await applyWalletMutation(
+        { userId: order.userId, amountPaise, type: "REFUND", idempotencyKey: `refund:order:${order.id}:delivery-fee-return`, description, orderId: order.id, createdBy: actor.id, promotionalAmountPaise: 0 },
+        tx,
+      );
+      walletTransactionId = credit.transaction.id;
+      reference = credit.transaction.id;
+    } else {
+      // Imported lazily: aftercare/refunds imports finance.ts.
+      const { refundOrderPart } = await import("@/server/aftercare/refunds");
+      const part = await refundOrderPart(tx, order, { amountPaise, key: "delivery-fee-return", description, actor });
+      if (part.route === "NONE") throw conflict("This order has no payment on record to refund.");
+      walletTransactionId = part.walletTransactionId;
+      reference = part.refund?.id ?? part.walletTransactionId!;
+      toWallet = part.route !== "ORIGINAL";
+    }
+
+    const [adjustment] = await tx
+      .insert(financialAdjustments)
+      .values({
+        // SHOP_ADJUSTMENT, the mirror of the own-delivery credit: a REFUND_SHOP would make the payout statement
+        // reverse GST TCS / TDS as if goods came back (payouts/cycle.ts).
+        type: "SHOP_ADJUSTMENT",
+        party: "SHOP",
+        status: "PENDING",
+        shopId: order.shopId,
+        orderId: order.id,
+        walletTransactionId,
+        amountPaise: -amountPaise,
+        customerRefundPaise: amountPaise,
+        reason: `Delivery fee you returned to the customer for order ${order.orderNumber}`,
+        idempotencyKey: key,
+        createdBy: actor.id,
+      })
+      .returning();
+
+    const base = { orderId: order.id, sourceType: "financial_adjustments", sourceId: adjustment.id, reference, entryType: "REFUND" as const };
+    await postLedger(
+      [
+        { ...base, entityType: "PLATFORM", direction: "DEBIT", amountPaise, key: `adj:${adjustment.id}:platform-refund` },
+        { ...base, entityType: "SHOP", entityId: order.shopId, direction: "DEBIT", amountPaise, key: `adj:${adjustment.id}:shop` },
+        { ...base, entityType: "PLATFORM", direction: "CREDIT", amountPaise, key: `adj:${adjustment.id}:platform-recovery` },
+      ],
+      actor.id,
+      tx,
+    );
+
+    await tx
+      .update(orders)
+      .set({ totalPaise: order.totalPaise - amountPaise, refundedPaise: order.refundedPaise + amountPaise, updatedAt: new Date() })
+      .where(eq(orders.id, order.id));
+
+    await recordAudit(
+      {
+        actorId: actor.id,
+        actorRole: actor.role,
+        action: AUDIT_ACTIONS.ORDER_DELIVERY_FEE_REFUNDED,
+        entityType: "order",
+        entityId: order.id,
+        previousValue: { totalPaise: order.totalPaise, refundedPaise: order.refundedPaise },
+        newValue: { amountPaise, by: "SHOP", reason: "shop returned the fee of its own delivery", toWallet },
+      },
+      tx,
+    );
+    return { order, amountPaise, toWallet, repeated: false };
+  });
+
+  if (!result.repeated) {
+    await notify({
+      userId: result.order.userId,
+      type: NOTIFICATION_TYPES.ORDER_REFUND_UPDATED,
+      vars: {
+        statusLabel: "issued",
+        orderNumber: result.order.orderNumber,
+        amount: formatPaise(result.amountPaise),
+        detail: result.toWallet ? "delivery fee returned by the shop to your GoKesari wallet." : "delivery fee returned by the shop to your original payment method.",
+      },
+      actionUrl: `/orders/${result.order.id}`,
+      dedupeKey: `delivery-fee-return:${result.order.id}`,
+    }).catch((error) => console.error("[delivery-fee-return] notify failed", result.order.id, error));
+  }
+  return { orderNumber: result.order.orderNumber, amountPaise: result.amountPaise, toWallet: result.toWallet, repeated: result.repeated };
+}

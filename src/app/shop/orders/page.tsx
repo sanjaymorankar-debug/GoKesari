@@ -17,6 +17,7 @@ import { listShopsForOwner } from "@/server/services/shops";
 import { proofPhotosForOrders, signaturesForOrders } from "@/server/services/delivery-proofs";
 import { invoiceKindsForOrders, orderInvoiceLabel } from "@/server/services/invoices";
 import { getRule } from "@/server/services/settings";
+import { deliveryFeeReturnStates } from "@/server/services/delivery-fee-return";
 import { getShopWalletStatus } from "@/server/services/shop-wallet";
 import { getShopFulfilmentViews, listDeliveryStaff, plannerOptions } from "@/server/services/fulfilment-options";
 import { getPickupQrsForOrders, PICKUP_QR_ORDER_STATUSES } from "@/server/services/pickup-qr";
@@ -147,6 +148,8 @@ export default async function ShopOrdersPage({
   // NEW-007: invoice and delivery-photo links on delivered orders.
   const delivered = orders.filter((o) => o.status === "DELIVERED").map((o) => o.id);
   // QA D-121: invoiceKinds names the link by the document issued (a shop outside GST issues a bill of supply).
+  // docs/delivery-groups-2026-12: the "return delivery fee" button on the shop's own deliveries.
+  const feeReturns = await deliveryFeeReturnStates(orders.filter((o) => o.status === "DELIVERED").map((o) => ({ id: o.id, status: o.status })));
   const [proofPhotos, invoicingRule, invoiceKinds, signatures] = await Promise.all([
     proofPhotosForOrders(delivered),
     getRule("invoicing"),
@@ -226,6 +229,7 @@ export default async function ShopOrdersPage({
     deliveryPartner: partners.has(o.id) ? { label: partners.get(o.id)!.label, partner: partners.get(o.id)!.partner } : null,
     deliveryFeePaise: o.deliveryFeePaise,
     subtotalPaise: o.subtotalPaise,
+    deliveryFeeReturn: feeReturns.has(o.id) ? { feePaise: feeReturns.get(o.id)!.feePaise, returnedPaise: feeReturns.get(o.id)!.returnedPaise, canReturn: feeReturns.get(o.id)!.reason === "OK" } : null,
     deliveryStatus: deliveryOrders.get(o.id)?.status ?? null,
     pickupCode: deliveryOrders.get(o.id)?.pickupCode ?? null,
     pickupQr: pickupQrs.has(o.id) ? { svg: pickupQrs.get(o.id)!.svg, expiresAt: pickupQrs.get(o.id)!.expiresAt } : null,

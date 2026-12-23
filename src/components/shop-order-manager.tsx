@@ -13,6 +13,7 @@ import { SHOP_REMOVE_LINE_REASON } from "@/lib/order-line-removal";
 import { paymentMethodLabel } from "@/lib/payment-methods";
 import { formatScheduledSlot } from "@/lib/scheduled-slots";
 import { ConfirmButton } from "@/components/confirm-button";
+import { ReturnDeliveryFeeButton, type DeliveryFeeReturnView } from "@/components/return-delivery-fee-button";
 import { errorText } from "@/lib/board/error-text";
 import { L, tr, type Lang, type Text } from "@/lib/board/i18n";
 
@@ -178,6 +179,8 @@ export interface ShopOrderRow {
   deliveryFeePaise?: number;
   /** The products' value (the order's subtotal), shown with the delivery fee collected. */
   subtotalPaise?: number;
+  /** docs/delivery-groups-2026-12: the shop may return the delivery fee of its own delivery (one button). */
+  deliveryFeeReturn?: DeliveryFeeReturnView | null;
   /** batch-2026-10 WS-B (rule pickupQr): the signed single-use pickup QR for a packed order (SVG markup from the server). */
   pickupQr?: { svg: string; expiresAt: string } | null;
   /** batch-2026-10 WS-B: printable packing slip with the QR. */
@@ -351,6 +354,7 @@ function OrderRow({
           ) : null}
         </span>
       </div>
+      <ReturnDeliveryFeeButton orderId={order.id} view={order.deliveryFeeReturn} lang={lang} onChanged={onChanged} />
 
       {order.deliveryPartner ? (
         <div className="mt-2 flex items-center gap-3 rounded-lg bg-cream-100 px-3 py-2 text-sm" data-testid="shop-order-partner">
