@@ -24,7 +24,8 @@ import { setGuestCartQuantity, type GuestCart } from "@/lib/guest-cart";
 import { HOME } from "@/lib/home-i18n";
 import { formatQuantity } from "@/lib/money";
 import { RETURN_TO_COOKIE, RETURN_TO_MAX_AGE_S } from "@/lib/return-to";
-import { roundStock, quantityToMilli } from "@/lib/stock-quantity";
+import { looseLabel, quantityToMilli, stepCartQuantity } from "@/lib/stock-quantity";
+import { priceUnitLabel } from "@/lib/board/product-look";
 import type { GuestCartPreview } from "@/server/services/guest-cart";
 
 function linesKey(cart: GuestCart): string {
@@ -142,7 +143,7 @@ export function GuestCartView({
             <ul className="mt-3 divide-y divide-cream-200">
               {group.lines.map((line) => {
                 const loose = line.kind === "LOOSE";
-                const shown = (q: number) => (loose ? formatQuantity(quantityToMilli(q, line.unitSizeMilli), line.unit) : String(q));
+                const shown = (q: number) => (loose ? (looseLabel(q, line) ?? formatQuantity(quantityToMilli(q, line.unitSizeMilli), line.unit)) : String(q));
                 const quantity = cart.lines.find((l) => l.shopProductId === line.shopProductId && (l.packKey ?? "") === line.packKey)?.quantity ?? line.quantity;
                 return (
                   <li key={line.cartItemId} className="flex items-center gap-3 py-3" data-testid="guest-cart-line">
@@ -151,7 +152,7 @@ export function GuestCartView({
                       <p className="truncate text-sm font-medium text-ink-900">{line.productName}</p>
                       {line.purchasable ? (
                         <p className="text-xs text-ink-600">
-                          <Money paise={line.unitPricePaise} /> each{line.offerTitle ? ` · ${line.offerTitle}` : ""}
+                          <Money paise={line.unitPricePaise} /> {loose ? priceUnitLabel(line.unit) : "each"}{line.offerTitle ? ` · ${line.offerTitle}` : ""}
                         </p>
                       ) : (
                         <p className="text-xs text-red-700">{line.unavailableReason ?? "Not available now."}</p>
@@ -162,7 +163,7 @@ export function GuestCartView({
                           variant="secondary"
                           className="tap-target [--tap-h:44px] [--tap-w:44px]"
                           aria-label={`Decrease quantity of ${line.productName}`}
-                          onClick={() => setGuestCartQuantity(line.shopProductId, Math.max(0, roundStock(quantity - line.quantityStep)), line.packKey)}
+                          onClick={() => setGuestCartQuantity(line.shopProductId, stepCartQuantity(quantity, -1, line), line.packKey)}
                         >
                           −
                         </Button>
@@ -174,8 +175,8 @@ export function GuestCartView({
                           variant="secondary"
                           className="tap-target [--tap-h:44px] [--tap-w:44px]"
                           aria-label={`Increase quantity of ${line.productName}`}
-                          disabled={roundStock(quantity + line.quantityStep) > 99}
-                          onClick={() => setGuestCartQuantity(line.shopProductId, roundStock(quantity + line.quantityStep), line.packKey)}
+                          disabled={stepCartQuantity(quantity, 1, line) > 99}
+                          onClick={() => setGuestCartQuantity(line.shopProductId, stepCartQuantity(quantity, 1, line), line.packKey)}
                         >
                           +
                         </Button>
