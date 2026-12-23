@@ -9,7 +9,7 @@ import { useState } from "react";
 
 import { postJson } from "@/components/save-changes-bar";
 import { Button } from "@/components/ui";
-import { STANDARD_PACKS, packLabelFor, type PackOption } from "@/lib/pack-options";
+import { STANDARD_PACKS, packLabelFor, type PackOption, type PackUnit } from "@/lib/pack-options";
 import type { ListingRow } from "@/server/services/shop-product-setup";
 
 interface PackDraft {
@@ -17,11 +17,18 @@ interface PackDraft {
   label: string;
   on: boolean;
   price: string;
+  mrp: string;
   inStock: boolean;
 }
 
+const rupeesText = (paise: number | null | undefined) => (paise != null ? (paise / 100).toFixed(2).replace(/\.00$/, "") : "");
+
+const unitOf = (packs: PackOption[] | null): PackUnit => packs?.[0]?.unit ?? "g";
+
 function draftsOf(packs: PackOption[] | null): PackDraft[] {
-  const grams = [...new Set([...STANDARD_PACKS.map((p) => p.grams), ...(packs ?? []).map((p) => p.grams)])].sort((a, b) => a - b);
+  // The standard packs are weights: a product sold by volume or count lists only its own sizes.
+  const standard = unitOf(packs) === "g" ? STANDARD_PACKS.map((p) => p.grams) : [];
+  const grams = [...new Set([...standard, ...(packs ?? []).map((p) => p.grams)])].sort((a, b) => a - b);
   return grams.map((g) => {
     const p = packs?.find((x) => x.grams === g);
     return {
@@ -29,7 +36,8 @@ function draftsOf(packs: PackOption[] | null): PackDraft[] {
       label: p?.label ?? packLabelFor(g),
       // A new pack listing starts with all three standard packs ticked.
       on: packs ? Boolean(p) : true,
-      price: p?.pricePaise != null ? (p.pricePaise / 100).toFixed(2).replace(/\.00$/, "") : "",
+      price: rupeesText(p?.pricePaise),
+      mrp: rupeesText(p?.mrpPaise),
       inStock: p?.inStock ?? true,
     };
   });
@@ -42,6 +50,12 @@ function priceProblem(text: string): string | null {
   if (!Number.isFinite(n) || n <= 0) return "Enter a price above ₹0, or leave it blank.";
   if (Math.round(n * 100) !== Number((n * 100).toFixed(2))) return "At most 2 decimals.";
   return null;
+}
+
+function draftProblem(d: PackDraft): string | null {
+  const wrong = priceProblem(d.price) ?? priceProblem(d.mrp);
+  if (wrong) return wrong;
+  return d.price.trim() && d.mrp.trim() && Number(d.price) > Number(d.mrp) ? "The price is above the MRP." : null;
 }
 
 export function PackEditor({
@@ -61,7 +75,7 @@ export function PackEditor({
   const [error, setError] = useState<string | null>(null);
 
   const chosen = drafts.filter((d) => d.on);
-  const problem = chosen.length === 0 ? "Tick at least one pack size." : chosen.map((d) => priceProblem(d.price)).find(Boolean) ?? null;
+  const problem = chosen.length === 0 ? "Tick at least one pack size." : chosen.map(draftProblem).find(Boolean) ?? null;
 
   function change(grams: number, patch: Partial<PackDraft>) {
     setDrafts((list) => list.map((d) => (d.grams === grams ? { ...d, ...patch } : d)));
@@ -76,6 +90,8 @@ export function PackEditor({
         packs: packs
           ? packs.map((d) => ({
               grams: d.grams,
+              unit: unitOf(row.packOptions),
+              mrpPaise: d.mrp.trim() === "" ? null : Math.round(Number(d.mrp) * 100),
               pricePaise: d.price.trim() === "" ? null : Math.round(Number(d.price) * 100),
               inStock: d.inStock,
             }))
@@ -94,7 +110,7 @@ export function PackEditor({
       <p className="mb-2 text-sm font-semibold text-ink-900">Pack sizes — price and stock for each</p>
       <div className="space-y-2">
         {drafts.map((d) => (
-          <div key={d.grams} className="grid grid-cols-[6.5rem_minmax(0,1fr)_auto] items-center gap-2" data-testid="pack-editor-row" data-pack-grams={d.grams}>
+          <div key={d.grams} className="grid grid-cols-2 sm:grid-cols-[6.5rem_minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2" data-testid="pack-editor-row" data-pack-grams={d.grams}>
             <label className="flex min-h-11 items-center gap-2 text-sm font-medium text-ink-900">
               <input type="checkbox" className="size-5 accent-kesari-600" checked={d.on} onChange={(e) => change(d.grams, { on: e.target.checked })} />
               {d.label}
@@ -114,7 +130,18 @@ export function PackEditor({
                   className="h-11 w-full min-w-0 rounded-lg bg-transparent px-2 text-base outline-none disabled:bg-slate-50"
                 />
               </div>
-              {d.on && priceProblem(d.price) ? <span className="text-xs text-red-700">{priceProblem(d.price)}</span> : null}
+              {d.on && draftProblem(d) ? <span className="text-xs text-red-700">{draftProblem(d)}</span> : null}
+            </label>
+            <label className="flex min-w-0 items-center rounded-lg border-[1.5px] border-slate-400 bg-white focus-within:ring-4 focus-within:ring-kesari-300/70">
+              <span className="pl-2 text-xs text-ink-600">MRP</span>
+              <input
+                inputMode="decimal"
+                disabled={!d.on}
+                value={d.mrp}
+                aria-label={`MRP of ${d.label} of ${row.name} (₹)`}
+                onChange={(e) => change(d.grams, { mrp: e.target.value })}
+                className="h-11 w-full min-w-0 rounded-lg bg-transparent px-2 text-base outline-none disabled:bg-slate-50"
+              />
             </label>
             <button
               type="button"

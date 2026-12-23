@@ -100,6 +100,18 @@ describe("food pack sizes", () => {
     expect(cart.groups[0].lines[0]).toMatchObject({ purchasable: false, unavailableReason: "The 250 g pack is out of stock." });
   });
 
+  it("sells volumes with their own MRP, and the order records the pack's MRP", async () => {
+    const { owner, shop, sp } = await sweetShop();
+    const ml = (grams: number, pricePaise: number, mrpPaise: number) => ({ grams, unit: "ml" as const, pricePaise, mrpPaise, inStock: true });
+    await expect(setListingPacks(shop.id, sp.id, [ml(200, 9000, 8000)], owner)).rejects.toThrow(/above its MRP/);
+    await setListingPacks(shop.id, sp.id, [ml(1000, 30000, 35000), ml(200, 7000, 8000)], owner);
+    const { user } = await createUserWithWallet({ balancePaise: 500_000 });
+    await addToCart(user.id, sp.id, 1, "1l");
+    const { orders } = await checkout({ userId: user.id, addressId: await deliveryAddressId(user.id), requestId: `ml-${user.id}` });
+    const [item] = await db.select().from(orderItems).where(eq(orderItems.orderId, orders[0].id));
+    expect(item).toMatchObject({ productNameSnapshot: "Besan Ladoo (1 L)", unitPricePaise: 30000, mrpPaise: 35000 });
+  });
+
   it("is refused for a shop that does not sell food", async () => {
     const owner = await createUser({ role: "SHOP_OWNER" });
     const shop = await createShop(owner.id, { shopType: "HARDWARE_STORE", latitude: 0, longitude: 0 });

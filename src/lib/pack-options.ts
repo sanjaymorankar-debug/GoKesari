@@ -1,20 +1,30 @@
 /**
  * Pack sizes on one listing (docs/food-pack-sizes-2026-12): a food shop sells one
- * product in packs — 250 g, 500 g, 1 kg — each with its own price (blank until
- * the shop sets it: "Price coming soon") and its own In stock / Out of stock
- * switch. Stored on shop_products.pack_options; null = an ordinary listing.
+ * product in packs — 250 g, 500 g, 1 kg, or 200 ml, 1 L, or 100 pcs — each with its
+ * own price (blank until the shop sets it: "Price coming soon"), MRP and In stock /
+ * Out of stock switch. Stored on shop_products.pack_options; null = an ordinary listing.
  *
  * Shared by the server (cart, checkout, import) and the client (product card,
  * guest cart, owner editor), so it has no server imports.
  */
 
-export interface PackOption {
-  /** Stable key stored on cart lines and orders: "250g", "500g", "1kg". */
+/** What a pack's size counts. Absent on a stored pack = grams (packs saved before 23-Dec-2026). */
+export type PackUnit = "g" | "ml" | "pcs";
+
+/** One size: how much, in which unit. All packs of a listing share the unit. */
+export interface PackSize {
+  /** Stable key stored on cart lines and orders: "250g", "1kg", "500ml", "1l", "100pcs". */
   key: string;
   /** What the customer sees: "250 g". */
   label: string;
-  /** Net weight in grams (sorting, unit price). */
+  /** The size in the pack's unit: grams, or ml / pieces when `unit` says so (sorting). */
   grams: number;
+  unit?: PackUnit;
+}
+
+export interface PackOption extends PackSize {
+  /** This pack's own MRP; absent = not known (no "% off" shown). */
+  mrpPaise?: number;
   /** The selling price; null = not priced yet (shown, not orderable). */
   pricePaise: number | null;
   inStock: boolean;
@@ -27,44 +37,80 @@ export const STANDARD_PACKS: readonly { key: string; label: string; grams: numbe
   { key: "1kg", label: "1 kg", grams: 1000 },
 ];
 
-export const MAX_PACKS = 6;
+export const MAX_PACKS = 12;
 
-/** "250 g", "250g", "250 gm", "250 grm", "0.5 kg", "1 KG", "1kg" → grams; null when not a weight. */
-export function parsePackWeight(text: string): number | null {
-  const m = text.trim().toLowerCase().replace(/,/g, ".").match(/^(\d+(?:\.\d+)?)\s*(g|gm|gms|gram|grams|grm|grms|kg|kgs|kilo|kilogram|kilograms)\.?$/);
-  if (!m) return null;
-  const n = Number(m[1]);
-  if (!Number.isFinite(n) || n <= 0) return null;
-  const grams = m[2].startsWith("k") ? n * 1000 : n;
-  return Number.isInteger(grams) && grams <= 100_000 ? grams : null;
+const MAX_SIZE = 100_000;
+
+const UNIT_WORDS: [RegExp, PackUnit, number][] = [
+  [/^(g|gm|gms|gram|grams|grm|grms)$/, "g", 1],
+  [/^(kg|kgs|kilo|kilogram|kilograms)$/, "g", 1000],
+  [/^ml$/, "ml", 1],
+  [/^(l|lt|ltr|ltrs|lit|litre|litres|liter|liters)$/, "ml", 1000],
+  [/^(pc|pcs|piece|pieces)$/, "pcs", 1],
+];
+
+/** "250 g", "1 KG", "500ml", "1.5 ltr", "100 pcs" → the size; null when it is not one. */
+export function parsePackSize(text: string): PackSize | null {
+  const m = text.trim().toLowerCase().replace(/,/g, ".").match(/^(\d+(?:\.\d+)?)\s*([a-z]+)\.?$/);
+  const found = m && UNIT_WORDS.find(([p]) => p.test(m[2]));
+  if (!m || !found) return null;
+  // 0.29 × 1000 is not exactly 290 in floating point.
+  const amount = Math.round(Number(m[1]) * found[2] * 1000) / 1000;
+  return Number.isInteger(amount) && amount > 0 && amount <= MAX_SIZE ? packSizeOf(amount, found[1]) : null;
 }
 
-export function packKeyFor(grams: number): string {
-  return grams >= 1000 && grams % 1000 === 0 ? `${grams / 1000}kg` : `${grams}g`;
+export function packKeyFor(amount: number, unit: PackUnit = "g"): string {
+  if (unit === "pcs") return `${amount}pcs`;
+  const big = amount >= 1000 && amount % 1000 === 0;
+  if (unit === "ml") return big ? `${amount / 1000}l` : `${amount}ml`;
+  return big ? `${amount / 1000}kg` : `${amount}g`;
 }
 
-export function packLabelFor(grams: number): string {
-  return grams >= 1000 && grams % 100 === 0 ? `${grams / 1000} kg` : `${grams} g`;
+export function packLabelFor(amount: number, unit: PackUnit = "g"): string {
+  if (unit === "pcs") return `${amount} pcs`;
+  const big = amount >= 1000 && amount % 100 === 0;
+  if (unit === "ml") return big ? `${amount / 1000} L` : `${amount} ml`;
+  return big ? `${amount / 1000} kg` : `${amount} g`;
 }
+
+export function packSizeOf(amount: number, unit: PackUnit = "g"): PackSize {
+  return { key: packKeyFor(amount, unit), label: packLabelFor(amount, unit), grams: amount, ...(unit === "g" ? {} : { unit }) };
+}
+
+/** One pack of a "Pack Size" cell: its size, and its price and MRP when the cell gives them. */
+export type PackListItem = PackSize & { pricePaise?: number; mrpPaise?: number };
+
+const toPaise = (text: string): number | null => {
+  const paise = Math.round(Number(text) * 100);
+  return paise > 0 ? paise : null;
+};
 
 /**
  * A "Pack Size" cell listing several packs: "250 g, 500 g, 1 kg" or
- * "250g / 500g / 1kg". Returns the packs (lightest first) when the cell names
- * two or more weights and nothing else; null otherwise (an ordinary pack size).
+ * "200 ml / 1 L". A pack may carry its price and MRP: "1 kg @ 75 MRP 90, 5 kg @ 375".
+ * Returns the packs (smallest first) when the cell names two or more sizes of one
+ * kind and nothing else; null otherwise (an ordinary pack size).
  */
-export function parsePackList(text: string | null | undefined): { key: string; label: string; grams: number }[] | null {
+export function parsePackList(text: string | null | undefined): PackListItem[] | null {
   if (!text) return null;
   const parts = text.split(/[,/|;]| and |\+/i).map((p) => p.trim()).filter(Boolean);
   if (parts.length < 2 || parts.length > MAX_PACKS) return null;
-  const grams: number[] = [];
-  for (const p of parts) {
-    const g = parsePackWeight(p);
-    if (g == null) return null;
-    if (!grams.includes(g)) grams.push(g);
+  const out: PackListItem[] = [];
+  for (const part of parts) {
+    const m = part.match(/^([^@]+?)(?:\s*@\s*(?:₹|rs\.?)?\s*(\d+(?:\.\d{1,2})?)(?:\s*mrp\s*(?:₹|rs\.?)?\s*(\d+(?:\.\d{1,2})?))?)?$/i);
+    const size = m && parsePackSize(m[1]);
+    if (!m || !size || (out[0] && (out[0].unit ?? "g") !== (size.unit ?? "g"))) return null;
+    if (out.some((p) => p.key === size.key)) continue;
+    const price = m[2] ? toPaise(m[2]) : undefined;
+    const mrp = m[3] ? toPaise(m[3]) : undefined;
+    if (price === null || mrp === null) return null;
+    out.push({ ...size, ...(price ? { pricePaise: price } : {}), ...(mrp ? { mrpPaise: mrp } : {}) });
   }
-  if (grams.length < 2) return null;
-  return grams.sort((a, b) => a - b).map((g) => ({ key: packKeyFor(g), label: packLabelFor(g), grams: g }));
+  return out.length < 2 ? null : out.sort((a, b) => a.grams - b.grams);
 }
+
+/** The pack of a listed cell whose price is above its MRP, if any (a bulk-upload error). */
+export const packAboveMrp = (packs: PackListItem[]) => packs.find((p) => p.pricePaise != null && p.mrpPaise != null && p.pricePaise > p.mrpPaise) ?? null;
 
 /** Reads stored pack_options defensively (jsonb from the database or a request). */
 export function normalisePacks(raw: unknown): PackOption[] | null {
@@ -75,14 +121,17 @@ export function normalisePacks(raw: unknown): PackOption[] | null {
     const o = item as Record<string, unknown>;
     const grams = typeof o.grams === "number" && o.grams > 0 ? Math.round(o.grams) : null;
     if (grams == null) continue;
-    const key = typeof o.key === "string" && o.key ? o.key : packKeyFor(grams);
+    const unit: PackUnit = o.unit === "ml" || o.unit === "pcs" ? o.unit : "g";
+    const key = typeof o.key === "string" && o.key ? o.key : packKeyFor(grams, unit);
     if (out.some((p) => p.key === key)) continue;
     const price = typeof o.pricePaise === "number" && Number.isInteger(o.pricePaise) && o.pricePaise > 0 ? o.pricePaise : null;
     out.push({
       key,
-      label: typeof o.label === "string" && o.label ? o.label : packLabelFor(grams),
+      label: typeof o.label === "string" && o.label ? o.label : packLabelFor(grams, unit),
       grams,
+      ...(unit === "g" ? {} : { unit }),
       pricePaise: price,
+      ...(typeof o.mrpPaise === "number" && Number.isInteger(o.mrpPaise) && o.mrpPaise > 0 ? { mrpPaise: o.mrpPaise } : {}),
       inStock: o.inStock !== false,
     });
   }

@@ -104,6 +104,8 @@ export interface BrowseIndexRow {
   /** /puja only: the festivals it is for, and whether it is sold loose. */
   festivals?: readonly string[];
   loose?: boolean;
+  /** The sizes a pack listing sells ("500 g", "1 kg"): its name carries none, the size filter still finds it. */
+  packLabels?: readonly string[];
 }
 
 export interface Facet {
@@ -138,7 +140,11 @@ const collator = new Intl.Collator("en-IN", { numeric: true, sensitivity: "base"
  * order: category, then name) and says which filters can narrow them further.
  */
 export function browseProducts(rows: readonly BrowseIndexRow[], f: BrowseFilters): BrowseResult {
-  const words = rows.map((r) => nameTokens(r.name));
+  const words = rows.map((r) => {
+    const t = nameTokens(r.name);
+    for (const label of r.packLabels ?? []) t.sizes.set(label.replace(" ", "").toLowerCase(), label);
+    return t;
+  });
   const range = f.price ? parsePriceRange(f.price) : null;
   const type = f.type?.toLowerCase() ?? null;
   const size = f.size?.toLowerCase() ?? null;

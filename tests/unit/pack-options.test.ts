@@ -8,22 +8,26 @@ import {
   normalisePacks,
   packSummary,
   parsePackList,
-  parsePackWeight,
+  parsePackSize,
   resolvePack,
 } from "@/lib/pack-options";
 import { rowErrors } from "@/server/product-import/preview-checks";
 
+const size = (text: string) => parsePackSize(text)?.grams ?? null;
 const ID = "11111111-1111-4111-8111-111111111111";
 
-describe("parsePackWeight / parsePackList", () => {
+describe("parsePackSize / parsePackList", () => {
   it("reads the ways shops write weights", () => {
-    expect(parsePackWeight("250 g")).toBe(250);
-    expect(parsePackWeight("250gm")).toBe(250);
-    expect(parsePackWeight("250 grm")).toBe(250);
-    expect(parsePackWeight("1 KG")).toBe(1000);
-    expect(parsePackWeight("0.5 kg")).toBe(500);
-    expect(parsePackWeight("1 pack")).toBeNull();
-    expect(parsePackWeight("500 ml")).toBeNull();
+    expect(size("250 g")).toBe(250);
+    expect(size("250gm")).toBe(250);
+    expect(size("250 grm")).toBe(250);
+    expect(size("1 KG")).toBe(1000);
+    expect(size("0.5 kg")).toBe(500);
+    expect(parsePackSize("1 pack")).toBeNull();
+    expect(size("500 ml")).toBe(500);
+    expect(size("0.29 kg")).toBe(290);
+    expect(parsePackSize("1.5 Ltr")).toEqual({ key: "1500ml", label: "1.5 L", grams: 1500, unit: "ml" });
+    expect(parsePackSize("100 pcs")).toEqual({ key: "100pcs", label: "100 pcs", grams: 100, unit: "pcs" });
   });
 
   it("turns a list of two or more weights into packs, lightest first", () => {
@@ -37,9 +41,29 @@ describe("parsePackWeight / parsePackList", () => {
 
   it("leaves an ordinary pack size alone", () => {
     expect(parsePackList("500 g")).toBeNull();
-    expect(parsePackList("500 ml, 1 l")).toBeNull();
+    expect(parsePackList("500 ml, 1 kg")).toBeNull();
     expect(parsePackList("")).toBeNull();
     expect(parsePackList(undefined)).toBeNull();
+  });
+});
+
+describe("packs with prices, volumes and MRP (all products, 23-Dec-2026)", () => {
+  it("reads volumes, and each pack's price and MRP", () => {
+    expect(parsePackList("1 L, 200 ml")?.map((p) => p.key)).toEqual(["200ml", "1l"]);
+    expect(parsePackList("5 kg @ 375 MRP 445, 1 kg @ 75.50 MRP 90, 500 g")).toEqual([
+      { key: "500g", label: "500 g", grams: 500 },
+      { key: "1kg", label: "1 kg", grams: 1000, pricePaise: 7550, mrpPaise: 9000 },
+      { key: "5kg", label: "5 kg", grams: 5000, pricePaise: 37500, mrpPaise: 44500 },
+    ]);
+    expect(parsePackList("1 kg @ 0, 5 kg @ 375")).toBeNull();
+    expect(parsePackList("1 kg @ abc, 5 kg @ 375")).toBeNull();
+  });
+  it("keeps unit and MRP when read back", () => {
+    const stored = [{ key: "1l", label: "1 L", grams: 1000, unit: "ml", pricePaise: 100, mrpPaise: 200, inStock: true }];
+    expect(normalisePacks(stored)).toEqual(stored);
+  });
+  it("rejects an upload row whose pack price is above its MRP", () => {
+    expect(rowErrors({ name: "Sugar", category: "Sugar", packSize: "1 kg @ 95 MRP 90, 5 kg @ 375" } as never)).toEqual(["1 kg pack: price ₹95.00 > MRP ₹90.00"]);
   });
 });
 
