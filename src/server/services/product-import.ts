@@ -34,7 +34,7 @@
  *  - Delete deactivates the listing (hidden, stock 0) — never a hard delete,
  *    never the master product.
  */
-import { normalisePacks, parsePackList, type PackOption } from "@/lib/pack-options";
+import { normalisePacks, packSizeText, parsePackList, type PackOption } from "@/lib/pack-options";
 import { applyListingPacks } from "./listing-packs";
 import { shopSellsFood } from "./seller-verification";
 import { newListingStockDefaults } from "@/server/ux-audit/stock-defaults";
@@ -486,7 +486,7 @@ export async function runParse(jobId: string): Promise<void> {
       if (planned.plan?.outcome === "create") {
         const virtualProduct: ProductRef = planned.productId
           ? { id: planned.productId, code: "", name: fields.name ?? "", categoryId: "", brand: fields.brand ?? null, variant: null, approvalStatus: "APPROVED" }
-          : { id: `new:${g.row.rowNumber}`, code: "", name: fields.name ?? "", categoryId: "", brand: fields.brand ?? null, variant: [fields.size ?? fields.packSize, fields.color, fields.style].filter(Boolean).join(" / ") || null, approvalStatus: "PENDING_APPROVAL", virtual: true };
+          : { id: `new:${g.row.rowNumber}`, code: "", name: fields.name ?? "", categoryId: "", brand: fields.brand ?? null, variant: [fields.size ?? packSizeText(fields.packSize), fields.color, fields.style].filter(Boolean).join(" / ") || null, approvalStatus: "PENDING_APPROVAL", virtual: true };
         if (!planned.productId) matcher.addProduct(virtualProduct, { gtin: fields.gtin14 ? gtinDigits(fields.gtin14) : null, barcode: fields.gtin14 ? null : (fields.barcode ?? null) });
         matcher.addListing({
           id: `new:${g.row.rowNumber}`,
@@ -997,7 +997,7 @@ async function createProduct(tx: DbClient, ctx: CommitContext, f: ImportFields, 
   const category = resolveCategory(f, ctx);
   const name = f.name ?? `Unnamed product ${f.sku ?? f.barcode ?? ""}`.trim();
   const brandId = await brandIdFor(tx, ctx, f.brand);
-  const variant = [f.size ?? f.packSize, f.color, f.style].filter(Boolean).join(" / ") || null;
+  const variant = [f.size ?? packSizeText(f.packSize), f.color, f.style].filter(Boolean).join(" / ") || null;
   const gtin = f.gtin14 ? gtinDigits(f.gtin14) : null;
   const [product] = await tx
     .insert(products)

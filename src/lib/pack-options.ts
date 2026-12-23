@@ -109,6 +109,9 @@ export function parsePackList(text: string | null | undefined): PackListItem[] |
   return out.length < 2 ? null : out.sort((a, b) => a.grams - b.grams);
 }
 
+/** A Pack Size cell without its prices ("1 kg, 5 kg"): what the shared catalogue product keeps and is matched by. */
+export const packSizeText = (text: string | undefined): string | undefined => parsePackList(text)?.map((p) => p.label).join(", ") ?? text;
+
 /** The pack of a listed cell whose price is above its MRP, if any (a bulk-upload error). */
 export const packAboveMrp = (packs: PackListItem[]) => packs.find((p) => p.pricePaise != null && p.mrpPaise != null && p.pricePaise > p.mrpPaise) ?? null;
 

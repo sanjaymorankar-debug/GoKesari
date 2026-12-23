@@ -6,6 +6,7 @@ import {
   cartLineKey,
   nameWithPack,
   normalisePacks,
+  packSizeText,
   packSummary,
   parsePackList,
   parsePackSize,
@@ -57,6 +58,11 @@ describe("packs with prices, volumes and MRP (all products, 23-Dec-2026)", () =>
     ]);
     expect(parsePackList("1 kg @ 0, 5 kg @ 375")).toBeNull();
     expect(parsePackList("1 kg @ abc, 5 kg @ 375")).toBeNull();
+  });
+  it("leaves the prices out of what the shared catalogue keeps", () => {
+    expect(packSizeText("5 kg @ 375 MRP 445, 1 kg @ 75")).toBe("1 kg, 5 kg");
+    expect(packSizeText("500 g")).toBe("500 g");
+    expect(packSizeText(undefined)).toBeUndefined();
   });
   it("keeps unit and MRP when read back", () => {
     const stored = [{ key: "1l", label: "1 L", grams: 1000, unit: "ml", pricePaise: 100, mrpPaise: 200, inStock: true }];
