@@ -14,6 +14,19 @@
  *   200      status "VALID" (+ business_name, license_type, license_active_flag,
  *            address, state, pincode …) or "INVALID" (no such licence)
  *
+ * DigiLocker (delivery partners' Aadhaar, rule riderVerification.digilockerProvider = "cashfree", owner
+ * 23-Dec-2026: "switch rider Aadhaar check to Cashfree"; Cashfree API reference "DigiLocker", vrs v2):
+ *   POST /verification/digilocker  { verification_id, document_requested: ["AADHAAR"], redirect_url, user_flow,
+ *                                   purpose, company_name } → url (valid 10 minutes), reference_id, status PENDING
+ *   GET  /verification/digilocker?verification_id=…  → status PENDING | AUTHENTICATED | EXPIRED | CONSENT_DENIED,
+ *                                   document_consent [..]
+ *   GET  /verification/digilocker/document/AADHAAR?verification_id=…  → status SUCCESS | AADHAAR_NOT_LINKED,
+ *                                   name, uid ("xxxxxxxx1234"), dob, gender, split_address, photo_link …
+ *   Only the name, the last four digits of `uid` and a holder key (name + date of birth + last four, which the
+ *   rider flow hashes into its duplicate token) are kept: Cashfree gives no DigiLocker account id. The photo,
+ *   address, XML link and the rest are dropped here. The DigiLocker API needs its own activation on the Cashfree
+ *   account (a 404 on create while other checks work).
+ *
  * Cashfree returns no expiry date: an active licence comes back with
  * activeConfirmed instead of validUntil, and verified licences are re-checked
  * every sellerVerification.fssaiRecheckDays (seller-verification-jobs.ts).
@@ -38,6 +51,10 @@ import { kycRequestJson, type KycHttpOptions } from "../http";
 import {
   KycConfigError,
   KycUnavailableError,
+  type DigilockerAadhaarOutcome,
+  type DigilockerAdapter,
+  type DigilockerSession,
+  type DigilockerSessionState,
   type KycAdapter,
   type ProviderOutcome,
   type SourceRecord,
@@ -213,29 +230,45 @@ export function parseCashfreeFssai(body: unknown): ProviderOutcome {
   return { kind: "found", record, providerRef };
 }
 
+/** The keys and, when the public key is set, the two-factor signature. Refuses a sandbox / production mix-up. */
+function cashfreeHeaders(config: CashfreeVerificationConfig): Record<string, string> {
+  // A sandbox answer must never verify a real document on gokesari.com, nor the test site call production.
+  const envProblem = cashfreeEnvProblem("verification");
+  if (envProblem) throw new KycConfigError("environment_mismatch", envProblem);
+
+  const headers: Record<string, string> = { "x-client-id": config.clientId, "x-client-secret": config.clientSecret };
+  if (config.publicKey) {
+    try {
+      headers["x-cf-signature"] = cashfreeSignature(config.clientId, config.publicKey);
+    } catch (error) {
+      throw new KycConfigError(
+        "not_configured",
+        `CASHFREE_VERIFICATION_PUBLIC_KEY could not be used (${error instanceof Error ? error.name : "error"}).`,
+      );
+    }
+  }
+  return headers;
+}
+
+function authHint(error: KycConfigError): KycConfigError {
+  if (error.code !== "auth_failed") return error;
+  const hint =
+    error.vendorCode === "ip_validation_failed"
+      ? "Whitelist this server's IP in Cashfree Secure ID → Developers → Two-Factor Authentication."
+      : "Check CASHFREE_VERIFICATION_CLIENT_ID / _CLIENT_SECRET (Secure ID keys, production), that this check is activated on the Cashfree Secure ID account, and the IP whitelist.";
+  return new KycConfigError("auth_failed", `${error.message} ${hint}`, error.vendorCode);
+}
+
 export function createCashfreeAdapter(config: CashfreeVerificationConfig, http: KycHttpOptions): KycAdapter {
   return {
     id: "cashfree",
+    digilocker: createCashfreeDigilocker(config, http),
     async verify(req: VerifyRequest): Promise<ProviderOutcome> {
       if (!(CASHFREE_DOC_TYPES as readonly string[]).includes(req.docType)) {
         return { kind: "unsupported", reason: "Cashfree has no check for this document." };
       }
 
-      // A sandbox answer must never verify a real document on gokesari.com, nor the test site call production.
-      const envProblem = cashfreeEnvProblem("verification");
-      if (envProblem) throw new KycConfigError("environment_mismatch", envProblem);
-
-      const headers: Record<string, string> = { "x-client-id": config.clientId, "x-client-secret": config.clientSecret };
-      if (config.publicKey) {
-        try {
-          headers["x-cf-signature"] = cashfreeSignature(config.clientId, config.publicKey);
-        } catch (error) {
-          throw new KycConfigError(
-            "not_configured",
-            `CASHFREE_VERIFICATION_PUBLIC_KEY could not be used (${error instanceof Error ? error.name : "error"}).`,
-          );
-        }
-      }
+      const headers = cashfreeHeaders(config);
 
       const name = nameForCashfree(req.extra.nameToMatch);
       const call =
@@ -261,14 +294,7 @@ export function createCashfreeAdapter(config: CashfreeVerificationConfig, http: 
           [400, 409, 422],
         );
       } catch (error) {
-        if (error instanceof KycConfigError && error.code === "auth_failed") {
-          const hint =
-            error.vendorCode === "ip_validation_failed"
-              ? "Whitelist this server's IP in Cashfree Secure ID → Developers → Two-Factor Authentication."
-              : "Check CASHFREE_VERIFICATION_CLIENT_ID / _CLIENT_SECRET (Secure ID keys, production), that this check is activated on the Cashfree Secure ID account, and the IP whitelist.";
-          throw new KycConfigError("auth_failed", `${error.message} ${hint}`, error.vendorCode);
-        }
-        throw error;
+        throw error instanceof KycConfigError ? authHint(error) : error;
       }
 
       if (response.status === 409) {
@@ -298,4 +324,151 @@ export function createCashfreeAdapter(config: CashfreeVerificationConfig, http: 
 function vendorCodeOf(body: unknown): string | null {
   const code = isObject(body) ? str(body.code) : null;
   return code && /^[A-Za-z][A-Za-z0-9_]{0,59}$/.test(code) ? code.toLowerCase() : null;
+}
+
+/* ------------------------------------------------ DigiLocker (delivery partners' Aadhaar) */
+
+/** Shown on DigiLocker's consent screen: letters, digits, spaces and underscores, at most 50 (else 400). */
+export const CASHFREE_DIGILOCKER_PURPOSE = "Delivery partner KYC";
+export const CASHFREE_DIGILOCKER_COMPANY = "GoKesari";
+/** Cashfree's DigiLocker link stops working 10 minutes after it is made. */
+export const CASHFREE_DIGILOCKER_URL_MS = 10 * 60_000;
+
+/** The verification_id of a DigiLocker session: our session id with Cashfree, derived from the attempt's key. */
+export function cashfreeDigilockerId(idempotencyKey: string): string {
+  return `gk-dl-${createHash("sha256").update(idempotencyKey).digest("hex").slice(0, 32)}`;
+}
+
+/** POST /verification/digilocker → `url` and `reference_id`. */
+export function parseCashfreeDigilockerCreate(body: unknown, verificationId: string, now = Date.now()): DigilockerSession {
+  if (!isObject(body)) throw new KycConfigError("unexpected_response", "Cashfree DigiLocker answered without a JSON object.");
+  const url = str(body.url);
+  if (!url || !/^https:\/\//.test(url)) throw new KycConfigError("unexpected_response", "Cashfree DigiLocker answer had no https link.");
+  return {
+    sessionId: str(body.verification_id) ?? verificationId,
+    authorizationUrl: url,
+    providerRef: str(body.reference_id),
+    expiresAtMs: now + CASHFREE_DIGILOCKER_URL_MS,
+  };
+}
+
+const CASHFREE_DIGILOCKER_STATUS: Record<string, DigilockerSessionState["status"]> = {
+  PENDING: "created",
+  AUTHENTICATED: "succeeded",
+  EXPIRED: "expired",
+  CONSENT_DENIED: "failed",
+};
+
+/** GET /verification/digilocker → where the session stands and which documents were consented (lower-case). */
+export function parseCashfreeDigilockerStatus(body: unknown): DigilockerSessionState {
+  if (!isObject(body)) throw new KycConfigError("unexpected_response", "Cashfree DigiLocker status answered without a JSON object.");
+  const raw = str(body.status)?.toUpperCase() ?? "";
+  const status = CASHFREE_DIGILOCKER_STATUS[raw];
+  if (!status) throw new KycConfigError("unexpected_response", `Cashfree DigiLocker status "${maskNumbers(raw || "(none)")}" is not one this code knows.`);
+  const consent = Array.isArray(body.document_consent) ? body.document_consent : [];
+  const documentsConsented = status === "succeeded" ? consent.map(str).filter((d): d is string => Boolean(d)).map((d) => d.toLowerCase()) : [];
+  return { status, documentsConsented, providerRef: str(body.reference_id) };
+}
+
+/** The last four digits of a masked `uid` ("xxxxxxxx1234", "XXXX-XXXX-1234"); null when it isn't one. */
+function last4Of(uid: string | null): string | null {
+  const m = uid?.replace(/[\s-]/g, "").match(/^[xX*]{8}(\d{4})$/);
+  return m ? m[1] : null;
+}
+
+/** A holder key for the duplicate check: the same Aadhaar gives the same name, date of birth and last four. */
+function holderKey(name: string | null, dob: string | null, last4: string | null): string | null {
+  if (!name || !dob || !last4) return null;
+  return `cashfree:${name.toLowerCase().replace(/[^a-z]/g, "")}:${dob.replace(/[^0-9]/g, "")}:${last4}`;
+}
+
+/** GET /verification/digilocker/document/AADHAAR → name, last four and holder key. Nothing else is kept. */
+export function parseCashfreeDigilockerAadhaar(body: unknown): DigilockerAadhaarOutcome {
+  if (!isObject(body)) throw new KycConfigError("unexpected_response", "Cashfree DigiLocker Aadhaar answered without a JSON object.");
+  const providerRef = str(body.reference_id);
+  const status = str(body.status)?.toUpperCase() ?? null;
+  if (status === "AADHAAR_NOT_LINKED") return { kind: "not_shared", reason: "not_in_digilocker", providerRef };
+  if (status !== "SUCCESS") {
+    throw new KycConfigError("unexpected_response", `Cashfree DigiLocker Aadhaar status "${maskNumbers(status ?? "(none)")}" is not SUCCESS.`);
+  }
+  const name = str(body.name);
+  const last4 = last4Of(str(body.uid));
+  return { kind: "found", name, last4, holderId: holderKey(name, str(body.dob), last4), providerRef };
+}
+
+/** Cashfree's 400 codes that mean the session can't give the document any more. */
+const SESSION_UNUSABLE_CODES = new Set(["url_expired", "session_expired", "consent_not_granted"]);
+
+export function createCashfreeDigilocker(config: CashfreeVerificationConfig, http: KycHttpOptions): DigilockerAdapter {
+  const base = `${cashfreeVerificationApiBase(config.env)}/digilocker`;
+
+  async function call(method: "GET" | "POST", url: string, body: unknown, key: string) {
+    try {
+      return await kycRequestJson(method, url, cashfreeHeaders(config), body, key, http, [202, 400, 404, 409, 422]);
+    } catch (error) {
+      throw error instanceof KycConfigError ? authHint(error) : error;
+    }
+  }
+
+  function refuse(label: string, response: { status: number; body: unknown }): never {
+    if (response.status === 422) {
+      throw new KycConfigError(
+        "not_configured",
+        `Cashfree refused ${label} (${describeError(response.status, response.body)}); top up the Secure ID balance in the Cashfree dashboard.`,
+        vendorCodeOf(response.body),
+      );
+    }
+    if (response.status === 400) {
+      throw new KycConfigError("bad_request", `Cashfree refused ${label} (${describeError(response.status, response.body)}).`, vendorCodeOf(response.body));
+    }
+    throw new KycConfigError("unexpected_response", `Cashfree ${label} answered ${describeError(response.status, response.body)}.`);
+  }
+
+  return {
+    async startSession(request, idempotencyKey) {
+      const verificationId = cashfreeDigilockerId(idempotencyKey);
+      const response = await call(
+        "POST",
+        base,
+        {
+          verification_id: verificationId,
+          document_requested: ["AADHAAR"],
+          redirect_url: request.redirectUrl,
+          user_flow: "signup",
+          purpose: CASHFREE_DIGILOCKER_PURPOSE,
+          company_name: CASHFREE_DIGILOCKER_COMPANY,
+        },
+        idempotencyKey,
+      );
+      if (response.status === 404) {
+        throw new KycConfigError("not_configured", "Cashfree has no DigiLocker on this account (HTTP 404): ask Cashfree support to activate the DigiLocker API.");
+      }
+      if (response.status === 409) {
+        throw new KycUnavailableError("vendor_error", `Cashfree already has this DigiLocker session (${describeError(response.status, response.body)}).`);
+      }
+      if (response.status < 200 || response.status >= 300) refuse("the DigiLocker link", response);
+      return parseCashfreeDigilockerCreate(response.body, verificationId);
+    },
+
+    async sessionStatus(sessionId) {
+      const response = await call("GET", `${base}?verification_id=${encodeURIComponent(sessionId)}`, null, `dl-status:${sessionId}`);
+      if (response.status === 404) return null;
+      if (response.status < 200 || response.status >= 300) refuse("the DigiLocker status", response);
+      return parseCashfreeDigilockerStatus(response.body);
+    },
+
+    async fetchAadhaar(sessionId) {
+      const response = await call("GET", `${base}/document/AADHAAR?verification_id=${encodeURIComponent(sessionId)}`, null, `dl-aadhaar:${sessionId}`);
+      if (response.status === 202) {
+        throw new KycUnavailableError("source_down", "Cashfree is still fetching the Aadhaar from DigiLocker; checked again shortly.");
+      }
+      if (response.status === 404) return { kind: "session_unusable", providerRef: null };
+      if (response.status === 400) {
+        const code = vendorCodeOf(response.body);
+        if (code && SESSION_UNUSABLE_CODES.has(code)) return { kind: "session_unusable", providerRef: null };
+      }
+      if (response.status < 200 || response.status >= 300) refuse("the DigiLocker Aadhaar", response);
+      return parseCashfreeDigilockerAadhaar(response.body);
+    },
+  };
 }

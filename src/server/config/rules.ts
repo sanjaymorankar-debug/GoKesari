@@ -773,7 +773,9 @@ export const RULES = {
       /**
        * Documents besides FSSAI that Cashfree Secure ID checks instead of KYC_PROVIDER's vendor (Sandbox.co.in)
        * (owner, 12-Dec-2026: move KYC to Cashfree). Each needs that check activated on the Cashfree account and the
-       * Cashfree Verification keys set; without the keys the document stays with KYC_PROVIDER. [] = all Sandbox.
+       * Cashfree Verification keys set; without the keys the document waits for an admin (pending,
+       * config_not_configured), never Sandbox. Owner 23-Dec-2026: "all checks to Cashfree", so the default is all
+       * three. [] = all Sandbox.
        */
       cashfreeDocTypes: z.array(z.enum(["PAN", "GSTIN", "UDYAM"])).max(3),
       /** Cashfree gives no FSSAI expiry date: re-check a verified licence this often so a lapse shows up. */
@@ -810,7 +812,7 @@ export const RULES = {
       consistencyAutoApprove: 80,
       gstRecheckDays: 30,
       fssaiProvider: "cashfree",
-      cashfreeDocTypes: [],
+      cashfreeDocTypes: ["PAN", "GSTIN", "UDYAM"],
       fssaiRecheckDays: 7,
       expiryWarningDays: 30,
       pendingRetryMinutes: 15,
@@ -2432,7 +2434,7 @@ export const RULES = {
   /* >>> gig worker flow (docs/gig-worker-2026-10) */
   riderVerification: {
     description:
-      "Delivery partner verification (gig worker flow, docs/gig-worker-2026-10). gateAvailability — on: a partner can switch to Active or Ready only once their PAN and Aadhaar are Verified and, with requirePoliceVerification, their police verification form and, with requireCharacterCertificate, their character certificate are Approved (owner, 01-Dec-2026: both off — a partner may upload them but they are not needed; turn either on to require it again), unless an admin overrides it for that partner; off: approved partners go online as before. maxDocumentBytes — largest police verification form or character certificate (PDF, JPG or PNG). aadhaarOtpMaxAttempts — wrong Aadhaar OTPs before the partner must ask for a new one (legacy OTP method only). aadhaarMethod — \"digilocker\": the partner shares their Aadhaar from DigiLocker (signs in there with an Aadhaar OTP); \"okyc_legacy\": the old OTP check (offline e-KYC), which Sandbox.co.in has discontinued — keep it only for a vendor that still offers it. Checks already Verified stay valid either way. digilockerProvider — \"kyc_provider\": DigiLocker through KYC_PROVIDER (Sandbox.co.in; Gridlines has none, so the check waits for an admin); \"mock\": a local fake DigiLocker page with Approve / Deny / Expire buttons, for test.gokesari.com and local work (refused on gokesari.com).",
+      "Delivery partner verification (gig worker flow, docs/gig-worker-2026-10). gateAvailability — on: a partner can switch to Active or Ready only once their PAN and Aadhaar are Verified and, with requirePoliceVerification, their police verification form and, with requireCharacterCertificate, their character certificate are Approved (owner, 01-Dec-2026: both off — a partner may upload them but they are not needed; turn either on to require it again), unless an admin overrides it for that partner; off: approved partners go online as before. maxDocumentBytes — largest police verification form or character certificate (PDF, JPG or PNG). aadhaarOtpMaxAttempts — wrong Aadhaar OTPs before the partner must ask for a new one (legacy OTP method only). aadhaarMethod — \"digilocker\": the partner shares their Aadhaar from DigiLocker (signs in there with an Aadhaar OTP); \"okyc_legacy\": the old OTP check (offline e-KYC), which Sandbox.co.in has discontinued — keep it only for a vendor that still offers it. Checks already Verified stay valid either way. digilockerProvider — \"cashfree\" (default, owner 23-Dec-2026: KYC through Cashfree only): DigiLocker through Cashfree's DigiLocker API with the Cashfree Verification keys (no keys, or DigiLocker not activated on the Cashfree account: the check waits for an admin); \"kyc_provider\": DigiLocker through KYC_PROVIDER (Sandbox.co.in; Gridlines has none, so the check waits for an admin); \"mock\": a local fake DigiLocker page with Approve / Deny / Expire buttons, for test.gokesari.com and local work (refused on gokesari.com).",
     schema: z.object({
       gateAvailability: z.boolean(),
       requirePoliceVerification: z.boolean(),
@@ -2440,7 +2442,7 @@ export const RULES = {
       maxDocumentBytes: int(100_000, 20_000_000),
       aadhaarOtpMaxAttempts: int(1, 10),
       aadhaarMethod: z.enum(["digilocker", "okyc_legacy"]),
-      digilockerProvider: z.enum(["kyc_provider", "mock"]),
+      digilockerProvider: z.enum(["cashfree", "kyc_provider", "mock"]),
     }),
     defaults: {
       gateAvailability: true,
@@ -2449,24 +2451,24 @@ export const RULES = {
       maxDocumentBytes: 5_000_000,
       aadhaarOtpMaxAttempts: 3,
       aadhaarMethod: "digilocker",
-      digilockerProvider: "kyc_provider",
+      digilockerProvider: "cashfree",
     },
   },
   /* >>> identity verification (docs/identity-verification-2026-11) */
   identityVerification: {
     description:
-      "One-time identity verification of customers and shop owners, used only while its switch is on (Admin → Identity verification: identity_verification_customers_enabled for customers, identity_verification_shop_owners_enabled for shop owners). LEGAL ADVICE IS PENDING: Aadhaar may be used only voluntarily and only through a licensed KYC provider (GoKesari has no UIDAI licence) — confirm the wording, the retention period and the gates with a lawyer before turning either switch on at gokesari.com. allowedMethods — \"aadhaar_or_alternative\" (default): Aadhaar by DigiLocker is offered first and PAN is always offered instead; \"aadhaar_only\": only Aadhaar by DigiLocker (the voluntary-use requirement makes this risky; keep the default unless a lawyer says otherwise). sellerGraceDays — days an existing shop owner has, from when they are first asked, before their shops stop accepting new orders (orders already taken are unaffected). nameMatchThreshold — 0–100: at or above it the verified name counts as the account's (customers) or the shop owner's / registered name (shop owners); below it the check waits for an admin in Admin → Identity verification. provider — \"kyc_provider\": KYC_PROVIDER's adapter (Sandbox.co.in: DigiLocker Aadhaar and PAN); \"mock\": a local fake DigiLocker page and fake PAN answers, refused on gokesari.com. Off production (test.gokesari.com, local work) the mock is always used, whatever this says, so no real Aadhaar is ever checked there.",
+      "One-time identity verification of customers and shop owners, used only while its switch is on (Admin → Identity verification: identity_verification_customers_enabled for customers, identity_verification_shop_owners_enabled for shop owners). LEGAL ADVICE IS PENDING: Aadhaar may be used only voluntarily and only through a licensed KYC provider (GoKesari has no UIDAI licence) — confirm the wording, the retention period and the gates with a lawyer before turning either switch on at gokesari.com. allowedMethods — \"aadhaar_or_alternative\" (default): Aadhaar by DigiLocker is offered first and PAN is always offered instead; \"aadhaar_only\": only Aadhaar by DigiLocker (the voluntary-use requirement makes this risky; keep the default unless a lawyer says otherwise). sellerGraceDays — days an existing shop owner has, from when they are first asked, before their shops stop accepting new orders (orders already taken are unaffected). nameMatchThreshold — 0–100: at or above it the verified name counts as the account's (customers) or the shop owner's / registered name (shop owners); below it the check waits for an admin in Admin → Identity verification. provider — \"cashfree\" (default, owner 23-Dec-2026: all checks to Cashfree): Cashfree's DigiLocker Aadhaar and Cashfree PAN; \"kyc_provider\": KYC_PROVIDER's adapter (Sandbox.co.in: DigiLocker Aadhaar and PAN); \"mock\": a local fake DigiLocker page and fake PAN answers, refused on gokesari.com. Off production (test.gokesari.com, local work) the mock is always used, whatever this says, so no real Aadhaar is ever checked there.",
     schema: z.object({
       allowedMethods: z.enum(["aadhaar_or_alternative", "aadhaar_only"]),
       sellerGraceDays: int(0, 365),
       nameMatchThreshold: int(50, 100),
-      provider: z.enum(["kyc_provider", "mock"]),
+      provider: z.enum(["cashfree", "kyc_provider", "mock"]),
     }),
     defaults: {
       allowedMethods: "aadhaar_or_alternative",
       sellerGraceDays: 30,
       nameMatchThreshold: 80,
-      provider: "kyc_provider",
+      provider: "cashfree",
     },
   },
   /* <<< identity verification */

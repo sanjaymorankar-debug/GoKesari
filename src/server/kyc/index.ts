@@ -102,10 +102,21 @@ export async function adapterFor(docType: SellerDocType): Promise<KycAdapter> {
       docType === "FSSAI"
         ? rule.fssaiProvider === "cashfree"
         : (rule.cashfreeDocTypes as readonly string[]).includes(docType);
-    const config = wantsCashfree ? cashfreeVerificationConfig() : null;
-    if (config) return createCashfreeAdapter(config, httpOptions());
+    if (wantsCashfree) {
+      // Owner 23-Dec-2026: all checks through Cashfree. No keys → the document waits for an admin, never another vendor.
+      const config = cashfreeVerificationConfig();
+      if (!config) throw new KycConfigError("not_configured", "CASHFREE_VERIFICATION_CLIENT_ID / _CLIENT_SECRET are not set on this site.");
+      return createCashfreeAdapter(config, httpOptions());
+    }
   }
   return getKycAdapter();
+}
+
+/** The Cashfree adapter with this site's Verification keys; not_configured when they are not set. */
+function cashfreeAdapterOrThrow(): KycAdapter {
+  const config = cashfreeVerificationConfig();
+  if (!config) throw new KycConfigError("not_configured", "CASHFREE_VERIFICATION_CLIENT_ID / _CLIENT_SECRET are not set on this site.");
+  return createCashfreeAdapter(config, httpOptions());
 }
 
 let digilockerOverride: DigilockerAdapter | null = null;
@@ -117,13 +128,19 @@ export function setDigilockerAdapterForTests(adapter: DigilockerAdapter | null):
 
 /**
  * The DigiLocker half for the rider Aadhaar check. `source` is rule
- * riderVerification.digilockerProvider: "kyc_provider" uses KYC_PROVIDER's
- * adapter (Sandbox.co.in has DigiLocker; Gridlines has none → null, the check
- * waits for an admin); "mock" uses the local fake consent page — refused on
- * gokesari.com, so a test setting can't leak into production.
+ * riderVerification.digilockerProvider: "cashfree" (default since 23-Dec-2026)
+ * uses Cashfree's DigiLocker API with the Verification Suite keys (keys not set
+ * → null, the check waits for an admin); "kyc_provider" uses KYC_PROVIDER's
+ * adapter (Sandbox.co.in has DigiLocker; Gridlines has none → null); "mock"
+ * uses the local fake consent page — refused on gokesari.com, so a test
+ * setting can't leak into production.
  */
-export function getDigilockerAdapter(source: "kyc_provider" | "mock"): { providerId: KycProviderId; adapter: DigilockerAdapter | null } {
-  if (digilockerOverride) return { providerId: getEnv().KYC_PROVIDER, adapter: digilockerOverride };
+export function getDigilockerAdapter(source: "cashfree" | "kyc_provider" | "mock"): { providerId: KycProviderId; adapter: DigilockerAdapter | null } {
+  if (digilockerOverride) return { providerId: source === "cashfree" ? "cashfree" : getEnv().KYC_PROVIDER, adapter: digilockerOverride };
+  if (source === "cashfree") {
+    const config = cashfreeVerificationConfig();
+    return { providerId: "cashfree", adapter: config ? createCashfreeAdapter(config, httpOptions()).digilocker ?? null : null };
+  }
   if (source === "mock") {
     if (isProductionSite()) {
       throw new KycConfigError("environment_mismatch", "The DigiLocker mock is not allowed on the production site.");
@@ -166,11 +183,18 @@ export async function verifyDocument(
    * docs/identity-verification-2026-11: "mock" checks with the in-process mock whatever KYC_PROVIDER says
    * (the identity check off production never calls a real vendor). Tests' setKycAdapterForTests still wins.
    */
-  options: { source?: "kyc_provider" | "mock" } = {},
+  options: { source?: "cashfree" | "kyc_provider" | "mock" } = {},
 ): Promise<VerifyDocumentResult> {
-  let providerId: KycProviderId = options.source === "mock" ? "mock" : getEnv().KYC_PROVIDER;
+  let providerId: KycProviderId = options.source === "mock" ? "mock" : options.source === "cashfree" ? "cashfree" : getEnv().KYC_PROVIDER;
   try {
-    const adapter = options.source === "mock" && !adapterOverride ? createMockAdapter() : await adapterFor(docType);
+    const adapter =
+      adapterOverride
+        ? await adapterFor(docType)
+        : options.source === "mock"
+          ? createMockAdapter()
+          : options.source === "cashfree"
+            ? cashfreeAdapterOrThrow()
+            : await adapterFor(docType);
     providerId = adapter.id;
     const outcome = await adapter.verify({ docType, number, extra, idempotencyKey });
     const { status, errorCode } = statusFromOutcome(outcome);
