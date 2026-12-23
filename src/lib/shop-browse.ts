@@ -106,6 +106,8 @@ export interface BrowseIndexRow {
   loose?: boolean;
   /** The sizes a pack listing sells ("500 g", "1 kg"): its name carries none, the size filter still finds it. */
   packLabels?: readonly string[];
+  /** The product's Hindi / Marathi names and search words, for ranking a search. */
+  searchText?: string | null;
 }
 
 export interface Facet {
@@ -139,7 +141,8 @@ const collator = new Intl.Collator("en-IN", { numeric: true, sensitivity: "base"
  * Applies the filters to a shop's listings (already narrowed by the search, in the shop's own
  * order: category, then name) and says which filters can narrow them further.
  */
-export function browseProducts(rows: readonly BrowseIndexRow[], f: BrowseFilters): BrowseResult {
+export function browseProducts(listed: readonly BrowseIndexRow[], f: BrowseFilters, search: string | null = f.q): BrowseResult {
+  const rows = search ? rankSearch(listed, search) : listed;
   const words = rows.map((r) => {
     const t = nameTokens(r.name);
     for (const label of r.packLabels ?? []) t.sizes.set(label.replace(" ", "").toLowerCase(), label);
@@ -182,6 +185,33 @@ export function browseProducts(rows: readonly BrowseIndexRow[], f: BrowseFilters
       offer: without("offer").filter((x) => x.r.percentOff > 0).length,
     },
   };
+}
+
+/**
+ * The search also matches a product's category, so "sugar" found all of "Sugar, Salt & Sweeteners" —
+ * and showed salt first (owner, 24 Dec 2026). Products named for the search now come first. One found
+ * only by its category stays, after them, unless its own name says it is another of the goods that
+ * category lists: "Salt Tata" is not sugar; "Red Label" in "Tea & Coffee" may well be tea.
+ */
+export function rankSearch(rows: readonly BrowseIndexRow[], search: string): BrowseIndexRow[] {
+  const words = search.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 6);
+  const named: BrowseIndexRow[] = [];
+  const byCategory: BrowseIndexRow[] = [];
+  for (const r of rows) {
+    const own = `${r.name} ${r.searchText ?? ""}`.toLowerCase();
+    const category = r.categoryName.toLowerCase();
+    // A word found in neither (the brand's or the shop's name) says nothing about the category.
+    const only = words.filter((w) => !own.includes(w) && category.includes(w));
+    if (only.length === 0) {
+      named.push(r);
+      continue;
+    }
+    const goods = category.split(/[,&/]|\band\b/).map((g) => g.trim()).filter(Boolean);
+    const others = goods.filter((g) => !only.some((w) => g.includes(w))).flatMap((g) => g.match(/[\p{L}\p{M}]{3,}/gu) ?? []);
+    const ownWords = new Set(own.match(/[\p{L}\p{M}]+/gu) ?? []);
+    if (!others.some((g) => ownWords.has(g) || ownWords.has(g.replace(/s$/, "")))) byCategory.push(r);
+  }
+  return [...named, ...byCategory];
 }
 
 const countFacets = (values: string[]): Facet[] =>
