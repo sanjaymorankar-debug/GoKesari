@@ -112,13 +112,21 @@ describe("food pack sizes", () => {
     expect(item).toMatchObject({ productNameSnapshot: "Besan Ladoo (1 L)", unitPricePaise: 30000, mrpPaise: 35000 });
   });
 
-  it("is refused for a shop that does not sell food", async () => {
+  it("works for a shop that does not sell food too (every shop type, owner 24-Dec-2026)", async () => {
     const owner = await createUser({ role: "SHOP_OWNER" });
-    const shop = await createShop(owner.id, { shopType: "HARDWARE_STORE", latitude: 0, longitude: 0 });
-    const category = await createCategory({ department: "HARDWARE_STORE", name: "Tools" });
-    const hammer = await createProduct(category.id, { name: "Hammer" });
-    const sp = await createShopProduct(shop.id, hammer.id);
-    await expect(setListingPacks(shop.id, sp.id, all3([100, 200, 300]), owner)).rejects.toThrow(/food shops/);
+    const shop = await createShop(owner.id, { shopType: "GENERAL_TRADING", latitude: 0, longitude: 0 });
+    const category = await createCategory({ department: "GENERAL_TRADING", name: "Puja" });
+    const camphor = await createProduct(category.id, { name: "Bhimseni Camphor" });
+    const sp = await createShopProduct(shop.id, camphor.id);
+    const packs = await setListingPacks(shop.id, sp.id, [
+      { grams: 100, pricePaise: 5000, inStock: true },
+      { grams: 500, pricePaise: 130000, inStock: true },
+    ], owner);
+    expect(packs?.map((p) => p.key)).toEqual(["100g", "500g"]);
+    const { user } = await createUserWithWallet({ balancePaise: 500_000 });
+    await addToCart(user.id, sp.id, 1, "500g");
+    const cart = await getCart(user.id);
+    expect(cart.groups[0].lines[0]).toMatchObject({ packKey: "500g", lineTotalPaise: 130000 });
   });
 
   it("leaves ordinary listings as they were", async () => {

@@ -85,12 +85,9 @@ export function StockEditor({
   needsHref,
   productsHref,
   mrpOptional = false,
-  foodShop = false,
 }: {
   /** docs/ux-audit-2026-11 (B): the MRP may be left empty (it goes to the admin MRP queue). */
   mrpOptional?: boolean;
-  /** docs/food-pack-sizes-2026-12: a food shop may sell a product in 250 g / 500 g / 1 kg packs. */
-  foodShop?: boolean;
   shopId: string;
   rows: ListingRow[];
   mode: "setup" | "manage";
@@ -830,7 +827,7 @@ export function StockEditor({
                     setOriginFor(r.shopProductId);
                   }}
                   onPacks={
-                    foodShop && !r.packOptions
+                    !r.packOptions
                       ? () => {
                           setMenuFor(null);
                           setPackEditorFor(r.shopProductId);
