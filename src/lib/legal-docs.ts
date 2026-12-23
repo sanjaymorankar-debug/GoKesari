@@ -6,8 +6,14 @@
  * adding a policy page only means adding one entry here plus the route.
  */
 
-/** 24 Oct 2026: Privacy Policy section 2 (location data), search history and app notifications; Cookie Policy lists every cookie and browser-storage item. */
-export const CURRENT_POLICY_VERSION = "2026-10-24";
+/**
+ * 23 Dec 2026: Privacy Policy covers the app, one-time-code sign-in, voice search, uploads, Health records
+ * (section 7, kept 3 years), delivery partners (section 8), Cashfree as the only verification partner, delivery
+ * companies, SMS / email services and the AI service (docs/play-store-2026-12).
+ * 24 Oct 2026: Privacy Policy section 2 (location data), search history and app notifications; Cookie Policy lists
+ * every cookie and browser-storage item.
+ */
+export const CURRENT_POLICY_VERSION = "2026-12-23";
 
 /**
  * Placeholders that MUST be replaced with real, verified details before this
