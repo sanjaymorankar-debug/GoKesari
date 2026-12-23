@@ -89,19 +89,40 @@ export function getKycAdapter(): KycAdapter {
 }
 
 /**
- * FSSAI goes to Cashfree (rule sellerVerification.fssaiProvider) because
- * KYC_PROVIDER's vendor (Sandbox.co.in) has no FSSAI lookup. Not with the mock
- * (local work and tests keep its FSSAI scenarios), and only once the
- * Cashfree Verification keys are set: until then FSSAI stays with the main
- * vendor, i.e. manual review, as before.
+ * Which vendor checks a document. FSSAI goes to Cashfree (rule sellerVerification.fssaiProvider) because
+ * Sandbox.co.in has no FSSAI lookup; PAN, GSTIN and Udyam go to Cashfree when listed in
+ * sellerVerification.cashfreeDocTypes (owner, 12-Dec-2026). Not with the mock (local work and tests keep its
+ * scenarios), and only once the Cashfree Verification keys are set: until then the document stays with
+ * KYC_PROVIDER's vendor (for FSSAI that means manual review, as before).
  */
-async function adapterFor(docType: SellerDocType): Promise<KycAdapter> {
-  if (docType === "FSSAI" && !adapterOverride && getEnv().KYC_PROVIDER !== "mock") {
+export async function adapterFor(docType: SellerDocType): Promise<KycAdapter> {
+  if (!adapterOverride && getEnv().KYC_PROVIDER !== "mock") {
     const rule = await getRule("sellerVerification");
-    const config = rule.fssaiProvider === "cashfree" ? cashfreeVerificationConfig() : null;
-    if (config) return createCashfreeAdapter(config, httpOptions());
+    const wantsCashfree =
+      docType === "FSSAI"
+        ? rule.fssaiProvider === "cashfree"
+        : (rule.cashfreeDocTypes as readonly string[]).includes(docType);
+    if (wantsCashfree) {
+      // Owner 23-Dec-2026: all checks through Cashfree. No keys → the document waits for an admin, never another vendor.
+      const config = cashfreeVerificationConfig();
+      if (!config) throw new KycConfigError("not_configured", "CASHFREE_VERIFICATION_CLIENT_ID / _CLIENT_SECRET are not set on this site.");
+      return createCashfreeAdapter(config, httpOptions());
+    }
   }
   return getKycAdapter();
+}
+
+/** FSSAI checks on hold: rule sellerVerification.fssaiProvider "off" (tests' adapter override still checks). */
+export async function fssaiCheckOnHold(): Promise<boolean> {
+  if (adapterOverride) return false;
+  return (await getRule("sellerVerification")).fssaiProvider === "off";
+}
+
+/** The Cashfree adapter with this site's Verification keys; not_configured when they are not set. */
+function cashfreeAdapterOrThrow(): KycAdapter {
+  const config = cashfreeVerificationConfig();
+  if (!config) throw new KycConfigError("not_configured", "CASHFREE_VERIFICATION_CLIENT_ID / _CLIENT_SECRET are not set on this site.");
+  return createCashfreeAdapter(config, httpOptions());
 }
 
 let digilockerOverride: DigilockerAdapter | null = null;
@@ -113,13 +134,19 @@ export function setDigilockerAdapterForTests(adapter: DigilockerAdapter | null):
 
 /**
  * The DigiLocker half for the rider Aadhaar check. `source` is rule
- * riderVerification.digilockerProvider: "kyc_provider" uses KYC_PROVIDER's
- * adapter (Sandbox.co.in has DigiLocker; Gridlines has none → null, the check
- * waits for an admin); "mock" uses the local fake consent page — refused on
- * gokesari.com, so a test setting can't leak into production.
+ * riderVerification.digilockerProvider: "cashfree" (default since 23-Dec-2026)
+ * uses Cashfree's DigiLocker API with the Verification Suite keys (keys not set
+ * → null, the check waits for an admin); "kyc_provider" uses KYC_PROVIDER's
+ * adapter (Sandbox.co.in has DigiLocker; Gridlines has none → null); "mock"
+ * uses the local fake consent page — refused on gokesari.com, so a test
+ * setting can't leak into production.
  */
-export function getDigilockerAdapter(source: "kyc_provider" | "mock"): { providerId: KycProviderId; adapter: DigilockerAdapter | null } {
-  if (digilockerOverride) return { providerId: getEnv().KYC_PROVIDER, adapter: digilockerOverride };
+export function getDigilockerAdapter(source: "cashfree" | "kyc_provider" | "mock"): { providerId: KycProviderId; adapter: DigilockerAdapter | null } {
+  if (digilockerOverride) return { providerId: source === "cashfree" ? "cashfree" : getEnv().KYC_PROVIDER, adapter: digilockerOverride };
+  if (source === "cashfree") {
+    const config = cashfreeVerificationConfig();
+    return { providerId: "cashfree", adapter: config ? createCashfreeAdapter(config, httpOptions()).digilocker ?? null : null };
+  }
   if (source === "mock") {
     if (isProductionSite()) {
       throw new KycConfigError("environment_mismatch", "The DigiLocker mock is not allowed on the production site.");
@@ -162,11 +189,22 @@ export async function verifyDocument(
    * docs/identity-verification-2026-11: "mock" checks with the in-process mock whatever KYC_PROVIDER says
    * (the identity check off production never calls a real vendor). Tests' setKycAdapterForTests still wins.
    */
-  options: { source?: "kyc_provider" | "mock" } = {},
+  options: { source?: "cashfree" | "kyc_provider" | "mock" } = {},
 ): Promise<VerifyDocumentResult> {
-  let providerId: KycProviderId = options.source === "mock" ? "mock" : getEnv().KYC_PROVIDER;
+  let providerId: KycProviderId = options.source === "mock" ? "mock" : options.source === "cashfree" ? "cashfree" : getEnv().KYC_PROVIDER;
+  if (docType === "FSSAI" && (await fssaiCheckOnHold())) {
+    // Owner, 23-Dec-2026: FSSAI on hold (rule sellerVerification.fssaiProvider "off"). No vendor call; an admin decides.
+    return { status: "MANUAL_REVIEW", matchedName: null, rawRef: null, validUntil: null, providerId, record: null, errorCode: "fssai_check_on_hold" };
+  }
   try {
-    const adapter = options.source === "mock" && !adapterOverride ? createMockAdapter() : await adapterFor(docType);
+    const adapter =
+      adapterOverride
+        ? await adapterFor(docType)
+        : options.source === "mock"
+          ? createMockAdapter()
+          : options.source === "cashfree"
+            ? cashfreeAdapterOrThrow()
+            : await adapterFor(docType);
     providerId = adapter.id;
     const outcome = await adapter.verify({ docType, number, extra, idempotencyKey });
     const { status, errorCode } = statusFromOutcome(outcome);
@@ -190,7 +228,7 @@ export async function verifyDocument(
       // environment needs an admin to fix settings, then a re-check.
       const status = error.code === "unexpected_response" ? "MANUAL_REVIEW" : "PENDING";
       console.error(`[kyc] ${providerId} ${docType}: ${error.code} — ${error.message}`);
-      return { ...base, status, errorCode: `config_${error.code}` };
+      return { ...base, status, errorCode: `config_${error.code}${error.vendorCode ? `:${error.vendorCode}` : ""}` };
     }
     throw error;
   }

@@ -12,16 +12,20 @@ export default function PrivacyPolicyPage() {
         This Privacy Policy explains what personal data {LEGAL_ENTITY.legalName} (&quot;the
         Platform&quot;, &quot;we&quot;, &quot;us&quot;) collects when you use this website, why we
         collect it, how it is used and stored, who it is shared with, and the
-        rights you have over it. It is written to align with the Digital
-        Personal Data Protection Act, 2023 (DPDPA) and the Information
-        Technology Act, 2000 and its rules.
+        rights you have over it. It covers this website and the GoKesari app
+        for Android and iPhone, which show the same service. It is written to
+        align with the Digital Personal Data Protection Act, 2023 (DPDPA) and
+        the Information Technology Act, 2000 and its rules.
       </p>
 
       <h2>1. What we collect</h2>
       <ul>
         <li>
-          <strong>Account data</strong> — name, email address, and profile
-          photo, provided by Google when you sign in with Google OAuth. We do
+          <strong>Account data</strong> — your name, email address and
+          mobile number. You sign in with a one-time code we send to your
+          email or by SMS; we store only a scrambled (hashed) form of the
+          code until it is used or expires. If you sign in with Google,
+          Google gives us your name, email address and profile photo; we do
           not receive or store your Google password.
         </li>
         <li>
@@ -71,6 +75,31 @@ export default function PrivacyPolicyPage() {
           same phone gets a new token, when someone else signs in to the app
           on that phone, or when more phones are registered to your account
           than we allow.
+        </li>
+        <li>
+          <strong>Voice search</strong> — when you tap the microphone, the
+          speech recogniser built into your phone or browser (Google on
+          Android and Chrome, Apple on iPhone and Safari) turns what you say
+          into text. We receive only that text, as if you had typed it; we
+          never receive or store a recording of your voice.
+        </li>
+        <li>
+          <strong>Photos and documents you upload</strong> — for example a
+          profile photo, photos of the products a shop sells, a prescription
+          or medical report, or a document asked for during registration.
+          We store them on our own server and show them only to the people
+          they are meant for (section 5).
+        </li>
+        <li>
+          <strong>Health records (optional)</strong> — if you use GoKesari
+          Health: the health profile you fill in, family members you add,
+          appointments, consultation notes and prescriptions written by your
+          doctor, and the reports you upload. See section 7.
+        </li>
+        <li>
+          <strong>Delivery partner data</strong> — if you deliver for
+          GoKesari: identity and vehicle details, documents and bank details
+          for your payouts. See section 8.
         </li>
         <li>
           <strong>Usage and device data</strong> — pages visited, actions
@@ -142,6 +171,13 @@ export default function PrivacyPolicyPage() {
       <ul>
         <li>To create and secure your account and authenticate sign-in.</li>
         <li>To process orders, deliveries, subscriptions, and payments.</li>
+        <li>
+          To book doctor appointments and home-care visits and to let you
+          keep your health records, if you use GoKesari Health.
+        </li>
+        <li>
+          To verify shops and delivery partners and to pay them.
+        </li>
         <li>To operate the wallet and voucher features you choose to use.</li>
         <li>
           To show your recent searches and the searches that are trending.
@@ -171,6 +207,28 @@ export default function PrivacyPolicyPage() {
           the payment details you provide directly to it.
         </li>
         <li>
+          <strong>Cashfree</strong> (verification) — to check the documents
+          of shops and delivery partners against the government record and
+          to confirm the bank account a payout goes to (sections 6 and 8).
+        </li>
+        <li>
+          <strong>Delivery companies</strong> (such as Shiprocket, Borzo,
+          Shadowfax and Pico Xpress) — when one of them delivers your order:
+          your name, phone number, delivery address and its map pin, and the
+          parcel&apos;s details, so they can pick it up and deliver it.
+        </li>
+        <li>
+          <strong>SMS and email services</strong> — your mobile number or
+          email address and the message text, to send you sign-in codes and
+          updates about your orders and account.
+        </li>
+        <li>
+          <strong>Anthropic</strong> (AI service) — only for shop owners,
+          when they use the features that read product photos or spoken
+          price updates: the photo or text, with no customer data, to fill
+          in product details that the shop owner then checks.
+        </li>
+        <li>
           <strong>Google</strong> — for authentication, if you sign in with
           Google; and Google Maps, when you search for an address or place a
           pin on the map, or type a PIN code we have no shops for, to find
@@ -188,6 +246,10 @@ export default function PrivacyPolicyPage() {
           so it can be delivered. Expo passes the notification to Apple (for
           iPhones) or Google (for Android phones), which deliver it to your
           phone.
+        </li>
+        <li>
+          <strong>Doctors, clinics, medical stores and care providers</strong>
+          — only within GoKesari Health and only as described in section 7.
         </li>
         <li>
           <strong>The shop you order from</strong> — receives only what is
@@ -214,10 +276,11 @@ export default function PrivacyPolicyPage() {
       </p>
       <ul>
         <li>
-          Document numbers are sent to our verification partner, which
-          checks them against the government record (Income Tax, GSTN,
-          Udyam, FSSAI or the Labour Department) and is bound by contract
-          to use them only for that check.
+          Document numbers are sent to our verification partner, Cashfree
+          Payments India Private Limited, which checks them against the
+          government record (Income Tax, GSTN, Udyam, FSSAI or the Labour
+          Department) and is bound by contract to use them only for that
+          check.
         </li>
         <li>
           We store numbers and uploaded certificates encrypted, show only a
@@ -235,20 +298,90 @@ export default function PrivacyPolicyPage() {
         </li>
       </ul>
 
-      <h2>7. Data retention</h2>
+      <h2>7. Health records (GoKesari Health)</h2>
+      <p>
+        GoKesari Health is optional. Nothing about your health is collected
+        unless you choose to use it, and we ask for your consent before you
+        start.
+      </p>
+      <ul>
+        <li>
+          <strong>What is kept.</strong> Your health profile, the family
+          members you manage, appointments, the notes and prescriptions your
+          doctor writes, home-care visit notes, and the reports you upload.
+        </li>
+        <li>
+          <strong>Who sees it.</strong> You, and the family members&apos;
+          records you manage. Your doctor sees your consultations with them;
+          another doctor or care provider sees your other records only while
+          you allow it, for that visit or until you withdraw it. A medical
+          store sees only the prescription you send to it. Clinic reception
+          sees appointments and payments, not clinical notes. Every look at
+          a record is logged.
+        </li>
+        <li>
+          <strong>GoKesari staff</strong> do not read clinical records. In an
+          emergency an administrator may open one, with a recorded reason;
+          this is logged and you are told.
+        </li>
+        <li>
+          <strong>How long it is kept.</strong> Consultation notes and
+          prescriptions are medical records and are kept for 3 years from
+          the consultation, also if you delete your account or remove a
+          family member. After you delete them, they are hidden from your
+          account and kept restricted, available only where the law requires.
+          After 3 years you can ask us to erase them.
+        </li>
+        <li>
+          Health records are never used for advertising and never sold.
+        </li>
+      </ul>
+
+      <h2>8. Delivery partners</h2>
+      <p>If you deliver orders for GoKesari, we collect and use:</p>
+      <ul>
+        <li>
+          <strong>Profile</strong> — name, phone, email, date of birth,
+          photo, vehicle type and registration number, driving licence
+          number, and an emergency contact.
+        </li>
+        <li>
+          <strong>Identity checks</strong> — your PAN, checked through
+          Cashfree, and your Aadhaar, shared by you from DigiLocker. We never
+          store your Aadhaar number: we keep only your name, the last four
+          digits and a code that stops the same Aadhaar being registered
+          twice.
+        </li>
+        <li>
+          <strong>Bank details</strong> — your account number and IFSC, to
+          pay your earnings. A change to them is checked by an administrator
+          before money is sent to the new account.
+        </li>
+        <li>
+          <strong>Location</strong> — while you are online (section 2).
+        </li>
+        <li>
+          We ask for your consent before each check. Numbers are stored
+          encrypted and shown masked, and are kept while you deliver for us
+          and afterwards as long as tax and legal records require.
+        </li>
+      </ul>
+
+      <h2>9. Data retention</h2>
       <p>
         Account and order data is retained for as long as your account is
         active and thereafter as required for tax, accounting, dispute, and
         legal record-keeping purposes. Grievance records are retained to
         demonstrate compliance with grievance-redressal timelines. Searches
-        saved with your account are kept until you clear them. App
+        saved with your account are kept until you clear them. Health
+        records are kept as described in section 7. App
         notification tokens are kept with your account, also after they stop
         being used. You may
         request erasure of data that is not otherwise required to be retained
         by law (see &quot;Your rights&quot; below).
       </p>
 
-      <h2>8. Your rights</h2>
+      <h2>10. Your rights</h2>
       <p>Under the DPDPA and applicable law, you have the right to:</p>
       <ul>
         <li>Access the personal data we hold about you.</li>
@@ -261,7 +394,7 @@ export default function PrivacyPolicyPage() {
         <li>Raise a grievance about how your data is handled (see below).</li>
       </ul>
 
-      <h2>9. Consent</h2>
+      <h2>11. Consent</h2>
       <p>
         By creating an account you agree to this Privacy Policy and our{" "}
         <a href="/legal/terms">Terms &amp; Conditions</a>. We record when and
@@ -270,7 +403,7 @@ export default function PrivacyPolicyPage() {
         non-essential communications at any time from your profile settings.
       </p>
 
-      <h2>10. Grievance / privacy contact</h2>
+      <h2>12. Grievance / privacy contact</h2>
       <p>
         For any question or complaint about how your personal data is
         handled, contact our Grievance Officer — see the{" "}
