@@ -29,6 +29,11 @@ const T = {
     "DigiLocker से अपना Aadhaar साझा करें: Aadhaar से जुड़े मोबाइल पर आए OTP से वहाँ साइन इन करें, फिर GoKesari को अपना Aadhaar देखने की अनुमति दें। GoKesari सिर्फ़ आपका नाम और आख़िरी चार अंक रखता है।",
     "DigiLocker मधून तुमचा Aadhaar शेअर करा: Aadhaar शी जोडलेल्या मोबाइलवर आलेल्या OTP ने तिथे साइन इन करा, मग GoKesari ला तुमचा Aadhaar पाहण्याची परवानगी द्या. GoKesari फक्त तुमचे नाव आणि शेवटचे चार अंक ठेवते.",
   ),
+  aadhaarOff: L(
+    "Aadhaar verification is switched off for now. Your PAN is enough.",
+    "Aadhaar सत्यापन अभी बंद है। आपका PAN काफ़ी है।",
+    "Aadhaar पडताळणी सध्या बंद आहे. तुमचा PAN पुरेसा आहे.",
+  ),
   openingDigilocker: L("Opening DigiLocker…", "DigiLocker खुल रहा है…", "DigiLocker उघडत आहे…"),
   continueDigilocker: L("Continue in DigiLocker", "DigiLocker में आगे बढ़ें", "DigiLocker मध्ये पुढे जा"),
   verifyDigilocker: L("Verify with DigiLocker", "DigiLocker से सत्यापित करें", "DigiLocker ने पडताळा"),
@@ -138,7 +143,8 @@ export function RiderKycForm({
 }: {
   pan: KycCheckProps | null;
   aadhaar: KycCheckProps | null;
-  aadhaarMethod?: "digilocker" | "okyc_legacy";
+  /** "off" (owner, 23-Dec-2026): no Aadhaar check is offered or needed. */
+  aadhaarMethod?: "digilocker" | "okyc_legacy" | "off";
   /** Rule riderVerification requires a police document (owner, 07-Dec-2026: off — KYC is the last step). */
   docsStep?: boolean;
   lang?: Lang;
@@ -216,7 +222,7 @@ export function RiderKycForm({
 
   return (
     <div className="space-y-4">
-      {!(panDone && aadhaarDone) ? (
+      {!(panDone && (aadhaarDone || aadhaarMethod === "off")) ? (
         <Card className="p-5">
           <label className="flex items-start gap-3 text-sm text-ink-700">
             <input
@@ -270,6 +276,7 @@ export function RiderKycForm({
           <h2 className="font-semibold text-ink-900">Aadhaar</h2>
           <StatusLine check={aadhaar} lang={lang} />
         </div>
+        {!aadhaarDone && aadhaarMethod === "off" ? <p className="text-sm text-ink-700" data-testid="kyc-aadhaar-off">{t(T.aadhaarOff)}</p> : null}
         {!aadhaarDone && aadhaarMethod === "digilocker" ? (
           <div className="space-y-2">
             <p className="text-sm text-ink-700">{t(T.digilockerIntro)}</p>

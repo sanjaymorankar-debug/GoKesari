@@ -112,6 +112,12 @@ export async function adapterFor(docType: SellerDocType): Promise<KycAdapter> {
   return getKycAdapter();
 }
 
+/** FSSAI checks on hold: rule sellerVerification.fssaiProvider "off" (tests' adapter override still checks). */
+export async function fssaiCheckOnHold(): Promise<boolean> {
+  if (adapterOverride) return false;
+  return (await getRule("sellerVerification")).fssaiProvider === "off";
+}
+
 /** The Cashfree adapter with this site's Verification keys; not_configured when they are not set. */
 function cashfreeAdapterOrThrow(): KycAdapter {
   const config = cashfreeVerificationConfig();
@@ -186,6 +192,10 @@ export async function verifyDocument(
   options: { source?: "cashfree" | "kyc_provider" | "mock" } = {},
 ): Promise<VerifyDocumentResult> {
   let providerId: KycProviderId = options.source === "mock" ? "mock" : options.source === "cashfree" ? "cashfree" : getEnv().KYC_PROVIDER;
+  if (docType === "FSSAI" && (await fssaiCheckOnHold())) {
+    // Owner, 23-Dec-2026: FSSAI on hold (rule sellerVerification.fssaiProvider "off"). No vendor call; an admin decides.
+    return { status: "MANUAL_REVIEW", matchedName: null, rawRef: null, validUntil: null, providerId, record: null, errorCode: "fssai_check_on_hold" };
+  }
   try {
     const adapter =
       adapterOverride

@@ -240,10 +240,11 @@ export async function getMyRiderKyc(userId: string): Promise<MyRiderKyc> {
     found && found.method === "digilocker" && found.status === "PENDING" && found.sessionId && Date.now() - found.updatedAt.getTime() >= DIGILOCKER_POLL_MIN_MS
       ? await syncDigilockerCheck(found, "poll")
       : found;
+  const aadhaarNeeded = await isAadhaarCheckOn();
   return {
     pan: pan ? toKycView(pan) : null,
     aadhaar: aadhaar ? toKycView(aadhaar) : null,
-    complete: pan?.status === "VERIFIED" && aadhaar?.status === "VERIFIED",
+    complete: pan?.status === "VERIFIED" && (!aadhaarNeeded || aadhaar?.status === "VERIFIED"),
   };
 }
 
@@ -306,6 +307,7 @@ export async function verifyMyPan(userId: string, input: { pan: string } & Conse
 /** Starts the Aadhaar check: the provider sends an OTP to the Aadhaar-linked mobile. */
 /** Legacy OTP method only: refused while rule riderVerification.aadhaarMethod is "digilocker". */
 async function requireLegacyOtpMethod(): Promise<void> {
+  await refuseWhileAadhaarOff();
   if ((await getRule("riderVerification")).aadhaarMethod !== "okyc_legacy") {
     throw conflict("Aadhaar is now verified through DigiLocker. Use \"Verify with DigiLocker\".");
   }
@@ -507,6 +509,7 @@ async function startDigilockerSession(
 export async function startMyAadhaarDigilocker(userId: string, input: Consent & { app?: string | null }): Promise<DigilockerStart> {
   requireConsent(input);
   const partner = await myPartner(userId);
+  await refuseWhileAadhaarOff();
   if ((await getRule("riderVerification")).aadhaarMethod !== "digilocker") {
     throw conflict("Aadhaar is checked by OTP on this site. Enter your Aadhaar number to get an OTP.");
   }
@@ -679,6 +682,7 @@ export async function resendDigilockerLink(checkId: string, actor: Actor): Promi
   if (!check) throw notFound("KYC check");
   if (check.docType !== "AADHAAR") throw conflict("Only an Aadhaar check uses DigiLocker.");
   if (check.status === "VERIFIED") throw conflict("This Aadhaar is already verified.");
+  await refuseWhileAadhaarOff();
   if ((await getRule("riderVerification")).aadhaarMethod !== "digilocker") throw conflict("Aadhaar is checked by OTP on this site (rule riderVerification.aadhaarMethod).");
   const partner = await db.query.deliveryPartners.findFirst({ where: eq(deliveryPartners.id, check.deliveryPartnerId) });
   if (!partner || partner.deletedAt) throw notFound("Delivery partner profile");
@@ -707,7 +711,19 @@ export async function isRiderKycComplete(partnerId: string): Promise<boolean> {
     .from(deliveryPartnerKycChecks)
     .where(and(eq(deliveryPartnerKycChecks.deliveryPartnerId, partnerId), eq(deliveryPartnerKycChecks.status, "VERIFIED")));
   const verified = new Set(rows.map((r) => r.docType));
-  return verified.has("PAN") && verified.has("AADHAAR");
+  return verified.has("PAN") && (verified.has("AADHAAR") || !(await isAadhaarCheckOn()));
+}
+
+/**
+ * Owner, 23-Dec-2026: Aadhaar verification disabled for now (rule riderVerification.aadhaarMethod "off").
+ * While off, KYC is complete with the PAN alone and no Aadhaar check can be started.
+ */
+export async function isAadhaarCheckOn(): Promise<boolean> {
+  return (await getRule("riderVerification")).aadhaarMethod !== "off";
+}
+
+async function refuseWhileAadhaarOff(): Promise<void> {
+  if (!(await isAadhaarCheckOn())) throw conflict("Aadhaar verification is switched off for now. Your PAN is enough.");
 }
 
 /* -------------------------------------------------------------------- admin */
