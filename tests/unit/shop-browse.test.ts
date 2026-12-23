@@ -119,6 +119,14 @@ describe("searching a shop (owner, 24 Dec 2026: \"sugar\" showed salt first)", (
     const listed = rows.filter((r) => /sugar/i.test(`${r.name} ${r.categoryName}`));
     expect(find("sugar", listed)).toEqual(["SUGAR", "SUGAR PITHI - Powdered Sugar (Loose)", "JAGGERY POWDER", "DIGESTIVE SUGAR FREE"]);
   });
+  it("puts names that begin with the search before names that only mention it", () => {
+    const listed = [
+      row("KELLOGGS MUSALI NO ADDED SUGAR", 385, { categoryName: "Breakfast" }),
+      row("PATANJALI KHAND", 138, { categoryName: "Health", searchText: "patanjali khand | खांड | sugar" }),
+      row("SUGAR", 56, sweet),
+    ];
+    expect(find("sugar", listed)).toEqual(["PATANJALI KHAND", "SUGAR", "KELLOGGS MUSALI NO ADDED SUGAR"]);
+  });
   it("keeps a product whose name does not say what it is", () => {
     expect(find("tea", rows.filter((r) => r.categoryName.startsWith("Tea")))).toEqual(["RED LABEL"]);
   });

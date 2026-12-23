@@ -192,9 +192,12 @@ export function browseProducts(listed: readonly BrowseIndexRow[], f: BrowseFilte
  * and showed salt first (owner, 24 Dec 2026). Products named for the search now come first. One found
  * only by its category stays, after them, unless its own name says it is another of the goods that
  * category lists: "Salt Tata" is not sugar; "Red Label" in "Tea & Coffee" may well be tea.
+ * Before all of them, products whose name (or one of their other names) begins with a searched word:
+ * sugar comes before "Muesli, no added sugar". The page's category sections follow this order.
  */
 export function rankSearch(rows: readonly BrowseIndexRow[], search: string): BrowseIndexRow[] {
   const words = search.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 6);
+  const begins: BrowseIndexRow[] = [];
   const named: BrowseIndexRow[] = [];
   const byCategory: BrowseIndexRow[] = [];
   for (const r of rows) {
@@ -203,7 +206,8 @@ export function rankSearch(rows: readonly BrowseIndexRow[], search: string): Bro
     // A word found in neither (the brand's or the shop's name) says nothing about the category.
     const only = words.filter((w) => !own.includes(w) && category.includes(w));
     if (only.length === 0) {
-      named.push(r);
+      const names = [r.name, ...(r.searchText ?? "").split("|")].map((n) => n.trim().toLowerCase());
+      (names.some((n) => words.some((w) => n.startsWith(w))) ? begins : named).push(r);
       continue;
     }
     const goods = category.split(/[,&/]|\band\b/).map((g) => g.trim()).filter(Boolean);
@@ -211,7 +215,7 @@ export function rankSearch(rows: readonly BrowseIndexRow[], search: string): Bro
     const ownWords = new Set(own.match(/[\p{L}\p{M}]+/gu) ?? []);
     if (!others.some((g) => ownWords.has(g) || ownWords.has(g.replace(/s$/, "")))) byCategory.push(r);
   }
-  return [...named, ...byCategory];
+  return [...begins, ...named, ...byCategory];
 }
 
 const countFacets = (values: string[]): Facet[] =>
