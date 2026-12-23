@@ -42,6 +42,7 @@ import { createHash } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 
 import { AppError, conflict, forbidden, notFound, validationFailed } from "@/lib/errors";
+import { cleanLocalName, MAX_LOCAL_NAME } from "@/lib/local-names";
 import { roundStock } from "@/lib/stock-quantity";
 import {
   EMPTY_COUNTS,
@@ -62,6 +63,7 @@ import {
   productCategories,
   productImportJobs,
   productImportRows,
+  productLocalNames,
   products,
   productSubcategories,
   shopListingDetails,
@@ -1162,6 +1164,43 @@ async function categoryOf(tx: DbClient, productId: string): Promise<string> {
 
 /** The commit of one row, inside its own savepoint. */
 async function commitRow(tx: DbClient, ctx: CommitContext, row: ProductImportRow): Promise<RowOutcome> {
+  const outcome = await commitListing(tx, ctx, row);
+  if (outcome.productId && (outcome.status === "created" || outcome.status === "updated")) {
+    const { fields } = row.parsedJson as { fields: ImportFields };
+    await applyLocalNames(tx, ctx, outcome.productId, fields, outcome.messages);
+  }
+  return outcome;
+}
+
+/**
+ * The row's Marathi and Hindi names (and its Keywords, as search words). They belong to the shared
+ * catalogue product, so an operator or admin may set them for any product, a shop only for one it
+ * added itself. A blank cell keeps what the product has.
+ */
+async function applyLocalNames(tx: DbClient, ctx: CommitContext, productId: string, f: ImportFields, messages: string[]): Promise<void> {
+  if (!f.nameMr && !f.nameHi) return;
+  const nameMr = cleanLocalName(f.nameMr);
+  const nameHi = cleanLocalName(f.nameHi);
+  if ((f.nameMr && !nameMr) || (f.nameHi && !nameHi)) messages.push(`Marathi / Hindi name: write it in Devanagari, up to ${MAX_LOCAL_NAME} letters; not changed.`);
+  if (!nameMr && !nameHi) return;
+  const [product] = await tx.select({ name: products.name, createdBy: products.createdBy }).from(products).where(eq(products.id, productId));
+  if (!product) return;
+  if (!can(ctx.actor.role, PERMISSIONS.EXCEL_UPLOAD_ANY) && product.createdBy !== ctx.actor.id) {
+    messages.push("Marathi / Hindi name: this product is shared with other shops, so only GoKesari can change its names.");
+    return;
+  }
+  const [before] = await tx.select().from(productLocalNames).where(eq(productLocalNames.productId, productId));
+  const added = (f.keywords ?? "").split(/[,;|]/).map((w) => w.trim().toLowerCase()).filter((w) => w && w.length <= MAX_LOCAL_NAME);
+  const synonyms = [...new Set([...(before?.synonyms ?? []), ...added])].slice(0, 40);
+  const names = { nameMr: nameMr ?? before?.nameMr ?? null, nameHi: nameHi ?? before?.nameHi ?? null };
+  // What the search already found it by (a catalogue's product type names) is kept.
+  const words = [product.name, names.nameHi, names.nameMr, ...(before?.searchText.split(" | ") ?? []), ...synonyms];
+  const searchText = [...new Set(words.map((w) => (w ?? "").trim().toLowerCase()).filter(Boolean))].join(" | ");
+  const values = { ...names, synonyms, searchText, updatedBy: ctx.actor.id, updatedAt: new Date() };
+  await tx.insert(productLocalNames).values({ productId, ...values }).onConflictDoUpdate({ target: productLocalNames.productId, set: values });
+}
+
+async function commitListing(tx: DbClient, ctx: CommitContext, row: ProductImportRow): Promise<RowOutcome> {
   const parsed = row.parsedJson as { fields: ImportFields; attributes: Record<string, Record<string, unknown>>; mergedQuantities?: (number | null)[] };
   const f = parsed.fields;
   const messages: string[] = [];
@@ -1694,6 +1733,8 @@ export async function exportShopCatalogue(
       maxQty: shopProducts.maximumOrderQuantity,
       sku: shopListingDetails.sellerSku,
       shopMrp: shopListingDetails.mrpPaise,
+      nameMr: productLocalNames.nameMr,
+      nameHi: productLocalNames.nameHi,
     })
     .from(shopProducts)
     .innerJoin(products, eq(products.id, shopProducts.productId))
@@ -1701,6 +1742,7 @@ export async function exportShopCatalogue(
     .leftJoin(productCategories, eq(productCategories.id, products.categoryId))
     .leftJoin(productSubcategories, eq(productSubcategories.id, products.subcategoryId))
     .leftJoin(shopListingDetails, eq(shopListingDetails.shopProductId, shopProducts.id))
+    .leftJoin(productLocalNames, eq(productLocalNames.productId, products.id))
     .where(and(eq(shopProducts.shopId, shopId), isNull(shopProducts.deletedAt)))
     .orderBy(asc(products.name));
   const rows: TemplateRow[] = listed.map((l) => {
@@ -1724,6 +1766,8 @@ export async function exportShopCatalogue(
       Description: l.description,
       "Max Order Qty": l.maxQty,
       Action: "Upsert",
+      "Marathi Name": l.nameMr,
+      "Hindi Name": l.nameHi,
       "GoKesari Product ID": l.code,
     };
   });

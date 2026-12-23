@@ -59,6 +59,8 @@ const T = {
 export interface ProductCardData {
   shopProductId: string;
   productName: string;
+  /** "(साखर / चीनी)": the Marathi and Hindi names, shown under the name in every language. */
+  localNames?: string | null;
   categoryName: string;
   unit: string;
   imageUrl: string | null;
@@ -459,6 +461,11 @@ function BaseProductCard({
               product.productName
             )}
           </h3>
+          {product.localNames ? (
+            <p className="line-clamp-2 break-words text-xs text-ink-700" lang="mr" data-testid="product-local-names">
+              {product.localNames}
+            </p>
+          ) : null}
           {inShop ? null : <p className="text-xs text-ink-500">{list && product.shopName ? `${product.shopName} · ` : ""}{product.categoryName}</p>}
           {product.shortDescription ? (
             <p className="mt-1 line-clamp-2 hidden text-xs text-ink-600 sm:block" data-testid="product-short-description">

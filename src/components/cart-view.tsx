@@ -701,6 +701,7 @@ export function CartView({
                     <p className="font-medium text-ink-900">
                       {line.productName}
                     </p>
+                    {line.localNames ? <p className="text-xs text-ink-700" lang="mr">{line.localNames}</p> : null}
                     <p className="text-xs text-ink-500">
                       {line.categoryName} ·{" "}
                       {formatQuantity(line.unitSizeMilli, line.unit)} {tr(T.perUnit, lang)}
