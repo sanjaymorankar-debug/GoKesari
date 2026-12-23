@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { Alert, Badge, Button, Card, Money, StatusBadge } from "@/components/ui";
+import { ReturnDeliveryFeeButton } from "@/components/return-delivery-fee-button";
 import { MoneySplit, ShopOrderManager, type ShopFulfilmentSettings, type ShopOrderRow, type SubstituteOption } from "@/components/shop-order-manager";
 import { boardActionFor, type BoardAction, type BoardActionKey, type BoardStateKey } from "@/lib/board/order-board";
 import { errorText } from "@/lib/board/error-text";
@@ -278,6 +279,7 @@ function BoardCard({
             </p>
           </div>
         </div>
+        <ReturnDeliveryFeeButton orderId={order.id} view={order.deliveryFeeReturn} lang={lang} onChanged={onChanged} />
 
         {order.invoiceUrl ? (
           <a
