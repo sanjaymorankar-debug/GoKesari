@@ -87,6 +87,7 @@ const RULES: Rule[] = [
   { field: "unit", labels: [/^unit$/, /^uom$/] },
   { field: "goodsKind", labels: [/^goods type$/, /^loose or packaged$/, /^loose( item)?( \(y\/n\))?$/] },
   { field: "packSize", labels: [/^pack size$/] },
+  { field: "options", labels: [/^options?$/, /^variants?$/, /^fragrances?$/, /^flavou?rs?$/, /^choices?$/] },
   { field: "itemWeight", keys: [/^item_weight\.value$/], labels: [/^item weight$/, /^weight$/] },
   { field: "itemWeightUnit", keys: [/^item_weight\.unit$/], labels: [/^item weight unit$/] },
   { field: "itemWeightG", labels: [/^weight \(g\)$/, /^weight in grams$/] },
@@ -257,6 +258,8 @@ export interface ImportFields {
   /** "Goods Type" column: a loose good (sold by weight or volume, no MRP) or a packaged one (the default). */
   goodsKind?: "PACKAGED" | "LOOSE";
   packSize?: string;
+  /** "Gulab @ 150, Fruti Garden @ 150": one product in named choices (owner, 24-Dec-2026). */
+  options?: string;
   itemWeightG?: number;
   itemLengthCm?: number;
   itemWidthCm?: number;
@@ -375,7 +378,7 @@ export function extractRow(cells: CellValue[], map: FieldMap, columns: ColumnDef
   for (const f of [
     "sku", "productCode", "productType", "parentage", "parentSku", "variationTheme", "name", "highlight", "brand", "subBrand",
     "manufacturer", "modelNumber", "modelName", "partNumber", "asin", "category", "subcategory", "description", "keywords", "mainImage",
-    "swatchImage", "color", "size", "style", "shape", "targetGender", "ageRange", "unitCountType", "unit", "packSize",
+    "swatchImage", "color", "size", "style", "shape", "targetGender", "ageRange", "unitCountType", "unit", "packSize", "options",
     "taxCode", "condition", "conditionNote", "countryOfOrigin", "manufacturerContact", "packerContact", "importerContact",
     "fulfillmentChannel",
   ]) {
