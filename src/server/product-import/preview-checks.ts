@@ -8,7 +8,7 @@
  * while the file's other rows still go in. `previewChecks` are warnings: they
  * never block the row; they say what will happen.
  */
-import { packAboveMrp, parsePackList } from "@/lib/pack-options";
+import { packAboveMrp, rowPackList } from "@/lib/pack-options";
 import { STANDARD_GST_RATES } from "@/server/gst/product-rates";
 import type { ImportFields } from "./fields";
 
@@ -54,7 +54,7 @@ export function rowErrors(f: ImportFields, opts: { categoryKnown?: boolean } = {
   }
   // docs/food-pack-sizes-2026-12: "250 g, 500 g, 1 kg" in Pack Size = a food product sold in packs,
   // priced per pack (later, by the shop) and marked In stock / Out of stock — no MRP or count needed.
-  const packList = parsePackList(f.packSize);
+  const packList = rowPackList(f.packSize, f.options);
   const packs = packList != null;
   const tooDear = packList && packAboveMrp(packList);
   if (tooDear) out.push(`${tooDear.label} pack: price ${rupees(tooDear.pricePaise!)} > MRP ${rupees(tooDear.mrpPaise!)}`);

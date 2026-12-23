@@ -38,6 +38,7 @@ const T = {
   priceSoon: L("Price coming soon", "दाम जल्द आएगा", "किंमत लवकरच"),
   packOutOfStock: L("Out of stock", "स्टॉक में नहीं", "स्टॉक संपला"),
   packSize: L("Pack size", "पैक साइज़", "पॅक साइज"),
+  chooseOption: L("Choose one", "एक चुनें", "एक निवडा"),
   compareN: L("Compare {n} prices", "{n} दाम मिलाएँ", "{n} दर तुलना करा"),
   compareOthers: L("Compare prices at other shops →", "दूसरी दुकानों के दाम मिलाएँ →", "इतर दुकानांचे दर तुलना करा →"),
   added: L("Added ✓", "जुड़ गया ✓", "जोडले ✓"),
@@ -181,7 +182,7 @@ function PackProductCard({
     packOptions: null,
   };
   const picker = (
-    <div className="mb-2" role="radiogroup" aria-label={tr(T.packSize, lang)} data-testid="pack-picker">
+    <div className="mb-2" role="radiogroup" aria-label={tr(packs[0]?.unit === "opt" ? T.chooseOption : T.packSize, lang)} data-testid="pack-picker">
       <div className="flex flex-wrap gap-1">
         {packs.map((p) => {
           const on = p.key === pack.key;
