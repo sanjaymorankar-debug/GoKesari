@@ -117,13 +117,19 @@ export function setDigilockerAdapterForTests(adapter: DigilockerAdapter | null):
 
 /**
  * The DigiLocker half for the rider Aadhaar check. `source` is rule
- * riderVerification.digilockerProvider: "kyc_provider" uses KYC_PROVIDER's
- * adapter (Sandbox.co.in has DigiLocker; Gridlines has none → null, the check
- * waits for an admin); "mock" uses the local fake consent page — refused on
- * gokesari.com, so a test setting can't leak into production.
+ * riderVerification.digilockerProvider: "cashfree" (default since 23-Dec-2026)
+ * uses Cashfree's DigiLocker API with the Verification Suite keys (keys not set
+ * → null, the check waits for an admin); "kyc_provider" uses KYC_PROVIDER's
+ * adapter (Sandbox.co.in has DigiLocker; Gridlines has none → null); "mock"
+ * uses the local fake consent page — refused on gokesari.com, so a test
+ * setting can't leak into production.
  */
-export function getDigilockerAdapter(source: "kyc_provider" | "mock"): { providerId: KycProviderId; adapter: DigilockerAdapter | null } {
-  if (digilockerOverride) return { providerId: getEnv().KYC_PROVIDER, adapter: digilockerOverride };
+export function getDigilockerAdapter(source: "cashfree" | "kyc_provider" | "mock"): { providerId: KycProviderId; adapter: DigilockerAdapter | null } {
+  if (digilockerOverride) return { providerId: source === "cashfree" ? "cashfree" : getEnv().KYC_PROVIDER, adapter: digilockerOverride };
+  if (source === "cashfree") {
+    const config = cashfreeVerificationConfig();
+    return { providerId: "cashfree", adapter: config ? createCashfreeAdapter(config, httpOptions()).digilocker ?? null : null };
+  }
   if (source === "mock") {
     if (isProductionSite()) {
       throw new KycConfigError("environment_mismatch", "The DigiLocker mock is not allowed on the production site.");
