@@ -30,6 +30,7 @@ import {
   orders,
 } from "@/server/db/schema";
 import { orderLedger, type FulfilmentChoice, type OrderLedger } from "@/lib/delivery-fee-calc";
+import { AppError } from "@/lib/errors";
 
 import { postLedger } from "./finance";
 import { getRule } from "./settings";
@@ -155,5 +156,18 @@ export async function settleDeliveryFees(orderId: string, client: DbClient = db)
     null,
     client,
   );
+
+  // Owner, 23-Dec-2026 (rule deliveryFees.refundOwnDelivery): the shop delivered itself, so the delivery charges the
+  // customer paid go back to the customer now, and come off the shop's payout (delivery-fee-return.ts). A refusal
+  // (nothing to refund) never stops the delivery; a database error still does.
+  if (option === "SHOP_DELIVERY" && fee.customerDeliveryFeePaise > 0 && (await getRule("deliveryFees")).refundOwnDelivery) {
+    const { refundDeliveryFeeInTx } = await import("./delivery-fee-return");
+    try {
+      await refundDeliveryFeeInTx(client, orderId, null);
+    } catch (error) {
+      if (!(error instanceof AppError) || error.code !== "CONFLICT") throw error;
+      console.warn("[delivery-fee-return] automatic refund skipped for order", orderId, error.message);
+    }
+  }
   return ledger;
 }

@@ -27,6 +27,7 @@ import {
 import { db, type DbClient } from "@/server/db";
 import type { DropPoint } from "@/server/services/delivery-cost-estimate";
 import { feesForOrder, loadFeeContext, quotedFees } from "@/server/services/delivery-groups";
+import { getRule } from "@/server/services/settings";
 import {
   cartItems,
   carts,
@@ -94,6 +95,8 @@ export interface CartShopGroup {
   deliveryFeePending?: boolean;
   /** The fee comes from the trip's cost by distance (small order: all of it; larger: less the shop's part). */
   deliveryAtActualCost?: boolean;
+  /** Rule deliveryFees.refundOwnDelivery: the delivery charges come back to the customer if the shop delivers itself. */
+  deliveryRefundIfShopDelivers?: boolean;
   taxPaise: number;
   totalPaise: number;
 }
@@ -531,6 +534,7 @@ export async function priceLines(rows: LineToPrice[], opts: { lockForUserId?: st
     group.platformFeePaise = fees ? fees.platformFeePaise : 0;
     if (fees?.pending) group.deliveryFeePending = true;
     if (fees?.slab === "ACTUAL" || fees?.slab === "SHARED") group.deliveryAtActualCost = true;
+    if (fees && group.shop.deliveryAvailable && (await getRule("deliveryFees")).refundOwnDelivery) group.deliveryRefundIfShopDelivers = true;
     // Dairy and bakery staples are zero-rated; the field exists so GST can be
     // introduced later without reshaping orders.
     group.taxPaise = 0;

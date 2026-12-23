@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { db } from "@/server/db";
-import { deliveryEarningsConfig, deliveryGroups, deliveryOrders, financialAdjustments, orders, shops, wallets } from "@/server/db/schema";
+import { deliveryEarningsConfig, deliveryGroups, deliveryOrders, financialAdjustments, orderFinancials, orders, shopProducts, shops, wallets } from "@/server/db/schema";
 import { markDelivered } from "@/server/services/delivery-assignment";
 import { deliveryFeeReturnStates, returnDeliveryFee, returnedDeliveryFees } from "@/server/services/delivery-fee-return";
 import { addToCart } from "@/server/services/cart";
@@ -34,10 +34,10 @@ beforeEach(async () => {
 const walletOf = async (userId: string) => (await db.select().from(wallets).where(eq(wallets.userId, userId)))[0]?.balancePaise ?? 0;
 
 /** A ₹100 order from a grocery (₹40 delivery, ₹5 platform fee), out for delivery. */
-async function place(paymentMethod: "WALLET" | "COD") {
+async function place(paymentMethod: "WALLET" | "COD", refundOwnDelivery = false) {
   const a = await createUser({ role: "ADMIN" });
   const admin = { id: a.id, role: "ADMIN" as const };
-  await setRule("deliveryFees", { enabled: true, platformFeePaise: 500, platformFeeBp: 0, quoteLockMinutes: 15 }, admin);
+  await setRule("deliveryFees", { enabled: true, platformFeePaise: 500, platformFeeBp: 0, quoteLockMinutes: 15, refundOwnDelivery }, admin);
   clearRuleCache();
   const { user: customer } = await createUserWithWallet({ balancePaise: 1_000_000 });
   const owner = await createUser({ role: "SHOP_OWNER" });
@@ -57,7 +57,7 @@ async function place(paymentMethod: "WALLET" | "COD") {
   return { admin, customer, shop, owner: { id: owner.id, role: "SHOP_OWNER" as const }, orderId: placed[0].id };
 }
 
-describe("return delivery fee: the shop's own delivery", () => {
+describe("return delivery fee button (automatic refund off): the shop's own delivery", () => {
   it("wallet order: the customer gets ₹40 back, the shop's payout gives up ₹40, once", async () => {
     const { admin, customer, shop, owner, orderId } = await place("WALLET");
     await updateOrderStatus(orderId, "DELIVERED", admin);
@@ -105,7 +105,7 @@ describe("return delivery fee: the shop's own delivery", () => {
     expect(statement?.returns).toHaveLength(1);
     expect(statement!.payablePaise).toBe(statement!.totals.netPaise - 4000);
     const mail = renderShopDayEmail(statement!, "https://example.test/shop/finance");
-    expect(mail.text).toContain("Delivery fees you returned to customers");
+    expect(mail.text).toContain("Delivery charges refunded to customers");
     expect(mail.html).toContain("−₹40.00");
   });
 });
@@ -125,5 +125,54 @@ describe("return delivery fee: refused", () => {
     await markDelivered(job.id, { id: riderUser.id, role: "DELIVERY_PARTNER" }, undefined, false);
     await expect(returnDeliveryFee(orderId, owner)).rejects.toThrow(/delivery you made yourself/);
     expect((await deliveryFeeReturnStates([{ id: orderId, status: "DELIVERED" }])).get(orderId)?.reason).toBe("NOT_OWN_DELIVERY");
+  });
+});
+
+describe("automatic refund at delivery (refundOwnDelivery, on by default)", () => {
+  it("wallet order delivered by the shop: the customer gets the ₹40 delivery charges back at once; the platform fee stays", async () => {
+    const { admin, customer, shop, owner, orderId } = await place("WALLET", true);
+    const walletBefore = await walletOf(customer.id);
+    const [o0] = await db.select().from(orders).where(eq(orders.id, orderId));
+    await updateOrderStatus(orderId, "DELIVERED", admin);
+    expect(await walletOf(customer.id)).toBe(walletBefore + 4000);
+    const [o1] = await db.select().from(orders).where(eq(orders.id, orderId));
+    expect(o1.totalPaise).toBe(o0.totalPaise - 4000);
+    // The shop keeps only goods − commission: the fee credit and its refund cancel out.
+    const [snap] = await db.select().from(orderFinancials).where(eq(orderFinancials.orderId, orderId));
+    expect((await getShopPendingPayable(shop.id)).netPaise).toBe(10_000 - snap.commissionPaise);
+    // The button then only says it was returned; pressing it again changes nothing.
+    expect((await deliveryFeeReturnStates([{ id: orderId, status: "DELIVERED" }])).get(orderId)).toMatchObject({ returnedPaise: 4000, reason: "ALREADY_RETURNED" });
+    expect(await returnDeliveryFee(orderId, owner)).toMatchObject({ repeated: true });
+    expect(await walletOf(customer.id)).toBe(walletBefore + 4000);
+  });
+
+  it("cash order delivered by the shop: the ₹40 goes to the customer's wallet", async () => {
+    const { admin, customer, orderId } = await place("COD", true);
+    const walletBefore = await walletOf(customer.id);
+    await updateOrderStatus(orderId, "DELIVERED", admin);
+    expect(await walletOf(customer.id)).toBe(walletBefore + 4000);
+  });
+
+  it("a GoKesari rider's delivery refunds nothing", async () => {
+    const { customer, orderId } = await place("WALLET", true);
+    await db.insert(deliveryEarningsConfig).values({ baseFeePaise: 7000, perKmFeePaise: 0, isActive: true });
+    const walletBefore = await walletOf(customer.id);
+    const riderUser = await createUser({ role: "DELIVERY_PARTNER" });
+    const rider = await createDeliveryPartner(riderUser.id);
+    const [job] = await db.insert(deliveryOrders).values({ orderId, deliveryPartnerId: rider.id, status: "PICKED_UP", pickedUpAt: new Date() }).returning();
+    await markDelivered(job.id, { id: riderUser.id, role: "DELIVERY_PARTNER" }, undefined, false);
+    expect(await walletOf(customer.id)).toBe(walletBefore);
+    expect((await returnedDeliveryFees([orderId])).has(orderId)).toBe(false);
+  });
+
+  it("the cart says so next to the delivery charges, and not when the rule is off", async () => {
+    const { admin, customer, shop } = await place("WALLET", true);
+    const [sp] = await db.select().from(shopProducts).where(eq(shopProducts.shopId, shop.id));
+    await addToCart(customer.id, sp.id, 1);
+    const { getCart } = await import("@/server/services/cart");
+    expect((await getCart(customer.id)).groups[0].deliveryRefundIfShopDelivers).toBe(true);
+    await setRule("deliveryFees", { enabled: true, platformFeePaise: 500, platformFeeBp: 0, quoteLockMinutes: 15, refundOwnDelivery: false }, admin);
+    clearRuleCache();
+    expect((await getCart(customer.id)).groups[0].deliveryRefundIfShopDelivers).toBeFalsy();
   });
 });

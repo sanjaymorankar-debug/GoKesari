@@ -16,7 +16,7 @@ import { eq, inArray } from "drizzle-orm";
 
 import { conflict, notFound } from "@/lib/errors";
 import { formatPaise } from "@/lib/money";
-import { db } from "@/server/db";
+import { db, type DbClient } from "@/server/db";
 import { financialAdjustments, orderDeliveryFees, orders, type UserRole } from "@/server/db/schema";
 import { NOTIFICATION_TYPES } from "@/server/notifications/types";
 
@@ -103,107 +103,116 @@ const REFUSALS: Record<Exclude<ReturnableReason, "OK" | "ALREADY_RETURNED">, str
 };
 
 /**
- * Returns the customer's delivery fee for an order the shop delivered itself. Idempotent: a second press returns the
- * first result. The caller has checked the shop permission. The customer's message goes out after the commit.
+ * The refund itself, inside the caller's transaction (order and fee rows locked here). `actor` null = automatic,
+ * at delivery (rule deliveryFees.refundOwnDelivery). Idempotent: a repeat returns the first result. The customer's
+ * message is queued in the same transaction (notifications are written, then sent by the worker).
  */
-export async function returnDeliveryFee(orderId: string, actor: Actor): Promise<{ orderNumber: string; amountPaise: number; toWallet: boolean; repeated: boolean }> {
+export async function refundDeliveryFeeInTx(
+  tx: DbClient,
+  orderId: string,
+  actor: Actor | null,
+): Promise<{ orderNumber: string; amountPaise: number; toWallet: boolean; repeated: boolean }> {
   const key = deliveryFeeReturnKey(orderId);
-  const result = await db.transaction(async (tx) => {
-    const [order] = await tx.select().from(orders).where(eq(orders.id, orderId)).for("update");
-    if (!order) throw notFound("Order");
-    const [fee] = await tx.select().from(orderDeliveryFees).where(eq(orderDeliveryFees.orderId, orderId)).for("update");
-    const [existing] = await tx.select().from(financialAdjustments).where(eq(financialAdjustments.idempotencyKey, key));
-    if (existing) return { order, amountPaise: existing.customerRefundPaise, toWallet: true, repeated: true };
+  const [order] = await tx.select().from(orders).where(eq(orders.id, orderId)).for("update");
+  if (!order) throw notFound("Order");
+  const [fee] = await tx.select().from(orderDeliveryFees).where(eq(orderDeliveryFees.orderId, orderId)).for("update");
+  const [existing] = await tx.select().from(financialAdjustments).where(eq(financialAdjustments.idempotencyKey, key));
+  if (existing) return { orderNumber: order.orderNumber, amountPaise: existing.customerRefundPaise, toWallet: true, repeated: true };
 
-    const reason = returnableReason(order, fee, false);
-    if (reason !== "OK") throw conflict(REFUSALS[reason as keyof typeof REFUSALS]);
-    const amountPaise = Math.min(fee.customerDeliveryFeePaise, order.totalPaise);
-    if (amountPaise <= 0) throw conflict(REFUSALS.NO_FEE);
+  const reason = returnableReason(order, fee, false);
+  if (reason !== "OK") throw conflict(REFUSALS[reason as keyof typeof REFUSALS]);
+  // Only what the customer paid for delivery: never the platform fee, never more than is still held.
+  const amountPaise = Math.min(fee.customerDeliveryFeePaise, order.totalPaise);
+  if (amountPaise <= 0) throw conflict(REFUSALS.NO_FEE);
 
-    const description = `Delivery fee returned by the shop for order ${order.orderNumber}`;
-    let walletTransactionId: string | null = null;
-    let reference: string;
-    let toWallet = true;
-    if (order.paymentMethod === "COD") {
-      const credit = await applyWalletMutation(
-        { userId: order.userId, amountPaise, type: "REFUND", idempotencyKey: `refund:order:${order.id}:delivery-fee-return`, description, orderId: order.id, createdBy: actor.id, promotionalAmountPaise: 0 },
-        tx,
-      );
-      walletTransactionId = credit.transaction.id;
-      reference = credit.transaction.id;
-    } else {
-      // Imported lazily: aftercare/refunds imports finance.ts.
-      const { refundOrderPart } = await import("@/server/aftercare/refunds");
-      const part = await refundOrderPart(tx, order, { amountPaise, key: "delivery-fee-return", description, actor });
-      if (part.route === "NONE") throw conflict("This order has no payment on record to refund.");
-      walletTransactionId = part.walletTransactionId;
-      reference = part.refund?.id ?? part.walletTransactionId!;
-      toWallet = part.route !== "ORIGINAL";
-    }
-
-    const [adjustment] = await tx
-      .insert(financialAdjustments)
-      .values({
-        // SHOP_ADJUSTMENT, the mirror of the own-delivery credit: a REFUND_SHOP would make the payout statement
-        // reverse GST TCS / TDS as if goods came back (payouts/cycle.ts).
-        type: "SHOP_ADJUSTMENT",
-        party: "SHOP",
-        status: "PENDING",
-        shopId: order.shopId,
-        orderId: order.id,
-        walletTransactionId,
-        amountPaise: -amountPaise,
-        customerRefundPaise: amountPaise,
-        reason: `Delivery fee you returned to the customer for order ${order.orderNumber}`,
-        idempotencyKey: key,
-        createdBy: actor.id,
-      })
-      .returning();
-
-    const base = { orderId: order.id, sourceType: "financial_adjustments", sourceId: adjustment.id, reference, entryType: "REFUND" as const };
-    await postLedger(
-      [
-        { ...base, entityType: "PLATFORM", direction: "DEBIT", amountPaise, key: `adj:${adjustment.id}:platform-refund` },
-        { ...base, entityType: "SHOP", entityId: order.shopId, direction: "DEBIT", amountPaise, key: `adj:${adjustment.id}:shop` },
-        { ...base, entityType: "PLATFORM", direction: "CREDIT", amountPaise, key: `adj:${adjustment.id}:platform-recovery` },
-      ],
-      actor.id,
+  const description = `Delivery charges refunded: the shop delivered order ${order.orderNumber} itself`;
+  const createdBy = actor?.id ?? null;
+  let walletTransactionId: string | null = null;
+  let reference: string;
+  let toWallet = true;
+  if (order.paymentMethod === "COD") {
+    const credit = await applyWalletMutation(
+      { userId: order.userId, amountPaise, type: "REFUND", idempotencyKey: `refund:order:${order.id}:delivery-fee-return`, description, orderId: order.id, createdBy, promotionalAmountPaise: 0 },
       tx,
     );
+    walletTransactionId = credit.transaction.id;
+    reference = credit.transaction.id;
+  } else {
+    // Imported lazily: aftercare/refunds imports finance.ts.
+    const { refundOrderPart } = await import("@/server/aftercare/refunds");
+    const part = await refundOrderPart(tx, order, { amountPaise, key: "delivery-fee-return", description, actor });
+    if (part.route === "NONE") throw conflict("This order has no payment on record to refund.");
+    walletTransactionId = part.walletTransactionId;
+    reference = part.refund?.id ?? part.walletTransactionId!;
+    toWallet = part.route !== "ORIGINAL";
+  }
 
-    await tx
-      .update(orders)
-      .set({ totalPaise: order.totalPaise - amountPaise, refundedPaise: order.refundedPaise + amountPaise, updatedAt: new Date() })
-      .where(eq(orders.id, order.id));
+  const [adjustment] = await tx
+    .insert(financialAdjustments)
+    .values({
+      // SHOP_ADJUSTMENT, the mirror of the own-delivery credit: a REFUND_SHOP would make the payout statement
+      // reverse GST TCS / TDS as if goods came back (payouts/cycle.ts).
+      type: "SHOP_ADJUSTMENT",
+      party: "SHOP",
+      status: "PENDING",
+      shopId: order.shopId,
+      orderId: order.id,
+      walletTransactionId,
+      amountPaise: -amountPaise,
+      customerRefundPaise: amountPaise,
+      reason: `Delivery charges refunded to the customer for your own delivery of order ${order.orderNumber}`,
+      idempotencyKey: key,
+      createdBy,
+    })
+    .returning();
 
-    await recordAudit(
-      {
-        actorId: actor.id,
-        actorRole: actor.role,
-        action: AUDIT_ACTIONS.ORDER_DELIVERY_FEE_REFUNDED,
-        entityType: "order",
-        entityId: order.id,
-        previousValue: { totalPaise: order.totalPaise, refundedPaise: order.refundedPaise },
-        newValue: { amountPaise, by: "SHOP", reason: "shop returned the fee of its own delivery", toWallet },
-      },
-      tx,
-    );
-    return { order, amountPaise, toWallet, repeated: false };
-  });
+  const base = { orderId: order.id, sourceType: "financial_adjustments", sourceId: adjustment.id, reference, entryType: "REFUND" as const };
+  await postLedger(
+    [
+      { ...base, entityType: "PLATFORM", direction: "DEBIT", amountPaise, key: `adj:${adjustment.id}:platform-refund` },
+      { ...base, entityType: "SHOP", entityId: order.shopId, direction: "DEBIT", amountPaise, key: `adj:${adjustment.id}:shop` },
+      { ...base, entityType: "PLATFORM", direction: "CREDIT", amountPaise, key: `adj:${adjustment.id}:platform-recovery` },
+    ],
+    createdBy,
+    tx,
+  );
 
-  if (!result.repeated) {
-    await notify({
-      userId: result.order.userId,
+  await tx
+    .update(orders)
+    .set({ totalPaise: order.totalPaise - amountPaise, refundedPaise: order.refundedPaise + amountPaise, updatedAt: new Date() })
+    .where(eq(orders.id, order.id));
+
+  await recordAudit(
+    {
+      actorId: createdBy,
+      actorRole: actor?.role ?? null,
+      action: AUDIT_ACTIONS.ORDER_DELIVERY_FEE_REFUNDED,
+      entityType: "order",
+      entityId: order.id,
+      previousValue: { totalPaise: order.totalPaise, refundedPaise: order.refundedPaise },
+      newValue: { amountPaise, by: actor ? "SHOP" : "AUTO_OWN_DELIVERY", reason: "the shop delivered the order itself", toWallet },
+    },
+    tx,
+  );
+  await notify(
+    {
+      userId: order.userId,
       type: NOTIFICATION_TYPES.ORDER_REFUND_UPDATED,
       vars: {
         statusLabel: "issued",
-        orderNumber: result.order.orderNumber,
-        amount: formatPaise(result.amountPaise),
-        detail: result.toWallet ? "delivery fee returned by the shop to your GoKesari wallet." : "delivery fee returned by the shop to your original payment method.",
+        orderNumber: order.orderNumber,
+        amount: formatPaise(amountPaise),
+        detail: `delivery charges refunded because the shop delivered your order itself${toWallet ? " (to your GoKesari wallet)" : " (to your original payment method)"}.`,
       },
-      actionUrl: `/orders/${result.order.id}`,
-      dedupeKey: `delivery-fee-return:${result.order.id}`,
-    }).catch((error) => console.error("[delivery-fee-return] notify failed", result.order.id, error));
-  }
-  return { orderNumber: result.order.orderNumber, amountPaise: result.amountPaise, toWallet: result.toWallet, repeated: result.repeated };
+      actionUrl: `/orders/${order.id}`,
+      dedupeKey: `delivery-fee-return:${order.id}`,
+    },
+    tx,
+  );
+  return { orderNumber: order.orderNumber, amountPaise, toWallet, repeated: false };
+}
+
+/** The shop's button (when the automatic refund is off, or for an order delivered before it was on). */
+export async function returnDeliveryFee(orderId: string, actor: Actor): Promise<{ orderNumber: string; amountPaise: number; toWallet: boolean; repeated: boolean }> {
+  return db.transaction((tx) => refundDeliveryFeeInTx(tx, orderId, actor));
 }
