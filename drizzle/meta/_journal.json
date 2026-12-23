@@ -1835,6 +1835,13 @@
       "when": 1794922000000,
       "tag": "0261_all_checks_cashfree",
       "breakpoints": true
+    },
+    {
+      "idx": 262,
+      "version": "7",
+      "when": 1794922100000,
+      "tag": "0262_fssai_hold_aadhaar_off_prod",
+      "breakpoints": true
     }
   ]
 }
