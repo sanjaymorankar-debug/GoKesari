@@ -102,7 +102,7 @@ async function browseIndex(
     if (packs) {
       // A pack listing costs "from" its cheapest pack on sale; shop offers are applied in the cart.
       const prices = (packs.some(packBuyable) ? packs.filter(packBuyable) : packs).flatMap((p) => p.pricePaise ?? []);
-      return { ...base(r), pricePaise: prices.length ? Math.min(...prices) : null, percentOff: 0, buyable: packs.some(packBuyable) };
+      return { ...base(r), pricePaise: prices.length ? Math.min(...prices) : null, percentOff: Math.max(0, ...packs.filter(packBuyable).map((p) => discountPercent(p.mrpPaise, p.pricePaise) ?? 0)), buyable: packs.some(packBuyable), packLabels: packs.map((p) => p.label) };
     }
     const { unitPricePaise } = priceWithOffers(r.onlinePricePaise, r, offers);
     return {

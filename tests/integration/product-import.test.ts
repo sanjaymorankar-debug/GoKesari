@@ -512,6 +512,35 @@ describe("listing actions (§3)", () => {
   });
 });
 
+describe("rows sold in packs (docs/food-pack-sizes-2026-12)", () => {
+  it("sets each pack's price and MRP, keeps prices off the shared product, and a second shop links to it", async () => {
+    const make = async () => {
+      const owner = await createUser({ role: "SHOP_OWNER" });
+      return { owner, shop: await createShop(owner.id, { shopType: "SUPERMARKET" as never }) };
+    };
+    const headers = ["SKU", "Product Name", "Category", "Pack Size", "Quantity"];
+    const row = (packs: string) => [["PK-1", "Sugar Madhur", "General", packs, 100]];
+    const a = await make();
+    await importFile(a.shop.id, actorOf(a.owner), await simpleSheet(headers, row("5 kg @ 375 MRP 445, 1 kg @ 75 MRP 90, 500 g")));
+    const first = await listingBySku(a.shop.id, "PK-1");
+    expect(first.p.variant).toBe("500 g, 1 kg, 5 kg");
+    expect(first.sp.packOptions?.map((p) => [p.key, p.pricePaise, p.mrpPaise ?? null])).toEqual([
+      ["500g", null, null],
+      ["1kg", 7500, 9000],
+      ["5kg", 37500, 44500],
+    ]);
+    expect(first.sp.onlinePricePaise).toBe(7500);
+
+    // A re-upload changes only the packs it prices.
+    await importFile(a.shop.id, actorOf(a.owner), await simpleSheet(headers, row("5 kg, 1 kg @ 80 MRP 90, 500 g")), { name: "again.xlsx" });
+    expect((await listingBySku(a.shop.id, "PK-1")).sp.packOptions?.map((p) => p.pricePaise)).toEqual([null, 8000, 37500]);
+
+    const b = await make();
+    await importFile(b.shop.id, actorOf(b.owner), await simpleSheet(headers, row("5 kg @ 380, 1 kg @ 76, 500 g")), { name: "b.xlsx" });
+    expect((await listingBySku(b.shop.id, "PK-1")).p.id).toBe(first.p.id);
+  });
+});
+
 describe("prices", () => {
   it("an operator's prices are proposed to the owner, not applied", async () => {
     const { owner, shop } = await ownerWithShop();

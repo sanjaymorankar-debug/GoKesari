@@ -65,6 +65,14 @@ describe("filters read from product names", () => {
   });
 });
 
+describe("size filter on products sold in packs", () => {
+  it("finds a product by any of its pack sizes, beside single-size products", () => {
+    const rows = [row("Sugar Madhur", 75, { packLabels: ["1 kg", "5 kg"] }), row("Atta 5 KG"), row("Poha 500 g")];
+    expect(browseProducts(rows, { ...none, size: "5kg" }).ids).toEqual(["Sugar Madhur", "Atta 5 KG"]);
+    expect(browseProducts(rows, none).facets.sizes.map((f) => `${f.label} ${f.count}`)).toEqual(["500 g 1", "1 kg 1", "5 kg 2"]);
+  });
+});
+
 describe("filtering and sorting", () => {
   const rows = [
     row("Out", 10, { buyable: false, categoryName: "A" }),
