@@ -45,7 +45,7 @@ Code: `src/lib/delivery-fee-calc.ts`, `src/server/services/delivery-groups.ts`, 
 ## 4. What the shop sees on each order
 
 * The list of products the customer ordered, the order total, and **"Products ₹X · delivery collected ₹Y"**: the delivery charges the customer paid.
-* The shop may refund a customer's delivery charges to the customer directly (its own goodwill; GoKesari's settlement does not change).
+* **Own delivery = delivery charges refunded (owner, 23-Dec-2026).** The cart and the order page say next to the delivery charges: *"If the shop delivers your order itself, these delivery charges are refunded to you (only the delivery charges you paid)."* When the shop delivers the order itself, the moment it is marked delivered GoKesari refunds the customer **only the delivery charges the customer paid** (not the ₹5 platform fee, not the shop's part of the trip): cash orders to the GoKesari wallet, online orders to the original payment or wallet. The same amount comes off the shop's payout, so for its own delivery the shop keeps goods − platform charges. Nothing is refunded when a GoKesari rider or courier delivered. Switch: `deliveryFees.refundOwnDelivery` (on by default). If it is switched off, the shop has a **"Return delivery fee ₹X to customer"** button on the delivered order instead (same money flow, asks once). The order card, Finance, the payout statement ("Adjustment: Delivery charges refunded…") and that day's e-mail show the refund.
 * Before choosing GoKesari delivery, the shop sees its share of the trip and its limit ("your limit ₹45").
 
 ## 5. When the shop is paid
@@ -66,7 +66,7 @@ Every morning at 05:00 IST, each shop owner whose shop **delivered at least one 
 |---|---|---|---|---|---|---|
 | one row per order, then a total row | | | | | | |
 
-* "Delivery collected" is what the customer paid for delivery; the shop may refund it to the customer directly.
+* "Delivery collected" is what the customer paid for delivery. Delivery charges refunded that day for the shop's own deliveries are listed and taken off "You receive". A day without orders still sends no e-mail; a return on such a day shows in Finance and the payout statement.
 * **No order that day → no e-mail.**
 * Sent once per shop and day (a repeated run sends nothing new). Switch: `deliveryFees.shopDailyEmail`.
 
@@ -99,7 +99,7 @@ flowchart TD
   E --> J[Customer pays products + delivery + ₹5 platform fee<br/>taxes included; price locked 15 minutes]
   I --> J
   P --> J
-  J --> K[Shop gets the order: products, total,<br/>delivery collected - may refund it to the customer]
+  J --> K[Shop gets the order: products, total,<br/>delivery collected - own delivery: customer's<br/>delivery charges refunded, taken from its payout]
   K --> L[Order delivered]
   L --> M{Who delivered?}
   M -- Shop itself --> N[Shop keeps the delivery collected]
