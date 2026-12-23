@@ -550,7 +550,7 @@ describe("fee by order value", () => {
     expect(placed[0]).toMatchObject({ deliveryFeePaise: 0, totalPaise: 10_500 });
   });
 
-  it("who pays the trip at delivery: small order → shop ₹0, middle → the rest, large → all of it", async () => {
+  it("who pays the trip at delivery: small order → only a dearer trip's extra, middle → the rest, large → all of it", async () => {
     for (const [items, cost, share, margin] of [
       [10_000, 9000, 0, null],
       [30_000, 5500, 1500, 0],
@@ -563,8 +563,10 @@ describe("fee by order value", () => {
       await db.update(orders).set({ status: "DELIVERED" }).where(eq(orders.id, id));
       await recordOrderFinancials(id);
       const [row] = await db.select().from(orderDeliveryFees).where(eq(orderDeliveryFees.orderId, id));
-      expect(row).toMatchObject({ actualDeliveryCostPaise: cost, shopSharePaise: share, gokesariDeliveryMarginPaise: margin ?? row.customerDeliveryFeePaise - cost });
-      expect((await deliveryAdjustment(id))?.amountPaise ?? 0).toBe(share === 0 ? 0 : -share);
+      // Small order (margin null): the customer paid the quoted trip; owner 23-Dec-2026, a dearer trip's extra is the shop's.
+      const expectShare = margin == null ? Math.max(0, cost - row.customerDeliveryFeePaise) : share;
+      expect(row).toMatchObject({ actualDeliveryCostPaise: cost, shopSharePaise: expectShare, gokesariDeliveryMarginPaise: margin ?? Math.max(0, row.customerDeliveryFeePaise - cost) });
+      expect((await deliveryAdjustment(id))?.amountPaise ?? 0).toBe(expectShare === 0 ? 0 : -expectShare);
     }
   });
 
@@ -799,11 +801,11 @@ describe("delivery by distance, shop pays up to its share, platform fee ₹5 fla
     expect(await sendShopDailyStatements(new Date(Date.now() + 3 * 24 * 3_600_000))).toMatchObject({ sent: 0 });
   });
 
-  it("at delivery the shop pays the trip less what the customer paid, never above its limit", async () => {
+  it("at delivery the shop pays the trip less what the customer paid, including a dearer trip's extra (owner 23-Dec-2026)", async () => {
     // ₹300 of groceries: the shop's limit is ₹15.
     for (const [extra, share] of [
       [0, 1500], // the trip costs what was quoted: the shop pays its ₹15
-      [2000, 1500], // ₹20 dearer: still ₹15, GoKesari bears the ₹20
+      [2000, 3500], // ₹20 dearer: its ₹15 plus the ₹20 gap (the customer's price never changes)
       [-1000, 500], // ₹10 cheaper: the shop pays only what is left above the customer's part
       [-3000, 0], // ₹30 cheaper: the customer's part covers it, the shop pays nothing
     ] as [number, number][]) {

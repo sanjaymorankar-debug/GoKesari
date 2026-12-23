@@ -54,7 +54,7 @@ For every delivered order: **order value − platform charges (2%) + delivery ch
 
 * **Shop delivers itself:** it keeps the delivery charges the customer paid.
 * **GoKesari delivers:** the rider / partner is paid the final trip cost; the shop pays final cost − what the customer paid for delivery, never below ₹0 and never above its limit (5% / 15%). If the final cost is higher than quoted and the limit is reached, **GoKesari pays the difference**.
-* Below ₹200 the shop never pays for delivery; GoKesari bears or keeps any difference from the quoted price.
+* The customer's delivery charge is fixed at checkout and never changes afterwards. **If the trip costs more than quoted, the shop pays the extra** (owner, 23-Dec-2026), even above its 5% / 15% share; if it costs less, the shop pays less. Below ₹200 the shop normally pays nothing (the customer paid the quoted trip); only a dearer trip's extra is the shop's, and a cheaper trip's saving stays with GoKesari.
 * The deductions show on the shop's Finance page ("you receive ₹…" on each order), on the payout statement (PDF and CSV, e-mailed with each payout) and on GoKesari's invoice for its fees.
 * Cash-on-delivery orders: the cash the shop collected at the door is counted against what it is owed.
 
@@ -103,7 +103,7 @@ flowchart TD
   K --> L[Order delivered]
   L --> M{Who delivered?}
   M -- Shop itself --> N[Shop keeps the delivery collected]
-  M -- GoKesari rider / partner --> O[Shop pays trip − delivery collected,<br/>0 to its limit; GoKesari bears any excess]
+  M -- GoKesari rider / partner --> O[Shop pays trip − delivery collected,<br/>its share, plus any extra if the trip<br/>costs more than quoted]
   N --> Q[Shop receives: order value − 2% platform charges<br/>+ delivery kept − delivery share]
   O --> Q
   Q --> R[Payout statement and invoice show the deductions]
