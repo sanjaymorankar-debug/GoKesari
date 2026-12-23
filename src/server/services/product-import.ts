@@ -36,7 +36,6 @@
  */
 import { normalisePacks, packSizeText, parsePackList, type PackOption } from "@/lib/pack-options";
 import { applyListingPacks } from "./listing-packs";
-import { shopSellsFood } from "./seller-verification";
 import { newListingStockDefaults } from "@/server/ux-audit/stock-defaults";
 import { createHash } from "node:crypto";
 
@@ -399,7 +398,7 @@ function planRow(f: ImportFields, mergedFields: ImportFields[], ctx: PlanContext
   }
   if (!f.sku) messages.push("No SKU: one will be generated (GK-…).");
   const packList = parsePackList(f.packSize);
-  if (packList) messages.push(`Will be sold in packs: ${packList.map((p) => p.label).join(", ")} (food shops${packList.every((p) => p.pricePaise != null) ? "" : "; prices can be set later"}).`);
+  if (packList) messages.push(`Will be sold in packs: ${packList.map((p) => p.label).join(", ")}${packList.every((p) => p.pricePaise != null) ? "" : " (prices can be set later)"}.`);
   else if (q.last == null) messages.push("No quantity: the product is not orderable until stock is set.");
   return { ...base, matchType: res.product ? res.matchType : "NEW", plan: { ...plan, outcome: "create", currentQty: listing?.deleted ? listing.onlineStock : null }, status: "ready", sku: f.sku ?? null, messages };
 }
@@ -776,8 +775,6 @@ interface CommitContext {
   carried: Set<string>;
   priceProposals: ProposedChange[];
   brandIds: Map<string, string>;
-  /** docs/food-pack-sizes-2026-12: whether the shop sells food (pack rows), read on the first pack row. */
-  foodShop?: boolean;
 }
 
 interface RowOutcome {
@@ -1267,14 +1264,6 @@ async function applyPackRow(
 ): Promise<boolean> {
   const list = parsePackList(f.packSize);
   if (!list) return false;
-  if (ctx.foodShop === undefined) {
-    const [shop] = await tx.select({ id: shops.id, shopType: shops.shopType }).from(shops).where(eq(shops.id, ctx.shop.id));
-    ctx.foodShop = shop ? await shopSellsFood(shop) : false;
-  }
-  if (!ctx.foodShop) {
-    messages.push("Pack sizes are for food shops; the product was added as one item.");
-    return false;
-  }
   const [current] = await tx.select({ packOptions: shopProducts.packOptions }).from(shopProducts).where(eq(shopProducts.id, listingId));
   const before = normalisePacks(current?.packOptions) ?? [];
   const packs: PackOption[] = list.map((p) => {
