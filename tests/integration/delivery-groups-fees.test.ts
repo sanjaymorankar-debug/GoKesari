@@ -521,12 +521,23 @@ describe("fee by order value", () => {
     }
   });
 
-  it("another address gets its own price, and no map point falls back to the flat fee", async () => {
-    const { customer, drop } = await cartOf("GROCERY_KIRANA", 10_000);
+  it("another address gets its own price; no map point is never guessed: the order asks for the location, pickup needs none", async () => {
+    const { customer, drop, addressId } = await cartOf("GROCERY_KIRANA", 10_000);
     const near = (await getCart(customer.id, { drop })).groups[0].deliveryFeePaise;
     const far = (await getCart(customer.id, { drop: { ...drop, latitude: drop.latitude + 0.09 } })).groups[0].deliveryFeePaise;
     expect(far).toBeGreaterThan(near);
-    expect((await getCart(customer.id, { drop: { latitude: null, longitude: null, pincode: "411014" } })).groups[0].deliveryFeePaise).toBe(4000);
+    // Owner, 23-Dec-2026: no flat ₹40 for an address without a map point — the fee stays pending.
+    const noPoint = (await getCart(customer.id, { drop: { latitude: null, longitude: null, pincode: "411014" } })).groups[0];
+    expect(noPoint.deliveryFeePending).toBe(true);
+    expect(noPoint.deliveryFeePaise).toBe(0);
+    // Checkout to an address without a map point is refused, nothing is ordered…
+    await db.update(addresses).set({ latitude: null, longitude: null }).where(eq(addresses.id, addressId));
+    await db.delete(cartFeeQuotes).where(eq(cartFeeQuotes.userId, customer.id));
+    await expect(checkout({ userId: customer.id, addressId, requestId: "slab-nopoint-1" })).rejects.toThrow(/no map location/);
+    expect(await db.select().from(orders)).toHaveLength(0);
+    // …and pickup at the shop needs no point.
+    const { orders: placed } = await checkout({ userId: customer.id, addressId, requestId: "slab-nopoint-2", pickupAtShop: true });
+    expect(placed).toHaveLength(1);
   });
 
   it("the fee follows the cart's value while the quote is locked, by the slabs that were locked", async () => {

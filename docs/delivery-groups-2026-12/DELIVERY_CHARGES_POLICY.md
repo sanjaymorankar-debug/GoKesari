@@ -39,7 +39,7 @@ Code: `src/lib/delivery-fee-calc.ts`, `src/server/services/delivery-groups.ts`, 
 1. The customer's address (map point) and the shop's location give the distance in km.
 2. Price, in this order: the live quote of the delivery partner that would be booked (Shiprocket Quick first on gokesari.com); if none answers, GoKesari's rider pay for that distance.
 3. The price is shown in the cart and locked for 15 minutes for that address. A different address is priced again.
-4. If the trip cannot be priced (no map point), ₹40 is used.
+4. A delivery address without a map point is never guessed (owner, 23-Dec-2026): the order is not placed until the customer edits the address and sets its location on the map (GPS or pin), or chooses pickup at the shop. Pickup needs no location.
 5. When GST on delivery is recovered (setting `recoverDeliveryGst`, off until the CA confirms), that GST is part of the trip cost.
 
 ## 4. What the shop sees on each order
@@ -88,7 +88,7 @@ Every morning at 05:00 IST, each shop owner whose shop **delivered at least one 
 flowchart TD
   A[Customer adds products from one shop] --> B{Pickup at shop?}
   B -- Yes --> P[Delivery ₹0]
-  B -- No --> C[Trip cost by distance, live:<br/>partner quote, else rider pay;<br/>no map point → ₹40]
+  B -- No --> C[Trip cost by distance, live:<br/>partner quote, else rider pay;<br/>no map point → order asks for the location]
   C --> D{Order value below ₹200?}
   D -- Yes --> E[Customer pays the full trip cost<br/>Shop pays ₹0]
   D -- No --> F{Shop group}
