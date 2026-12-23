@@ -65,7 +65,7 @@ describe("consent wording and reasons", () => {
 describe("rule identityVerification", () => {
   const rule = RULES.identityVerification;
   it("defaults: Aadhaar or an alternative, 30 days grace, the real provider, legal advice noted", () => {
-    expect(rule.defaults).toEqual({ allowedMethods: "aadhaar_or_alternative", sellerGraceDays: 30, nameMatchThreshold: 80, provider: "kyc_provider" });
+    expect(rule.defaults).toEqual({ allowedMethods: "aadhaar_or_alternative", sellerGraceDays: 30, nameMatchThreshold: 80, provider: "cashfree" });
     expect(rule.schema.safeParse(rule.defaults).success).toBe(true);
     expect(rule.description).toMatch(/LEGAL ADVICE IS PENDING/);
     expect(rule.description).toMatch(/mock is always used/);

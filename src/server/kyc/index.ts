@@ -102,10 +102,21 @@ export async function adapterFor(docType: SellerDocType): Promise<KycAdapter> {
       docType === "FSSAI"
         ? rule.fssaiProvider === "cashfree"
         : (rule.cashfreeDocTypes as readonly string[]).includes(docType);
-    const config = wantsCashfree ? cashfreeVerificationConfig() : null;
-    if (config) return createCashfreeAdapter(config, httpOptions());
+    if (wantsCashfree) {
+      // Owner 23-Dec-2026: all checks through Cashfree. No keys → the document waits for an admin, never another vendor.
+      const config = cashfreeVerificationConfig();
+      if (!config) throw new KycConfigError("not_configured", "CASHFREE_VERIFICATION_CLIENT_ID / _CLIENT_SECRET are not set on this site.");
+      return createCashfreeAdapter(config, httpOptions());
+    }
   }
   return getKycAdapter();
+}
+
+/** The Cashfree adapter with this site's Verification keys; not_configured when they are not set. */
+function cashfreeAdapterOrThrow(): KycAdapter {
+  const config = cashfreeVerificationConfig();
+  if (!config) throw new KycConfigError("not_configured", "CASHFREE_VERIFICATION_CLIENT_ID / _CLIENT_SECRET are not set on this site.");
+  return createCashfreeAdapter(config, httpOptions());
 }
 
 let digilockerOverride: DigilockerAdapter | null = null;
@@ -172,11 +183,18 @@ export async function verifyDocument(
    * docs/identity-verification-2026-11: "mock" checks with the in-process mock whatever KYC_PROVIDER says
    * (the identity check off production never calls a real vendor). Tests' setKycAdapterForTests still wins.
    */
-  options: { source?: "kyc_provider" | "mock" } = {},
+  options: { source?: "cashfree" | "kyc_provider" | "mock" } = {},
 ): Promise<VerifyDocumentResult> {
-  let providerId: KycProviderId = options.source === "mock" ? "mock" : getEnv().KYC_PROVIDER;
+  let providerId: KycProviderId = options.source === "mock" ? "mock" : options.source === "cashfree" ? "cashfree" : getEnv().KYC_PROVIDER;
   try {
-    const adapter = options.source === "mock" && !adapterOverride ? createMockAdapter() : await adapterFor(docType);
+    const adapter =
+      adapterOverride
+        ? await adapterFor(docType)
+        : options.source === "mock"
+          ? createMockAdapter()
+          : options.source === "cashfree"
+            ? cashfreeAdapterOrThrow()
+            : await adapterFor(docType);
     providerId = adapter.id;
     const outcome = await adapter.verify({ docType, number, extra, idempotencyKey });
     const { status, errorCode } = statusFromOutcome(outcome);

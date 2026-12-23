@@ -180,13 +180,13 @@ async function shopOwnersFlagOnSince(): Promise<Date | null> {
  * The provider this site uses: never a real one off production (staging rule,
  * docs "Staging"), and never the mock on gokesari.com.
  */
-export async function identityProviderSource(): Promise<"kyc_provider" | "mock"> {
+export async function identityProviderSource(): Promise<"cashfree" | "kyc_provider" | "mock"> {
   if (!isProductionSite()) return "mock";
   const { provider } = await getRule("identityVerification");
   if (provider === "mock") {
     throw new KycConfigError("environment_mismatch", "The identity verification mock is not allowed on the production site.");
   }
-  return "kyc_provider";
+  return provider;
 }
 
 export interface IdentityMethodsOffered {

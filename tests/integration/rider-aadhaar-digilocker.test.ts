@@ -292,7 +292,7 @@ describe("Aadhaar by DigiLocker — webhook, settings, admin", () => {
     const { user, adminActor } = await approvedRider();
     signInAs(user, "DELIVERY_PARTNER");
     expect((await call(otpRoute, "/api/delivery-partner/me/kyc/aadhaar/otp", { method: "POST", body: { aadhaar: "2341 2341 2346", consent: true } })).status).toBe(409);
-    await setRule("riderVerification", { aadhaarMethod: "okyc_legacy" }, adminActor);
+    await setRule("riderVerification", { digilockerProvider: "kyc_provider", aadhaarMethod: "okyc_legacy" }, adminActor);
     expect((await call(startRoute, "/api/delivery-partner/me/kyc/aadhaar/digilocker", { method: "POST", body: { consent: true } })).status).toBe(409);
   });
 
