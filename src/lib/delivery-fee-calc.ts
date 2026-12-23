@@ -167,28 +167,27 @@ export interface ShopShare {
   sharePaise: number;
   /** GST on the customer's fee that the shop pays on top of its share (0 unless it is recovered). */
   shopGstPaise: number;
-  /** Customer fee above the actual cost (and the recovered GST): stays with GoKesari. Below 0 only for a small order (customerPaysActual). */
+  /** Customer fee above the actual cost (and the recovered GST): stays with GoKesari. Never below 0: the shop pays any gap. */
   gokesariMarginPaise: number;
 }
 
 /**
- * `customerPaysActual` (slab ACTUAL): the customer paid the price quoted at checkout, so the shop never pays; a trip
- * that ends up dearer or cheaper than its quote is GoKesari's difference.
+ * What the shop pays when GoKesari delivers: everything the customer's fee does not cover (owner, 23-Dec-2026: "shop
+ * pays the whole gap"). The customer's price never changes after ordering; the shop's limit (`capPaise`, slab SHARED)
+ * only set the customer's fee from the checkout quote, so a trip that costs more than quoted is the shop's, and one
+ * that costs less lowers the shop's part.
+ * `customerPaysActual` (slab ACTUAL, small orders): the customer paid the quoted trip; a dearer trip's extra is the
+ * shop's, a cheaper trip's saving stays with GoKesari (the customer already paid the quote).
  * `deliveryGstPaise`: the GST GoKesari owes on the customer's fee, when it is recovered; 0 otherwise.
- * `capPaise` (slab SHARED): the most the shop pays, GST included; a trip dearer than that is GoKesari's.
  */
 export function shopShare(actualCostPaise: number, customerFeePaise: number, customerPaysActual = false, deliveryGstPaise = 0, capPaise: number | null = null): ShopShare {
+  void capPaise; // kept for callers: the limit applies at checkout, not at settlement
   const actual = whole(actualCostPaise, "actualCostPaise");
   const fee = whole(customerFeePaise, "customerFeePaise");
   const gst = whole(deliveryGstPaise, "deliveryGstPaise");
-  if (customerPaysActual) return { sharePaise: 0, shopGstPaise: 0, gokesariMarginPaise: fee - actual - gst };
-  if (capPaise != null) {
-    const total = Math.min(whole(capPaise, "capPaise"), Math.max(0, actual + gst - fee));
-    const sharePaise = Math.min(total, Math.max(0, actual - fee));
-    return { sharePaise, shopGstPaise: total - sharePaise, gokesariMarginPaise: fee + total - actual - gst };
-  }
-  const sharePaise = Math.max(0, actual - fee);
-  return { sharePaise, shopGstPaise: Math.max(0, actual + gst - fee) - sharePaise, gokesariMarginPaise: Math.max(0, fee - actual - gst) };
+  const uncovered = Math.max(0, actual + gst - fee);
+  const sharePaise = Math.min(uncovered, Math.max(0, actual - fee));
+  return { sharePaise, shopGstPaise: uncovered - sharePaise, gokesariMarginPaise: Math.max(0, fee - actual - gst) };
 }
 
 /** The GST inside a tax-inclusive delivery fee. */
@@ -248,8 +247,8 @@ export function fulfilmentChoices(input: {
   out.push({
     option: "GOKESARI_DELIVERY",
     label: input.customerPaysActual
-      ? `GoKesari delivery: the customer paid the delivery cost (${rupees(customerFeePaise)}) = you pay ₹0`
-      : `GoKesari delivery: actual ${rupees(actualCostPaise)} − customer paid ${rupees(customerFeePaise)}${shopGstPaise > 0 ? ` + GST on delivery ${rupees(input.deliveryGstPaise ?? 0)}` : ""} = you pay ${rupees(paysPaise)}${input.shopCapPaise != null ? ` (your limit ${rupees(input.shopCapPaise)})` : ""}`,
+      ? `GoKesari delivery: the customer paid the delivery cost (${rupees(customerFeePaise)})${paysPaise > 0 ? `; the trip now costs ${rupees(actualCostPaise)}, you pay the extra ${rupees(paysPaise)}` : " = you pay ₹0"}`
+      : `GoKesari delivery: actual ${rupees(actualCostPaise)} − customer paid ${rupees(customerFeePaise)}${shopGstPaise > 0 ? ` + GST on delivery ${rupees(input.deliveryGstPaise ?? 0)}` : ""} = you pay ${rupees(paysPaise)}${input.shopCapPaise != null ? ` (your limit ${rupees(input.shopCapPaise)}${paysPaise > input.shopCapPaise ? "; the trip costs more than quoted at checkout, the extra is yours" : ""})` : ""}`,
     shopReceivesPaise: 0,
     shopPaysPaise: paysPaise,
     enabled: input.hasDeliveryAddress && !short,

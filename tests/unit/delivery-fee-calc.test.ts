@@ -176,8 +176,9 @@ describe("fee by order value", () => {
     expect(customerDeliveryFee(10_000, rates, 5230)).toEqual({ slab: "ACTUAL", feePaise: 5230 });
     expect(customerDeliveryFee(200_000, rates, 5230)).toEqual({ slab: "FREE", feePaise: 0 });
   });
-  it("the shop never pays for a small order; GoKesari bears a dearer trip", () => {
-    expect(shopShare(6000, 5000, true)).toEqual({ sharePaise: 0, shopGstPaise: 0, gokesariMarginPaise: -1000 });
+  it("a small order: a dearer trip's extra is the shop's; a cheaper trip's saving stays with GoKesari", () => {
+    expect(shopShare(6000, 5000, true)).toEqual({ sharePaise: 1000, shopGstPaise: 0, gokesariMarginPaise: 0 });
+    expect(shopShare(4000, 5000, true)).toEqual({ sharePaise: 0, shopGstPaise: 0, gokesariMarginPaise: 1000 });
   });
   it("is described in one line", () => {
     expect(describeFeeRates(rates)).toBe("₹40, actual delivery cost on orders up to ₹199, free above ₹1,000");
@@ -243,8 +244,8 @@ describe("delivery by distance with a shop share (owner 23-Dec-2026)", () => {
     expect(platformFeeFor(25_000, 500, 200)).toBe(500);
     expect(platformFeeFor(100_000, 500, 200)).toBe(2000);
   });
-  it("the shop never pays above its limit; GoKesari bears the rest", () => {
-    expect(shopShare(9000, 5000, false, 0, 1000)).toEqual({ sharePaise: 1000, shopGstPaise: 0, gokesariMarginPaise: -3000 });
+  it("owner 23-Dec-2026: the shop pays the whole gap, even above its checkout limit", () => {
+    expect(shopShare(9000, 5000, false, 0, 1000)).toEqual({ sharePaise: 4000, shopGstPaise: 0, gokesariMarginPaise: 0 });
     expect(shopShare(5500, 5000, false, 0, 1000)).toEqual({ sharePaise: 500, shopGstPaise: 0, gokesariMarginPaise: 0 });
     expect(shopShare(5500, 5000, false, 300, 1000)).toEqual({ sharePaise: 500, shopGstPaise: 300, gokesariMarginPaise: 0 });
   });
