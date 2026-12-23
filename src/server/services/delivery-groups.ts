@@ -309,7 +309,10 @@ export async function quotedFees(
   let actual = live && (key == null || key === live.dropKey) ? live.actualCostPaise : null;
   let quotedKey = actual != null ? (live?.dropKey ?? null) : null;
   let fees = priceFees(base, delivers, subtotalPaise, actual);
-  if (fees.pending && opts.drop && key) {
+  // Owner, 23-Dec-2026: the trip is priced from the map point only. A delivery address without one stays pending
+  // (no flat-fee guess); checkout then asks for the location (orders.ts). Pickup needs no point at all.
+  const hasPoint = opts.drop != null && opts.drop.latitude != null && opts.drop.longitude != null;
+  if (fees.pending && opts.drop && key && hasPoint) {
     const cost = await estimateDeliveryCost(shopId, opts.drop, subtotalPaise);
     // The customer pays the trip and, when it is recovered, its GST. The flat fee already includes GST.
     actual = cost != null ? withDeliveryGst(cost, await recoveredDeliveryGstRateBp(shopId, client, now)) : base.rates.flatFeePaise;
