@@ -201,7 +201,8 @@ describe("admin: mapping, override, unmapped shops, audit", () => {
 describe("delivery money booked at delivery", () => {
   it("own delivery, online/wallet: the customer's fee goes to the shop's settlement; commission is on items only", async () => {
     const a = await admin();
-    await turnOn(a);
+    // The automatic own-delivery refund (refundOwnDelivery) has its own tests in delivery-fee-return.test.ts.
+    await turnOn(a, { refundOwnDelivery: false });
     const { customer, shop, sp } = await setup("GROCERY_KIRANA");
     await addToCart(customer.id, sp.id, 1);
     const { orders: placed } = await checkout({ userId: customer.id, addressId: await deliveryAddressId(customer.id), requestId: "dg-settle-1" });
@@ -324,9 +325,9 @@ describe("the real delivery path (nothing prepared by hand)", () => {
   const today = new Date();
   const day = (offset: number) => new Date(today.getTime() + offset * 86_400_000).toISOString().slice(0, 10);
 
-  async function place(paymentMethod: "WALLET" | "COD", wallet = false) {
+  async function place(paymentMethod: "WALLET" | "COD", wallet = false, refundOwnDelivery = false) {
     const a = await admin();
-    await turnOn(a);
+    await turnOn(a, { refundOwnDelivery });
     if (wallet) {
       await setRule("shopWallet", { enabled: true, deliveryChargePaise: 900, deliveryChargePerKmPaise: 0, deliveryChargeUnknownDistancePaise: 900, minBalancePaise: 0, lowBalanceThresholdPaise: 0, topupMinPaise: 100, topupMaxPaise: 10_000_000 }, a);
       clearRuleCache();

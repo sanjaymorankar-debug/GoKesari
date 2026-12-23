@@ -92,12 +92,12 @@ export function renderShopDayEmail(s: ShopDayStatement, financeUrl: string): { s
   const payable = s.payablePaise ?? t.netPaise - returnedPaise;
   const subject = `Your GoKesari business on ${s.dayLabel}: ${n} order${n === 1 ? "" : "s"}, you receive ${inr(payable)}`;
   const returnsText = returns.length
-    ? [`Delivery fees you returned to customers: ${returns.map((r) => `${r.orderNumber} ${inr(r.amountPaise)}`).join(", ")} (total ${inr(returnedPaise)}, taken from your payout). You receive ${inr(payable)} in all.`, ""]
+    ? [`Delivery charges refunded to customers (your own deliveries): ${returns.map((r) => `${r.orderNumber} ${inr(r.amountPaise)}`).join(", ")} (total ${inr(returnedPaise)}, taken from your payout). You receive ${inr(payable)} in all.`, ""]
     : [];
   const deliveryNote =
     "Delivery charges collected: what the customer paid for delivery. When you deliver yourself they are yours; when GoKesari delivers, " +
-    "you pay only your share of the trip. To give a customer their delivery charges back, press \"Return delivery fee\" on the order: " +
-    "GoKesari refunds the customer and takes the amount from your next payout.";
+    "you pay only your share of the trip. When you deliver an order yourself, the delivery charges the customer paid are refunded to " +
+    "the customer (GoKesari's promise at checkout) and taken off what you receive; they are listed below.";
   const text = [
     `${s.shopName} — orders delivered on ${s.dayLabel}`,
     "",
@@ -129,7 +129,7 @@ export function renderShopDayEmail(s: ShopDayStatement, financeUrl: string): { s
 ${s.orders.map((o) => row({ ...o, label: `${esc(o.orderNumber)}${o.paymentMethod === "COD" ? " (cash)" : ""}` })).join("\n")}
 ${row({ ...t, orderNumber: "", label: "Total" }, true)}
 </table></td></tr>
-${returns.length ? `<tr><td style="padding:8px 20px;font-size:13px">Delivery fees you returned to customers: ${returns.map((r) => `${esc(r.orderNumber)} ${inr(r.amountPaise)}`).join(", ")} — total <b>−${inr(returnedPaise)}</b>, taken from your payout. You receive <b>${inr(payable)}</b> in all.</td></tr>` : ""}
+${returns.length ? `<tr><td style="padding:8px 20px;font-size:13px">Delivery charges refunded to customers (your own deliveries): ${returns.map((r) => `${esc(r.orderNumber)} ${inr(r.amountPaise)}`).join(", ")} — total <b>−${inr(returnedPaise)}</b>, taken from your payout. You receive <b>${inr(payable)}</b> in all.</td></tr>` : ""}
 <tr><td style="padding:8px 20px;font-size:12px;color:#57534e">${esc(deliveryNote)} Platform charges are GoKesari's commission on the products (not on delivery). The amount you receive is paid with your next settlement; cash you collected at the door is counted against it.</td></tr>
 <tr><td style="padding:8px 20px 20px;font-size:13px"><a href="${esc(financeUrl)}" style="color:#c2410c">Open Finance on GoKesari</a></td></tr>
 </table></td></tr></table></body></html>`;

@@ -73,6 +73,11 @@ const T = {
   taxes: L("Taxes", "टैक्स", "कर"),
   free: L("Free", "मुफ़्त", "मोफत"),
   deliveryPending: L("Set by your address", "पते के अनुसार तय होगा", "पत्त्यानुसार ठरेल"),
+  ownDeliveryRefundNote: L(
+    "If the shop delivers your order itself, these delivery charges are refunded to you (only the delivery charges you paid).",
+    "अगर दुकान खुद आपका ऑर्डर पहुँचाती है, तो यह डिलीवरी शुल्क आपको लौटा दिया जाएगा (केवल आपके द्वारा दिया गया डिलीवरी शुल्क)।",
+    "दुकानाने स्वतः तुमची ऑर्डर पोहोचवली तर हे डिलिव्हरी शुल्क तुम्हाला परत केले जाईल (फक्त तुम्ही दिलेले डिलिव्हरी शुल्क).",
+  ),
   actualCostNote: L(
     "Delivery is priced by distance to your address. On orders of ₹200 or more the shop pays part of it.",
     "डिलीवरी शुल्क आपके पते की दूरी से तय होता है। ₹200 या उससे बड़े ऑर्डर पर दुकान इसका कुछ हिस्सा देती है।",
@@ -773,6 +778,9 @@ export function CartView({
               ) : (
                 <Row label={tr(T.delivery, lang)} paise={group.deliveryFeePaise} free={tr(group.deliveryFeePending ? T.deliveryPending : T.free, lang)} />
               )}
+              {!pickupOnly && group.deliveryRefundIfShopDelivers && (group.deliveryFeePaise > 0 || group.deliveryFeePending) ? (
+                <p className="text-xs text-leaf-700" data-testid="own-delivery-refund-note">{tr(T.ownDeliveryRefundNote, lang)}</p>
+              ) : null}
               {group.platformFeePaise > 0 ? (
                 <Row label={tr(T.platformFee, lang)} paise={group.platformFeePaise} free={tr(T.free, lang)} />
               ) : null}
@@ -852,6 +860,9 @@ export function CartView({
             {pickupOnly ? null : (
               <Row label={tr(T.delivery, lang)} paise={cart.deliveryFeePaise} free={tr(cart.groups.some((g) => g.deliveryFeePending) ? T.deliveryPending : T.free, lang)} />
             )}
+            {!pickupOnly && cart.groups.some((g) => g.deliveryRefundIfShopDelivers && (g.deliveryFeePaise > 0 || g.deliveryFeePending)) ? (
+              <p className="text-xs text-leaf-700" data-testid="own-delivery-refund-note-summary">{tr(T.ownDeliveryRefundNote, lang)}</p>
+            ) : null}
             {cart.groups.some((g) => g.deliveryAtActualCost) ? (
               <p className="text-xs text-ink-600" data-testid="actual-cost-note">{tr(T.actualCostNote, lang)}</p>
             ) : null}

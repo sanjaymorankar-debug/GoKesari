@@ -200,6 +200,9 @@ export function GuestCartView({
                 <dt className="text-ink-600">Delivery</dt>
                 <dd>{group.deliveryFeePaise > 0 ? <Money paise={group.deliveryFeePaise} /> : group.deliveryFeePending ? "Actual cost, shown once you give your address" : "Free"}</dd>
               </div>
+              {group.deliveryRefundIfShopDelivers && (group.deliveryFeePaise > 0 || group.deliveryFeePending) ? (
+                <p className="text-xs text-leaf-700" data-testid="own-delivery-refund-note">If the shop delivers your order itself, these delivery charges are refunded to you (only the delivery charges you paid).</p>
+              ) : null}
               {group.platformFeePaise > 0 ? (
                 <div className="flex justify-between">
                   <dt className="text-ink-600">Platform fee</dt>
