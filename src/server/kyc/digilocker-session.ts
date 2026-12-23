@@ -38,7 +38,14 @@ export const DIGILOCKER_REUSE_MIN_LEFT_MS = 65 * 60_000;
 /** Shown until DigiLocker shares the Aadhaar: no digits are known yet. */
 export const DIGILOCKER_PENDING_MASK = "XXXX XXXX XXXX";
 
-export type DigilockerSource = "kyc_provider" | "mock";
+export type DigilockerSource = "cashfree" | "kyc_provider" | "mock";
+
+/** Which source settles a session that was started with `provider` (the check row's provider column). */
+export function digilockerSourceFor(provider: string | null | undefined): DigilockerSource {
+  if (provider === "mock") return "mock";
+  if (provider === "cashfree") return "cashfree";
+  return "kyc_provider";
+}
 
 /** The site's public address (AUTH_URL). Behind a proxy a request's own origin is the internal one. */
 export function siteBase(): string {
@@ -91,7 +98,7 @@ export async function openDigilockerSession(
 ): Promise<OpenedDigilockerSession> {
   const returnKey = newDigilockerReturnKey(app);
   const expiresAt = new Date(Date.now() + DIGILOCKER_CONSENT_MS);
-  let providerId: string = source === "mock" ? "mock" : getEnv().KYC_PROVIDER;
+  let providerId: string = source === "kyc_provider" ? getEnv().KYC_PROVIDER : source;
   try {
     const picked = getDigilockerAdapter(source);
     providerId = picked.providerId;
@@ -100,7 +107,9 @@ export async function openDigilockerSession(
       { redirectUrl: digilockerReturnUrl(returnKey), consentExpiryMs: expiresAt.getTime() },
       idempotencyKey,
     );
-    return { kind: "open", providerId: picked.providerId, session, returnKey, expiresAt };
+    // A vendor link that dies before the consent (Cashfree: 10 minutes) is not handed out again after it.
+    const linkEnds = session.expiresAtMs && session.expiresAtMs < expiresAt.getTime() ? new Date(session.expiresAtMs) : expiresAt;
+    return { kind: "open", providerId: picked.providerId, session, returnKey, expiresAt: linkEnds };
   } catch (error) {
     return { kind: "error", providerId, errorCode: digilockerErrorCode(error, providerId, "start", logPrefix) };
   }

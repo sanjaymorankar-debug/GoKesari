@@ -62,6 +62,7 @@ import {
   digilockerErrorCode,
   digilockerReturnApp,
   isDigilockerReturnKey,
+  digilockerSourceFor,
   openDigilockerSession,
   resolveDigilockerSession,
   type DigilockerSource,
@@ -179,13 +180,13 @@ async function shopOwnersFlagOnSince(): Promise<Date | null> {
  * The provider this site uses: never a real one off production (staging rule,
  * docs "Staging"), and never the mock on gokesari.com.
  */
-export async function identityProviderSource(): Promise<DigilockerSource> {
+export async function identityProviderSource(): Promise<"cashfree" | "kyc_provider" | "mock"> {
   if (!isProductionSite()) return "mock";
   const { provider } = await getRule("identityVerification");
   if (provider === "mock") {
     throw new KycConfigError("environment_mismatch", "The identity verification mock is not allowed on the production site.");
   }
-  return "kyc_provider";
+  return provider;
 }
 
 export interface IdentityMethodsOffered {
@@ -571,7 +572,7 @@ export async function syncIdentityDigilocker(row: IdentityVerification, trigger:
   if (row.method !== "AADHAAR_DIGILOCKER" || row.status !== "PENDING" || !row.sessionId) return row;
   const sessionId = row.sessionId;
   const now = new Date();
-  const source: DigilockerSource = row.provider === "mock" ? "mock" : "kyc_provider";
+  const source: DigilockerSource = digilockerSourceFor(row.provider);
 
   let set: RowWrite;
   try {
