@@ -182,25 +182,15 @@ For every type collected: **Processed ephemerally: No** (stored) unless noted;
    review; or (b) say in "App access" that browsing, search, shop pages and the
    cart work without signing in, and offer the reviewer a demo video of the
    signed-in parts. (a) is the reliable option; Google often rejects (b).
-2. **Privacy policy: what the owner needs to do.** Google compares the
-   privacy policy (https://gokesari.com/legal/privacy-policy) with the Data
-   safety form in §3. Today the policy does not mention: GoKesari Health
-   records, voice search, photo and document uploads, delivery partners'
-   documents and bank details, or that KYC checks now go through Cashfree.
-   Claude writes the new text; the owner answers these four questions and
-   approves it:
-   1. **Health records:** how long a patient's records are kept after they stop
-      using GoKesari Health (3 years is common for medical records; owner's
-      call).
-   2. **KYC:** shop documents (PAN, GSTIN, Udyam, FSSAI) are checked through
-      Cashfree since 12-Dec-2026. Is Sandbox.co.in still used anywhere?
-   3. **Delivery partners:** the documents taken (licence, vehicle, PAN, bank
-      account, from the code). Anything to leave out?
-   4. **Re-acceptance:** raise the policy version (signed-in users may be asked
-      to accept again; usual when new kinds of data are added) or a quiet text
-      update?
-   Then it goes as a normal PR through the staging queue and the 11 PM
-   production release. It must be live on gokesari.com before the app is
+2. **Privacy policy: answered and written (23-Dec-2026).** Owner's answers:
+   Health records kept **3 years**; KYC through **Cashfree only**. The policy
+   update (new sections 7 Health records and 8 Delivery partners; voice search,
+   uploads, app, one-time-code sign-in, delivery companies, SMS / email, AI
+   service; Cashfree named as the verification partner; version 2026-12-23) is
+   a PR through the staging queue (branch `feat/privacy-policy-play-2026-12`).
+   Raising the version does not ask anyone to accept again by itself; that
+   happens only if an admin publishes a version that needs acceptance (Admin →
+   policy versions). It must be live on gokesari.com before the app is
    submitted to Google.
 3. **Medicine orders, explained.**
    - *Indian law:* prescription medicines may be sold only by a shop with a
