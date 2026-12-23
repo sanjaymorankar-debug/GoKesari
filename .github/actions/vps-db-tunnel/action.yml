@@ -119,6 +119,12 @@ runs:
           fi
         done
         sudo rm -f "$conf"
+        if [ "${hs:-0}" -eq 0 ]; then
+          # For the record (23-Dec-2026): bytes sent and received on the tunnel. Sent > 0 with 0 received
+          # means the handshake packets left this runner and nothing came back. db-tunnel-retry.yml re-runs
+          # this job on a new runner machine.
+          echo "WireGuard transfer (received, sent bytes): $(sudo wg show gkdb transfer | awk '{ print $2", "$3 }')"
+        fi
         [ "${hs:-0}" -gt 0 ] || fail "No WireGuard handshake with the database server ($WG_ENDPOINT) after 3 attempts. Check $WG_KEY_NAME, VPS_WG_SERVER_PUBLIC_KEY and the server's peer $WG_PEER (gk-peer list). Stopping before any change."
 
         pinned=""
