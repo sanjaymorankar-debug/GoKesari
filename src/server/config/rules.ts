@@ -65,6 +65,32 @@ export const RULES = {
       minOrderPaise: 1_000_000,
     },
   },
+  /**
+   * docs/play-store-2026-12: one fixed sign-in code for the Google Play (or App Store) reviewer, who cannot read the
+   * e-mailed code. Only for `email`, only while `enabled` and (when set) up to the end of `until` (IST). The account
+   * is an ordinary customer; the code still goes through login_otps (expiry, attempts, limits, audit) and no e-mail is
+   * sent. Its sign-in is never asked for a second factor. Switch it off once the store has approved the app.
+   */
+  storeReviewLogin: {
+    description:
+      "App store reviewer sign-in (docs/play-store-2026-12): while enabled, `email` signs in with the fixed `code` instead of an e-mailed one " +
+      "(same length as otp.length, normally 6 digits), up to the end of `until` (YYYY-MM-DD, IST; empty = no end date). " +
+      "For the Google Play / App Store reviewer only; the account is an ordinary customer. Every use is in the audit log. Switch off after approval.",
+    schema: z
+      .object({
+        enabled: z.boolean(),
+        email: z.string().trim().toLowerCase().email().max(254),
+        code: z.string().regex(/^(\d{4,8})?$/, "4–8 digits, the same length as the normal sign-in code."),
+        until: z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/, "A date as YYYY-MM-DD, or empty."),
+      })
+      .refine((v) => !v.enabled || v.code.length > 0, { message: "Set the code before switching this on.", path: ["code"] }),
+    defaults: {
+      enabled: false,
+      email: "playreview@gokesari.com",
+      code: "",
+      until: "",
+    },
+  },
   dispatch: {
     description:
       "Finding a rider: offer lifetime, retry cadence and limits, and when the search stops.",

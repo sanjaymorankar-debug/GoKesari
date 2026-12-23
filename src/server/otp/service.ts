@@ -39,6 +39,7 @@ import type { RuleValue } from "@/server/config/rules";
 import { isFeatureEnabled } from "@/server/services/feature-flags";
 import { getRule } from "@/server/services/settings";
 import { getOtpProvider } from "./providers";
+import { storeReviewCodeFor } from "./store-review";
 
 export const OTP_INVALID = "That code is wrong or has expired. Check the latest email or request a new code.";
 export const MOBILE_IN_USE =
@@ -276,7 +277,10 @@ export async function issueCode(input: {
   // as the first line).
   await enforceDbLimits(input, windowStart, rules);
 
-  const code = generateCode(rules.length);
+  // docs/play-store-2026-12: the app store reviewer's address gets the fixed code from rule storeReviewLogin (while
+  // it is on) and no e-mail; everything else about the code (hash, expiry, attempts, limits, audit) is unchanged.
+  const storeReviewCode = !input.bySms && input.purpose === "LOGIN" ? await storeReviewCodeFor(input.email) : null;
+  const code = storeReviewCode ?? generateCode(rules.length);
   const salt = randomBytes(8).toString("hex");
   const id = await db.transaction(async (tx) => {
     await tx
@@ -310,6 +314,10 @@ export async function issueCode(input: {
   // batch-2026-10 WS-D: a purpose with its own wording (the shop owner's onboarding
   // consent) brings its own email; the provider sends it instead of the sign-in text.
   const rendered = input.render && !input.bySms ? input.render(code, rules.expiryMinutes) : undefined;
+  if (storeReviewCode) {
+    await auditOtp(AUDIT_ACTIONS.OTP_REQUESTED, { ...input, purpose: input.purpose, otpId: id, known: Boolean(input.userId), storeReview: true });
+    return { resendAfterSeconds: rules.resendCooldownSeconds, expiryMinutes: rules.expiryMinutes };
+  }
   try {
     // batch-2026-10 WS-A: every code goes out through the OtpProvider for its channel
     // (email today; SMS only with SMS_PROVIDER and rule otp.smsEnabled).
