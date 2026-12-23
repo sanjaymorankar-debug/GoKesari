@@ -577,6 +577,11 @@ export async function checkout(input: CheckoutInput): Promise<CheckoutResult> {
       const delivers = Boolean(cartShopById.get(group.shop.id)?.deliveryAvailable) && !input.pickupAtShop;
       const quote = await quotedFees(input.userId, group.shop.id, delivers, group.subtotalPaise, { lock: true, ctx: feeCtx, drop: delivers ? drop : null });
       if (!quote) continue;
+      // Owner, 23-Dec-2026: a delivery is priced from the map point; without one the order is not placed (as with the
+      // address-later checkout above): the customer sets the location, or chooses pickup at the shop.
+      if (delivers && quote.pending) {
+        throw validationFailed("This delivery address has no map location. Edit the address and set its location on the map (GPS or pin) so we can work out the delivery charge, or choose pickup at the shop.", { missing: "location" });
+      }
       feeQuotes.set(group.shop.id, quote);
       totalPaise += group.subtotalPaise + quote.deliveryFeePaise + quote.platformFeePaise;
     }
