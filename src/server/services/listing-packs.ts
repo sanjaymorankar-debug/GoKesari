@@ -1,20 +1,20 @@
 /**
- * Pack sizes on a food listing (docs/food-pack-sizes-2026-12, owner 02-Dec-2026): the one writer of
+ * Pack sizes on a listing (docs/food-pack-sizes-2026-12, owner 02-Dec-2026; every shop type since
+ * 24-Dec-2026, owner): the one writer of
  * shop_products.pack_options. It keeps the listing's summary columns in step with the packs
  * (packSummary): the lowest set price stands for the listing, it is on sale while a pack is priced,
- * available while a pack is in stock, and its stock is not counted — food shops mark each pack
+ * available while a pack is in stock, and its stock is not counted — the shop marks each pack
  * In stock or Out of stock instead.
  */
 import { and, eq, isNull } from "drizzle-orm";
 
 import { notFound, validationFailed } from "@/lib/errors";
-import { MAX_PACKS, normalisePacks, packLabelFor, packSizeOf, packSummary, type PackOption, type PackUnit } from "@/lib/pack-options";
+import { MAX_PACKS, packLabelFor, packSizeOf, packSummary, type PackOption, type PackUnit } from "@/lib/pack-options";
 import { MAX_PRICE_PAISE } from "@/lib/price-rules";
 import { db, type DbClient } from "@/server/db";
 import { shopProducts, shops } from "@/server/db/schema";
 import { AUDIT_ACTIONS, recordAudit } from "./audit";
 import { assertCanManageShopCategories } from "./product-categories";
-import { shopSellsFood } from "./seller-verification";
 
 export interface PackInput {
   /** The size in `unit` (grams when it is left out). */
@@ -94,9 +94,6 @@ export async function setListingPacks(
     .limit(1);
   if (!row) throw notFound("Product");
   const packs = input ? packsFromInput(input) : null;
-  if (packs && !normalisePacks(row.sp.packOptions) && !(await shopSellsFood(row.shop))) {
-    throw validationFailed("Pack sizes are for food shops.");
-  }
   await db.transaction(async (tx) => {
     await applyListingPacks(shopProductId, packs, tx);
     await recordAudit(
