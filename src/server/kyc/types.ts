@@ -94,8 +94,8 @@ export interface KycAdapter {
 }
 
 /**
- * Gig worker flow: Aadhaar through DigiLocker (Sandbox.co.in DigiLocker API,
- * developer.sandbox.co.in/api-reference/kyc/digilocker). The rider signs in to
+ * Gig worker flow: Aadhaar through DigiLocker (Cashfree's DigiLocker API since 23-Dec-2026; Sandbox.co.in's,
+ * developer.sandbox.co.in/api-reference/kyc/digilocker, before). The rider signs in to
  * DigiLocker with an Aadhaar OTP there and consents to share the Aadhaar; we
  * then read the name, the last four digits and a stable DigiLocker account id.
  * Never the full number, photo, date of birth, address or the file itself.
@@ -114,6 +114,8 @@ export interface DigilockerSession {
   /** The DigiLocker page the rider opens. */
   authorizationUrl: string;
   providerRef: string | null;
+  /** Unix ms when the link stops working, when the vendor's link lives shorter than the consent (Cashfree: 10 minutes). */
+  expiresAtMs?: number;
 }
 
 export interface DigilockerSessionState {

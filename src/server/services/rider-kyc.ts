@@ -55,6 +55,7 @@ import {
   DIGILOCKER_REUSE_MIN_LEFT_MS,
   digilockerErrorCode,
   digilockerReturnApp,
+  digilockerSourceFor,
   isDigilockerReturnKey,
   openDigilockerSession,
   resolveDigilockerSession,
@@ -540,7 +541,7 @@ export async function syncDigilockerCheck(check: DeliveryPartnerKycCheck, trigge
   if (check.docType !== "AADHAAR" || check.method !== "digilocker" || check.status !== "PENDING" || !check.sessionId) return check;
   const sessionId = check.sessionId;
   const now = new Date();
-  const source: DigilockerSource = check.provider === "mock" ? "mock" : "kyc_provider";
+  const source: DigilockerSource = digilockerSourceFor(check.provider);
 
   let set: CheckWrite;
   try {

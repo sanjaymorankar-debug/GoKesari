@@ -1821,6 +1821,20 @@
       "when": 1794921800000,
       "tag": "0259_delivery_fee_shop_cap",
       "breakpoints": true
+    },
+    {
+      "idx": 260,
+      "version": "7",
+      "when": 1794921900000,
+      "tag": "0260_rider_aadhaar_cashfree",
+      "breakpoints": true
+    },
+    {
+      "idx": 261,
+      "version": "7",
+      "when": 1794922000000,
+      "tag": "0261_all_checks_cashfree",
+      "breakpoints": true
     }
   ]
 }
