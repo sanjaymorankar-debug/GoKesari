@@ -207,6 +207,9 @@ jobs:
             fi
           done
           sudo rm -f "$conf"
+          # For the record (23-Dec-2026): sent > 0 with 0 received = packets left this runner, nothing came back.
+          # db-tunnel-retry.yml re-runs this job on a new runner machine.
+          [ "${hs:-0}" -gt 0 ] || echo "WireGuard transfer (received, sent bytes): $(sudo wg show gkdb transfer | awk '{ print $2", "$3 }')"
           [ "${hs:-0}" -gt 0 ] || fail "No WireGuard handshake with the database server ($WG_ENDPOINT) after 3 attempts. Check VPS_WG_KEY_TEST_DB, VPS_WG_SERVER_PUBLIC_KEY and the server's peer gh-test-db (gk-peer list). Stopping before any change."
 
           echo "$WG_SERVER $db_host" | sudo tee -a /etc/hosts > /dev/null
