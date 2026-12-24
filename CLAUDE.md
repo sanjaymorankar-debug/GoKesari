@@ -113,7 +113,9 @@ release at a time" and "After every production deploy".
     `not-for-production`; until then it is missing on purpose ("Expected —
     waiting for status"; since 18-Dec-2026 it waits instead of failing, so
     no "Run failed" e-mails) and production is untouched. Never merge while it is red, pending or missing; read its
-    summary. A push to `main` runs it again as a safety net. By hand, if
+    summary. It is the only required check: a `staging-queue` status that
+    stays pending does not block the merge once `prod-db` is green and
+    GitHub shows the PR mergeable (24-Dec-2026). A push to `main` runs it again as a safety net. By hand, if
     needed: Actions → "Production database" → `migrate` (source `main`).
 - **After the merge:**
   - the server builds and switches gokesari.com 5–10 minutes later, or more
@@ -146,7 +148,9 @@ to production".
   into `main`); the queue does not take PRs into `main` before that. Old-flow
   PRs already open into `staging` finish the old way.
 - **Open the PR into `main`** (branch from `origin/main`), never into
-  `staging`, and add the label **`ready-for-staging`**. Do **not** merge it
+  `staging`, and add the label **`ready-for-staging`** once the PR's own CI
+  checks are green (labelled while they still run, the queue answers
+  `staging-blocked`; 24-Dec-2026). Do **not** merge it
   yourself. The "Staging queue" workflow merges the PR's head into `staging`
   by a push (no second PR), tests it on test.gokesari.com (CI, migration, the
   server's deploy, post-deploy check, guest QA) one at a time, and labels the
