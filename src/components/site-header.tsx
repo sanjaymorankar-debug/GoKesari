@@ -14,6 +14,7 @@ import { LocationPanel, OPEN_LOCATION_EVENT } from "@/components/location-picker
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { RoleSwitcher } from "@/components/role-switcher";
 import { SearchBox } from "@/components/home/search-box";
+import { showsShoppingNav } from "@/components/home/mobile-shop-nav";
 import { StandaloneBackButton } from "@/components/standalone-back-button";
 import { BrandTagline, BrandWordmark } from "@/components/brand-wordmark";
 import { L, LANG_TAG, tr, UI, type Lang, type Text } from "@/lib/board/i18n";
@@ -200,6 +201,28 @@ export function SiteHeader({
             <BrandTagline className="text-xs leading-tight" />
           </span>
         </Link>
+
+        {/*
+          Owner, 24-Dec-2026: "from any place I should be able to go to home screen". The logo above
+          already leads home, but people do not all know that; a labelled Home button sits beside it on
+          every page but the home page itself. Phones and tablets on shopping pages already have Home in
+          the bottom bar, so there it stays out of the way.
+        */}
+        {pathname !== "/" ? (
+          <Link
+            href="/"
+            prefetch={false}
+            data-testid="header-home"
+            aria-label={tr(UI.home, lang)}
+            className={clsx(
+              "flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-xl px-2 text-sm font-bold text-kesari-800 hover:bg-kesari-50",
+              showsShoppingNav(pathname) && "max-lg:hidden",
+            )}
+          >
+            <Icon name="house" size={24} className="shrink-0" />
+            <span className="hidden lg:inline">{tr(UI.home, lang)}</span>
+          </Link>
+        ) : null}
 
         {boardLink ? (
           <Link

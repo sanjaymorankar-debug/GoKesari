@@ -150,6 +150,7 @@ export function GuestCartView({
                     <SafeImage src={line.imageUrl} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-ink-900">{line.productName}</p>
+                      {line.localNames ? <p className="truncate text-xs text-ink-700" lang="mr">{line.localNames}</p> : null}
                       {line.purchasable ? (
                         <p className="text-xs text-ink-600">
                           <Money paise={line.unitPricePaise} /> {loose ? priceUnitLabel(line.unit) : "each"}{line.offerTitle ? ` · ${line.offerTitle}` : ""}
