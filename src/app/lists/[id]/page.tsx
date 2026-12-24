@@ -28,7 +28,7 @@ export default async function ListPage({ params }: { params: Promise<{ id: strin
     <>
       <p className="mb-3 text-sm">
         <Link href="/lists" className="font-medium text-kesari-700 hover:underline">
-          ← My lists
+          ← My wishlist
         </Link>
       </p>
       <ListEditor

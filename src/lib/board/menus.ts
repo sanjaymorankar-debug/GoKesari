@@ -153,7 +153,7 @@ export const CUSTOMER_MENUS: readonly BoardMenu[] = [
       { key: "past", label: L("Past", "पुराने", "जुन्या"), icon: "history", href: "/orders?tab=past", count: "pastOrders", auth: true },
       { key: "returns", label: L("Returns", "वापसी", "परतावा"), icon: "undo-2", href: "/returns", count: "openReturns", auth: true },
       // docs/purchase-lists-2026-10: weekly / monthly shopping and medicine lists, reordered in a few taps.
-      { key: "lists", label: L("My lists", "मेरी सूचियाँ", "माझ्या याद्या"), short: { en: "Lists" }, icon: "clipboard-check", href: "/lists", auth: true },
+      { key: "lists", label: L("My wishlist", "मेरी विशलिस्ट", "माझी विशलिस्ट"), short: { en: "Wishlist" }, icon: "clipboard-check", href: "/lists", auth: true },
       // docs/search-brand-barcode-favourites-2026-11: products saved with the heart (guests' stay in the browser). Only while its flag is on.
       { key: "favourites", label: L("Favourites", "पसंदीदा", "आवडती"), icon: "heart", href: "/favourites", feature: "brand_barcode_favourites_enabled" },
       // docs/consult-booking-2026-11: the customer's consultant appointments.
