@@ -70,6 +70,7 @@ export function ProductGrid({
             shopProductId: p.shopProductId,
             productName: p.productName,
             categoryName: p.categoryName,
+            department: p.department,
             unit: p.unit,
             imageUrl: p.imageUrl,
             onlinePricePaise: p.onlinePricePaise,

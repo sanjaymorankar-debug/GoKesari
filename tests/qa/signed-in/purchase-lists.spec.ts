@@ -327,7 +327,7 @@ async function orderIds(): Promise<string> {
 
 /* ============================================================ the checks */
 
-qa("TC-LIST-003", "create a weekly shopping list from My lists: it opens, empty, and shows under Shopping lists", async ({ browser }) => {
+qa("TC-LIST-003", "create a weekly shopping list from My wishlist: it opens, empty, and shows under Shopping lists", async ({ browser }) => {
   const name = listName("Weekly dairy");
   const { context, page } = await pageAs(browser, "customer");
   try {
@@ -440,10 +440,10 @@ qa("TC-LIST-006", "Add to list on a product card: the picker shows the customer'
   const { context, page } = await pageAs(browser, "customer");
   try {
     const card = await productCard(page, row);
-    await card.getByRole("button", { name: `Add ${row.productName} to one of my lists` }).click();
-    const picker = page.getByRole("dialog", { name: `Add ${row.productName} to a list` });
+    await card.getByRole("button", { name: `Add ${row.productName} to my wishlist` }).click();
+    const picker = page.getByRole("dialog", { name: `Add ${row.productName} to a wishlist` });
     await expect(picker).toBeVisible();
-    await expect(picker.getByText("Add to which list?")).toBeVisible();
+    await expect(picker.getByText("Add to which wishlist?")).toBeVisible();
     const choice = picker.getByRole("button", { name: list.name, exact: true });
     await expect(choice).toBeVisible();
     const added = page.waitForResponse((r) => r.url().endsWith(`/api/purchase-lists/${list.id}/items`) && r.request().method() === "POST");
@@ -473,8 +473,8 @@ qa("TC-LIST-007", "Create & add in the picker makes a new list of the chosen typ
   const { context, page } = await pageAs(browser, "customer");
   try {
     const card = await productCard(page, row);
-    await card.getByRole("button", { name: `Add ${row.productName} to one of my lists` }).click();
-    const picker = page.getByRole("dialog", { name: `Add ${row.productName} to a list` });
+    await card.getByRole("button", { name: `Add ${row.productName} to my wishlist` }).click();
+    const picker = page.getByRole("dialog", { name: `Add ${row.productName} to a wishlist` });
     await expect(picker.getByText("Or start a new list")).toBeVisible();
     await expect(picker.getByRole("button", { name: "Create & add" })).toBeDisabled();
     await picker.getByLabel("New list name").fill(name);
@@ -503,8 +503,8 @@ qa("TC-LIST-008", "adding a product that is already on the list says 'Already on
   const { context, page } = await pageAs(browser, "customer");
   try {
     const card = await productCard(page, row);
-    await card.getByRole("button", { name: `Add ${row.productName} to one of my lists` }).click();
-    const picker = page.getByRole("dialog", { name: `Add ${row.productName} to a list` });
+    await card.getByRole("button", { name: `Add ${row.productName} to my wishlist` }).click();
+    const picker = page.getByRole("dialog", { name: `Add ${row.productName} to a wishlist` });
     const answer = page.waitForResponse((r) => r.url().endsWith(`/api/purchase-lists/${list.id}/items`) && r.request().method() === "POST");
     await picker.getByRole("button", { name: list.name, exact: true }).click();
     expect((await answer).status(), "POST …/items for a product already on the list").toBe(200);
@@ -1048,7 +1048,7 @@ qa("TC-LIST-023", "Edit list changes the name, type, frequency and reminder; a n
   }
 }, signed);
 
-qa("TC-LIST-024", "Delete list asks once, then removes the list: back on My lists, its page and API answer 404", async ({ browser }) => {
+qa("TC-LIST-024", "Delete list asks once, then removes the list: back on My wishlist, its page and API answer 404", async ({ browser }) => {
   const [p] = await products(1);
   const list = await createList("To be deleted");
   await addItem(list.id, p, 2);
@@ -1113,14 +1113,14 @@ qa("TC-LIST-025", "another customer's list answers 404 everywhere (page and ever
   }
 }, { ...signed, partial: "'Save as a list' into another customer's list: refused as 'cart empty' first when customer 2's cart is empty (no existence leak); 404 path is in the integration tests" });
 
-qa("TC-LIST-026", "My lists is reachable from the account menu, the Orders menu and the /orders tabs", async ({ browser }) => {
+qa("TC-LIST-026", "My wishlist is reachable from the account menu, the Orders menu and the /orders tabs", async ({ browser }) => {
   const { context, page } = await pageAs(browser, "customer");
   const seen: string[] = [];
   try {
     // 1. The account menu of the site header.
     await page.goto("/orders");
     await page.getByTestId("account-button").click();
-    await page.getByTestId("account-menu").getByRole("menuitem", { name: "My lists" }).click();
+    await page.getByTestId("account-menu").getByRole("menuitem", { name: "My wishlist" }).click();
     await expect(page).toHaveURL(/\/lists$/);
     seen.push("account menu");
 
@@ -1130,35 +1130,35 @@ qa("TC-LIST-026", "My lists is reachable from the account menu, the Orders menu 
       // Tile Board home (rule homeDiscovery off).
       const tile = page.getByTestId("board-tile").and(page.locator('[data-key="orders"]'));
       if (isPhone()) {
-        // A touch tile is one link to /orders, whose tabs hold "My lists".
+        // A touch tile is one link to /orders, whose tabs hold "My wishlist".
         await tile.getByTestId("board-tile-link").click();
         await expect(page).toHaveURL(/\/orders/);
-        await page.getByTestId("list-tabs").getByRole("link", { name: "My lists" }).click();
-        seen.push("Orders tile → /orders → My lists tab");
+        await page.getByTestId("list-tabs").getByRole("link", { name: "My wishlist" }).click();
+        seen.push("Orders tile → /orders → My wishlist tab");
       } else {
         await tile.getByTestId("board-chip").and(page.locator('[data-key="lists"]')).click();
-        seen.push("Orders tile → My lists chip");
+        seen.push("Orders tile → My wishlist chip");
       }
     } else if (isPhone()) {
       await page.getByTestId("drawer-open").click();
       const group = page.getByTestId("drawer-group").and(page.locator('[data-key="orders"]'));
       await group.locator("summary").click();
-      await group.getByRole("link", { name: "My lists" }).click();
-      seen.push("phone drawer → Orders → My lists");
+      await group.getByRole("link", { name: "My wishlist" }).click();
+      seen.push("phone drawer → Orders → My wishlist");
     } else {
       await page.getByTestId("account-dropdown").click();
-      await page.getByTestId("account-group").and(page.locator('[data-key="orders"]')).getByRole("link", { name: "My lists" }).click();
-      seen.push("account dropdown → Orders → My lists");
+      await page.getByTestId("account-group").and(page.locator('[data-key="orders"]')).getByRole("link", { name: "My wishlist" }).click();
+      seen.push("account dropdown → Orders → My wishlist");
     }
     await expect(page).toHaveURL(/\/lists$/);
 
     // 3. The tabs of /orders (where the phone's Orders tile and bottom bar land).
     await page.goto("/orders");
-    const tab = page.getByTestId("list-tabs").getByRole("link", { name: "My lists" });
+    const tab = page.getByTestId("list-tabs").getByRole("link", { name: "My wishlist" });
     await expect(tab).toHaveAttribute("href", "/lists");
     await tab.click();
     await expect(page).toHaveURL(/\/lists$/);
-    await expect(page.getByRole("heading", { name: "My lists", level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "My wishlist", level: 1 })).toBeVisible();
     seen.push("/orders tab");
   } finally {
     await context.close();
@@ -1166,7 +1166,7 @@ qa("TC-LIST-026", "My lists is reachable from the account menu, the Orders menu 
   return seen.join("; ") + " → /lists";
 }, { ...signed, mobile: true });
 
-qa("TC-LIST-027", "phone layout: My lists, a list and its check fit the screen (no sideways scroll); the Add to list sheet is usable", async ({ browser }) => {
+qa("TC-LIST-027", "phone layout: My wishlist, a list and its check fit the screen (no sideways scroll); the Add to list sheet is usable", async ({ browser }) => {
   const [p] = await products(1);
   const list = await createList("Phone layout list name that is quite long");
   await addItem(list.id, p, 1);
@@ -1198,8 +1198,8 @@ qa("TC-LIST-027", "phone layout: My lists, a list and its check fit the screen (
 
     const card = await productCard(page, p);
     await noSidewaysScroll(page, "the shop page");
-    await card.getByRole("button", { name: `Add ${p.productName} to one of my lists` }).click();
-    const sheet = page.getByRole("dialog", { name: `Add ${p.productName} to a list` });
+    await card.getByRole("button", { name: `Add ${p.productName} to my wishlist` }).click();
+    const sheet = page.getByRole("dialog", { name: `Add ${p.productName} to a wishlist` });
     await expect(sheet).toBeVisible();
     const box = (await sheet.boundingBox())!;
     if (phone) expect(Math.round(box.width), "the sheet spans the phone's width").toBeGreaterThanOrEqual(width - 2);

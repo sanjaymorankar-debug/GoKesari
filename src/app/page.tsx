@@ -21,7 +21,6 @@ import { listNearbyShops } from "@/server/services/serviceability";
 import { isFeatureEnabled } from "@/server/services/feature-flags";
 import { getRule } from "@/server/services/settings";
 import { uxAuditFlags } from "@/server/ux-audit/flags";
-import { activeAiProvider } from "@/server/ai/provider";
 import { searchShops } from "@/server/services/shops";
 
 export const dynamic = "force-dynamic";
@@ -127,7 +126,8 @@ export default async function HomePageRoute() {
   // docs/price-comparison-off-2026-11: no banner leads to the comparison while the flag is off.
   const leadsToCompare = (href: string | null | undefined) => Boolean(href && href.startsWith("/search/compare"));
   // docs/ux-audit-2026-11 (A7): no banner or tile for a feature whose backend is down or has no shop nearby.
-  const readsPhotos = ux.hideUnavailableBanners && scanList ? (await activeAiProvider().catch(() => null)) != null : true;
+  // 24-Dec-2026: the list scan works without the AI reader too (the phone reads the photo, or the customer types).
+  const readsPhotos = true;
   const typesNearby = new Set(nearby.map((s) => s.shopType));
   const supplied = (href: string | null | undefined) => {
     if (!ux.hideUnavailableBanners || !href) return true;

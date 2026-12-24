@@ -63,7 +63,7 @@ const ACCOUNT_NAV: { href: string; label: Text }[] = [
   { href: "/wallet", label: L("My wallet", "मेरा वॉलेट", "माझे वॉलेट") },
   { href: "/orders", label: L("My orders", "मेरे ऑर्डर", "माझ्या ऑर्डर") },
   { href: "/subscriptions", label: L("My subscriptions", "मेरे सब्सक्रिप्शन", "माझी सदस्यता") },
-  { href: "/lists", label: L("My lists", "मेरी सूचियाँ", "माझ्या याद्या") },
+  { href: "/lists", label: L("My wishlist", "मेरी विशलिस्ट", "माझी विशलिस्ट") },
   { href: "/society", label: L("My society", "मेरी सोसाइटी", "माझी सोसायटी") },
   { href: "/profile/bank-account", label: L("Bank account", "बैंक खाता", "बँक खाते") },
 ];
