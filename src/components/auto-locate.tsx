@@ -10,7 +10,14 @@
  *
  *  - Permission already given: done quietly, no prompt.
  *  - Not answered yet: the browser (or the app) asks once per browser
- *    session — asking on every page makes browsers block the prompt.
+ *    session — asking on every page makes browsers block the prompt. In a
+ *    browser that says the question is still open ("prompt"), the ask waits
+ *    for the visitor's first tap or key on the page instead of popping up
+ *    while it loads: Google's Lighthouse / PageSpeed "Best Practices" fails a
+ *    page that asks for the location on load (gokesari.com mobile, 24-Dec-2026,
+ *    96/100), and browsers trust prompts that follow a gesture. Where the
+ *    browser cannot say (the GoKesari app's WebView, old browsers) it asks on
+ *    load as before.
  *  - Refused: not asked again; "Find your location", "Deliver to" and the PIN
  *    code box stay.
  * The server keeps a location chosen while the device was still answering
@@ -25,6 +32,24 @@ const ASKED_KEY = "gk-locate-asked";
 
 /** One detection at a time across the page, also under React's double effects in development. */
 let running = false;
+
+/**
+ * Resolves on the visitor's first tap, click or key on the page. `cancel` stops listening and
+ * resolves too, so the caller's `finally` still runs (and the next page can detect again).
+ */
+function firstGesture(): { done: Promise<void>; cancel: () => void } {
+  const events = ["pointerdown", "keydown"] as const;
+  let cancel = () => {};
+  const done = new Promise<void>((resolve) => {
+    const go = () => {
+      events.forEach((e) => window.removeEventListener(e, go, true));
+      resolve();
+    };
+    cancel = go;
+    events.forEach((e) => window.addEventListener(e, go, { capture: true, passive: true }));
+  });
+  return { done, cancel };
+}
 
 function askedThisSession(): boolean {
   try {
@@ -50,12 +75,20 @@ export function AutoLocate({ enabled }: { enabled: boolean }) {
   useEffect(() => {
     if (!active || running) return;
     running = true;
+    let cancelled = false;
+    let stopWaiting = () => {};
     void (async () => {
       try {
         const permission = await locationPermission();
         if (permission === "denied") return;
         if (permission !== "granted") {
           if (askedThisSession()) return;
+          if (permission === "prompt") {
+            const gesture = firstGesture();
+            stopWaiting = gesture.cancel;
+            await gesture.done;
+            if (cancelled) return;
+          }
           rememberAsked();
         }
         const found = await findDevicePosition();
@@ -68,6 +101,10 @@ export function AutoLocate({ enabled }: { enabled: boolean }) {
         running = false;
       }
     })();
+    return () => {
+      cancelled = true;
+      stopWaiting();
+    };
   }, [active, router]);
 
   return null;
