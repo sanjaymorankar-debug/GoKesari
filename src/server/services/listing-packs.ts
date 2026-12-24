@@ -13,7 +13,7 @@ import { MAX_PACKS, MAX_PACK_PHOTO, optionLabel, optionOf, packLabelFor, packSiz
 import { MAX_PRICE_PAISE } from "@/lib/price-rules";
 import { can, PERMISSIONS } from "@/server/authz/permissions";
 import { db, type DbClient } from "@/server/db";
-import { shopProducts, shops } from "@/server/db/schema";
+import { shopProducts, shops, type UserRole } from "@/server/db/schema";
 import { AUDIT_ACTIONS, recordAudit } from "./audit";
 import { assertCanManageShopCategories } from "./product-categories";
 
@@ -110,7 +110,7 @@ export async function setListingPacks(
 ): Promise<PackOption[] | null> {
   // Staff who may upload products for any shop (EXCEL_UPLOAD_ANY, e.g. an admin loading a shop's catalogue)
   // may set its pack prices too; everyone else needs the shop's catalogue-manager access, as before.
-  if (!can(actor.role, PERMISSIONS.EXCEL_UPLOAD_ANY)) await assertCanManageShopCategories(shopId, actor as never);
+  if (!can(actor.role as UserRole, PERMISSIONS.EXCEL_UPLOAD_ANY)) await assertCanManageShopCategories(shopId, actor as never);
   const [row] = await db
     .select({ sp: shopProducts, shop: shops })
     .from(shopProducts)
