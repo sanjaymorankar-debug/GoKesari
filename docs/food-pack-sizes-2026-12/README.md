@@ -47,3 +47,14 @@ Owner request: one product with every size to pick from, each with its own price
   the shop page finds a product by any of its packs. My products has an MRP box per pack.
 - Bulk upload: a pack may carry its price and MRP, `1 kg @ 75 MRP 90, 5 kg @ 375 MRP 445`. A given
   price replaces the stored one; a pack without one keeps what the shop set.
+
+## A photo for each pack (24-Dec-2026)
+Owner request (Sarvottam camphor: the 500 g jar's photo for 500 g, the 100 g pouch for 100 g).
+- A pack (size or named option) may name one of the listing's photos: stored pack gains optional
+  `photo` (1 = the first photo the product page shows, up to 10). No migration.
+- The card switches to that photo when the customer taps the pack; a pack without one, or a number past
+  the last photo, shows the listing's main photo. The server fills in `imageUrl` on each pack
+  (`src/server/services/pack-photos.ts`, called by `listStorefrontProducts`); it is never stored.
+- Bulk upload: end a pack with its photo number, `100 g @ 50 MRP 50 photo 1, 500 g @ 1300 MRP 1300 photo 2`
+  (also in the Options column: `Gulab @ 150 photo 3`). A row without photo numbers keeps the stored ones.
+- My products: each pack row has a **Photo** box (Main, 1–5).

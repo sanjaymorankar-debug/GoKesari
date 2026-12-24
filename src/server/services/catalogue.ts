@@ -8,6 +8,7 @@
  * Nothing bypasses it.
  */
 import { normalisePacks, resolvePack, type PackOption } from "@/lib/pack-options";
+import { withPackPhotos } from "./pack-photos";
 import { newListingStockDefaults } from "@/server/ux-audit/stock-defaults";
 import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { and, asc, desc, eq, getTableColumns, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
@@ -1465,7 +1466,7 @@ export async function listStorefrontProducts(
 
   // docs/ux-audit-2026-11 (A8): the owner's personal name is not a customer heading.
   const hideOwner = (await uxAuditFlags()).hideInternalLabels;
-  return rows.map((r) => ({
+  return withPackPhotos(rows.map((r) => ({
     shopProductId: r.sp.id,
     productId: r.product.id,
     productName: r.product.name,
@@ -1496,7 +1497,7 @@ export async function listStorefrontProducts(
     photoCount: r.photoCount,
     nameHi: r.nameHi,
     nameMr: r.nameMr,
-  }));
+  })));
 }
 
 /**

@@ -1307,8 +1307,10 @@ async function applyPackRow(
   const before = normalisePacks(current?.packOptions) ?? [];
   const packs: PackOption[] = list.map((p) => {
     const kept = before.find((b) => b.key === p.key);
-    if (kept && p.pricePaise == null) return kept;
-    return { ...p, pricePaise: p.pricePaise ?? null, inStock: kept?.inStock ?? (quantity == null || quantity > 0) };
+    // A pack's photo comes from the cell ("… photo 2"), else stays what it was.
+    const photo = p.photo ?? kept?.photo;
+    if (kept && p.pricePaise == null) return { ...kept, ...(photo ? { photo } : {}) };
+    return { ...p, pricePaise: p.pricePaise ?? null, inStock: kept?.inStock ?? (quantity == null || quantity > 0), ...(photo ? { photo } : {}) };
   });
   await applyListingPacks(listingId, packs, tx);
   const unpriced = packs.filter((p) => p.pricePaise == null).map((p) => p.label);

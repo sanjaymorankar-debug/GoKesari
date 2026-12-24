@@ -172,3 +172,23 @@ describe("named options (fragrances, owner 24-Dec-2026)", () => {
     ]);
   });
 });
+
+describe("a photo for each pack (owner 24-Dec-2026)", () => {
+  it("reads a pack's photo number from a bulk-upload cell and keeps it when stored", async () => {
+    const { normalisePacks, parseOptionList, parsePackList, rowPackList } = await import("@/lib/pack-options");
+    expect(parsePackList("100 g @ 50 MRP 50 photo 1, 500 g @ 1300 MRP 1300 Photo 2")).toEqual([
+      { key: "100g", label: "100 g", grams: 100, pricePaise: 5000, mrpPaise: 5000, photo: 1 },
+      { key: "500g", label: "500 g", grams: 500, pricePaise: 130000, mrpPaise: 130000, photo: 2 },
+    ]);
+    expect(parseOptionList("Gulab @ 150 photo 3, Rose @ 150")?.map((p) => [p.label, p.photo ?? null])).toEqual([
+      ["Gulab", 3],
+      ["Rose", null],
+    ]);
+    // Out of range: not a photo, and not a pack either.
+    expect(rowPackList("100 g photo 11, 500 g", null)).toBeNull();
+    expect(normalisePacks([{ key: "100g", label: "100 g", grams: 100, pricePaise: 5000, inStock: true, photo: 2, imageUrl: "x" }])).toEqual([
+      { key: "100g", label: "100 g", grams: 100, pricePaise: 5000, inStock: true, photo: 2 },
+    ]);
+    expect(normalisePacks([{ grams: 100, pricePaise: 5000, inStock: true, photo: 0 }])?.[0].photo).toBeUndefined();
+  });
+});
