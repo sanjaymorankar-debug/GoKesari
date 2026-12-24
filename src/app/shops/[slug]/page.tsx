@@ -1,11 +1,13 @@
 import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { Icon } from "@/components/board/icons";
-import { deliveryHoursLabel, deliveryHoursSummary, isDeliveryOpenNow, shopHoursLabel } from "@/lib/shop-hours";
+import { deliveryHoursLabel, deliveryHoursSummary, formatShopTime, isDeliveryOpenNow, nextDeliveryAt, nextOpeningAt, shopHoursLabel } from "@/lib/shop-hours";
 import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 
 import { PlanCard } from "@/components/plan-cards";
+import { ShopBookingCard } from "@/components/consult/shop-booking-card";
+import { serviceBookingOn, shopBookingSummary } from "@/server/consult/shop-booking";
 import { ShopBrowser } from "@/components/shop-browse/shop-browser";
 import { favouritesOn } from "@/server/services/favourites-flag";
 import { RatingBadge } from "@/components/rating-badge";
@@ -14,7 +16,7 @@ import { tr } from "@/lib/board/i18n";
 import { listShopReviews } from "@/server/services/ratings";
 import { listPublicPlansForShop } from "@/server/services/subscription-plans";
 import { BROWSE_CHUNK, parseBrowseFilters, parseProductView, PRODUCT_VIEW_COOKIE } from "@/lib/shop-browse";
-import { shopTypeLabel } from "@/lib/shop-types";
+import { categoryGroupOf, shopTypeLabel } from "@/lib/shop-types";
 import { grocerySectionForCategory, isGroceryShopType, sectionName } from "@/lib/grocery/sections";
 import { isFeatureEnabled } from "@/server/services/feature-flags";
 import { getCurrentUser } from "@/server/authz/guards";
@@ -79,6 +81,12 @@ export default async function ShopPage({
   // docs/grocery-supermarket-2026-12 (flag grocery_sections_enabled): a grocery / supermarket shop shows
   // its sections with emoji and names in the chosen language, and its search knows their Hindi / Marathi words.
   const grocery = isGroceryShopType(shop.shopType) && (await isFeatureEnabled("grocery_sections_enabled"));
+  // docs/shop-order-choice-2026-12 (flag shop_order_choice_enabled): shops that sell goods get a one-line header so
+  // the products start on the first screen; services and consultants keep the full card.
+  const compact = categoryGroupOf(shop.shopType) === "SHOPPING" && (await isFeatureEnabled("shop_order_choice_enabled"));
+  // docs/service-booking-2026-12 (flag service_booking_enabled): service and consultant shops are booked by
+  // appointment — "Book an appointment" sits right under the shop's card.
+  const booking = (await serviceBookingOn(shop.shopType)) ? await shopBookingSummary(shop.id, shop.status === "APPROVED") : null;
   const parsed = parseBrowseFilters(query);
   // An old link to a category the shop no longer has shows the whole shop, not an empty page.
   const filters = parsed.cat && !categories.some((c) => c.categoryName === parsed.cat) ? { ...parsed, cat: null } : parsed;
@@ -104,8 +112,182 @@ export default async function ShopPage({
     return section ? `${section.emoji} ${sectionName(section, lang)}` : name;
   };
 
+  const infoBody = (
+    <>
+          {reviews.length > 0 ? (
+            <ul className="mt-2 space-y-1 text-sm text-ink-600" data-testid="shop-reviews">
+              {reviews.slice(0, 5).map((review) => (
+                <li key={review.id}>
+                  <span className="text-kesari-500">{"★".repeat(review.score)}</span>
+                  {review.comment ? <> &ldquo;{review.comment}&rdquo;</> : null}
+                  <span className="text-xs text-ink-500"> — verified customer</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <p className="mt-1 text-sm text-ink-500">
+            Owner / Proprietor: <span className="font-medium text-ink-700">{shop.ownerName}</span>
+          </p>
+          {shop.description ? (
+            // The owner's line breaks are kept (TC-FLD-055); React still escapes the text.
+            <p className="mt-1 whitespace-pre-line text-sm text-ink-600" data-testid="shop-description">{shop.description}</p>
+          ) : null}
+
+          <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+            <div>
+              <dt className="font-medium text-ink-700">Address</dt>
+              <dd className="text-ink-500">
+                {shop.addressLine1}
+                {shop.addressLine2 ? `, ${shop.addressLine2}` : ""}
+                <br />
+                {[shop.area, shop.city].filter(Boolean).join(", ")} —{" "}
+                {shop.pincode}
+              </dd>
+            </div>
+            <div>
+              <dt className="font-medium text-ink-700">Opening hours</dt>
+              <dd className="text-ink-500">
+                {shop.openingHours.length === 0 ? (
+                  "Not specified"
+                ) : (
+                  <ul>
+                    {[0, 1, 2, 3, 4, 5, 6]
+                      .map((day) => shop.openingHours.filter((h) => h.day === day))
+                      .filter((entries) => entries.length > 0)
+                      .map((entries) => (
+                        <li key={entries[0].day}>
+                          {DAY_NAMES[entries[0].day]}:{" "}
+                          {entries.every((h) => h.closed)
+                            ? "Closed"
+                            : entries
+                                .filter((h) => !h.closed)
+                                .sort((a, b) => a.open.localeCompare(b.open))
+                                .map((h) => `${h.open}–${h.close}`)
+                                .join(", ")}
+                        </li>
+                      ))}
+                  </ul>
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt className="font-medium text-ink-700">Delivery</dt>
+              <dd className="text-ink-500">
+                {shop.deliveryAvailable
+                  ? feeRates ? describeFeeRates(feeRates) : `₹${(shop.deliveryFeePaise / 100).toFixed(0)} delivery fee${
+                      shop.freeDeliveryAbovePaise
+                        ? `, free above ₹${(shop.freeDeliveryAbovePaise / 100).toFixed(0)}`
+                        : ""
+                    }`
+                  : "Pickup only"}
+                {deliveryHours ? `; delivery hours ${deliveryHours}` : null}
+                {shop.minOrderPaise > 0 ? `; minimum order ₹${(shop.minOrderPaise / 100).toFixed(0)}` : null}
+              </dd>
+            </div>
+          </dl>
+    </>
+  );
+  const directionsUrl = shop.latitude && shop.longitude ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${shop.latitude},${shop.longitude}`)}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([shop.name, shop.addressLine1, shop.city, shop.pincode].filter(Boolean).join(", "))}`;
+  const deliveryFeeText = shop.deliveryAvailable
+    ? feeRates ? `Delivery ${describeFeeRates(feeRates)}` : `Delivery ₹${(shop.deliveryFeePaise / 100).toFixed(0)}${
+        shop.freeDeliveryAbovePaise ? `, free above ₹${(shop.freeDeliveryAbovePaise / 100).toFixed(0)}` : ""
+      }`
+    : "Pickup only";
+  const nextDelivery = shop.deliveryAvailable && !deliveringNow ? nextDeliveryAt(shop) : null;
+  const nextOpen = open ? null : nextOpeningAt(shop);
+  const minOrder = shop.minOrderPaise > 0 ? `Min. order ₹${(shop.minOrderPaise / 100).toFixed(0)}` : null;
+  const L3 = (en: string, hi: string, mr: string) => tr({ en, hi, mr }, lang);
+
+  const compactHeader = (
+    <Card className="mb-3 p-3 sm:mb-4 sm:p-4" data-testid="shop-header-compact">
+      <div className="flex items-center gap-3">
+        {shop.logoUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={shop.logoUrl} alt="" className="h-12 w-12 shrink-0 rounded-xl border border-cream-200 object-cover" />
+        ) : (
+          <div aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-kesari-50 text-base font-semibold text-kesari-800">
+            {shop.name.split(/\s+/).filter((w) => /^[\p{L}\p{N}]/u.test(w)).slice(0, 2).map((w) => w[0]).join("").toUpperCase()}
+          </div>
+        )}
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-lg font-semibold text-ink-900 sm:text-xl">{shop.name}</h1>
+          <p className="text-sm text-ink-600" data-testid="shop-status-line">
+            {ux.hoursNotSet && shop.openingHours.length === 0 ? (
+              <span>{L3("Hours not set", "समय तय नहीं", "वेळ ठरलेली नाही")}</span>
+            ) : open ? (
+              <span className="font-medium text-leaf-700">{L3("Open", "खुला", "उघडे")}</span>
+            ) : (
+              <span className="font-medium text-red-700">{L3("Closed", "बंद", "बंद")}</span>
+            )}
+            {" · "}
+            {shop.deliveryAvailable
+              ? deliveringNow
+                ? L3("Delivery within 1 hour", "1 घंटे में डिलीवरी", "1 तासात डिलिव्हरी")
+                : nextDelivery
+                  ? `${L3("Delivery from", "डिलीवरी", "डिलिव्हरी")} ${formatShopTime(nextDelivery)}`
+                  : L3("Pickup now", "अभी पिकअप", "आता पिकअप")
+              : L3("Pickup only", "केवल पिकअप", "फक्त पिकअप")}
+            {/* Shown before the cart refuses a smaller order (TC-DISC-013). */}
+            {minOrder ? ` · ${minOrder}` : null}
+            {shop.ratingCount > 0 ? (
+              <span className="ml-1 inline-block align-middle">
+                <RatingBadge avgX100={shop.ratingAvgX100} count={shop.ratingCount} />
+              </span>
+            ) : null}
+          </p>
+        </div>
+        <a
+          href={shop.contactPhone ? `tel:${shop.contactPhone}` : `/shops/${shop.slug}/contact`}
+          aria-label={L3("Call the shop", "दुकान को कॉल करें", "दुकानाला कॉल करा")}
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-cream-200 bg-white text-ink-800"
+          data-testid="shop-call"
+        >
+          <Icon name="phone" size={20} />
+        </a>
+      </div>
+      {paused ? (
+        <p role="status" className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900" data-testid="shop-paused-banner">
+          This shop is not taking orders online right now. You can still look through its products.
+        </p>
+      ) : !open && !(ux.hoursNotSet && shop.openingHours.length === 0) ? (
+        <p role="status" className="mt-2 rounded-lg bg-kesari-50 px-3 py-2 text-sm text-kesari-900" data-testid="shop-closed-banner">
+          {L3("Closed now", "अभी बंद है", "आता बंद आहे")}
+          {nextOpen ? ` — ${L3("opens", "खुलेगा", "उघडेल")} ${formatShopTime(nextOpen)}` : ""}.{" "}
+          {L3("You can still order and choose a time.", "आप अभी ऑर्डर करके समय चुन सकते हैं।", "तुम्ही आता ऑर्डर करून वेळ निवडू शकता.")}
+        </p>
+      ) : null}
+      {/* Everything else opens on request: the first screen is for products. */}
+      <details className="mt-1" data-testid="shop-info">
+        <summary className="flex min-h-11 cursor-pointer items-center gap-1 text-sm font-semibold text-kesari-800">
+          <Icon name="chevron-down" size={16} /> {L3("Shop info, hours, contact and reviews", "दुकान की जानकारी, समय, संपर्क और रिव्यू", "दुकानाची माहिती, वेळ, संपर्क आणि रिव्ह्यू")}
+        </summary>
+        <div className="mt-2 grid grid-cols-2 gap-2" data-testid="shop-actions">
+          {shop.whatsappNumber ? (
+            <a href={`https://wa.me/${shop.whatsappNumber.replace(/[^0-9]/g, "")}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-cream-200 bg-white text-sm font-semibold text-leaf-800" data-testid="shop-whatsapp">
+              <Icon name="message-circle" size={20} /> WhatsApp
+            </a>
+          ) : (
+            <a href={`/shops/${shop.slug}/contact`} className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-cream-200 bg-white text-sm font-semibold text-ink-800">
+              <Icon name="message-circle" size={20} /> {L3("Message", "मैसेज", "मेसेज")}
+            </a>
+          )}
+          <a href={directionsUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-cream-200 bg-white text-sm font-semibold text-ink-800" data-testid="shop-directions">
+            <Icon name="navigation" size={20} /> {L3("Directions", "रास्ता", "दिशा")}
+          </a>
+        </div>
+        <p className="mt-3 text-sm text-ink-600" data-testid="shop-delivery-line">
+          {deliveryFeeText}
+          {deliveryHours ? ` · Delivery hours ${deliveryHours}` : null}
+          {` · Pay by UPI, card${shop.codEnabled && shop.deliveryAvailable ? " or cash" : ""}`}
+        </p>
+        {infoBody}
+      </details>
+    </Card>
+  );
+
   return (
     <>
+      {compact ? compactHeader : (
       <Card className="mb-3 overflow-hidden sm:mb-6">
         <div className="h-3 bg-gradient-to-br sm:h-20 from-kesari-100 via-cream-100 to-leaf-100" />
         <div className="p-4 sm:p-6">
@@ -198,80 +380,13 @@ export default async function ShopPage({
             <summary className="flex min-h-11 cursor-pointer items-center gap-1 text-sm font-semibold text-kesari-800">
               Shop info, opening hours and reviews
             </summary>
-          {reviews.length > 0 ? (
-            <ul className="mt-2 space-y-1 text-sm text-ink-600" data-testid="shop-reviews">
-              {reviews.slice(0, 5).map((review) => (
-                <li key={review.id}>
-                  <span className="text-kesari-500">{"★".repeat(review.score)}</span>
-                  {review.comment ? <> &ldquo;{review.comment}&rdquo;</> : null}
-                  <span className="text-xs text-ink-500"> — verified customer</span>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          <p className="mt-1 text-sm text-ink-500">
-            Owner / Proprietor: <span className="font-medium text-ink-700">{shop.ownerName}</span>
-          </p>
-          {shop.description ? (
-            // The owner's line breaks are kept (TC-FLD-055); React still escapes the text.
-            <p className="mt-1 whitespace-pre-line text-sm text-ink-600" data-testid="shop-description">{shop.description}</p>
-          ) : null}
-
-          <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
-            <div>
-              <dt className="font-medium text-ink-700">Address</dt>
-              <dd className="text-ink-500">
-                {shop.addressLine1}
-                {shop.addressLine2 ? `, ${shop.addressLine2}` : ""}
-                <br />
-                {[shop.area, shop.city].filter(Boolean).join(", ")} —{" "}
-                {shop.pincode}
-              </dd>
-            </div>
-            <div>
-              <dt className="font-medium text-ink-700">Opening hours</dt>
-              <dd className="text-ink-500">
-                {shop.openingHours.length === 0 ? (
-                  "Not specified"
-                ) : (
-                  <ul>
-                    {[0, 1, 2, 3, 4, 5, 6]
-                      .map((day) => shop.openingHours.filter((h) => h.day === day))
-                      .filter((entries) => entries.length > 0)
-                      .map((entries) => (
-                        <li key={entries[0].day}>
-                          {DAY_NAMES[entries[0].day]}:{" "}
-                          {entries.every((h) => h.closed)
-                            ? "Closed"
-                            : entries
-                                .filter((h) => !h.closed)
-                                .sort((a, b) => a.open.localeCompare(b.open))
-                                .map((h) => `${h.open}–${h.close}`)
-                                .join(", ")}
-                        </li>
-                      ))}
-                  </ul>
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt className="font-medium text-ink-700">Delivery</dt>
-              <dd className="text-ink-500">
-                {shop.deliveryAvailable
-                  ? feeRates ? describeFeeRates(feeRates) : `₹${(shop.deliveryFeePaise / 100).toFixed(0)} delivery fee${
-                      shop.freeDeliveryAbovePaise
-                        ? `, free above ₹${(shop.freeDeliveryAbovePaise / 100).toFixed(0)}`
-                        : ""
-                    }`
-                  : "Pickup only"}
-                {deliveryHours ? `; delivery hours ${deliveryHours}` : null}
-                {shop.minOrderPaise > 0 ? `; minimum order ₹${(shop.minOrderPaise / 100).toFixed(0)}` : null}
-              </dd>
-            </div>
-          </dl>
+          {infoBody}
           </details>
         </div>
       </Card>
+      )}
+
+      {booking ? <ShopBookingCard summary={booking} slug={shop.slug} phone={shop.contactPhone} whatsapp={shop.whatsappNumber} lang={lang} /> : null}
 
       {galleryPhotos.length > 0 ? (
         <section className="mb-6" data-testid="shop-gallery" aria-label={tr({ en: "Photos", hi: "फ़ोटो", mr: "फोटो" }, lang)}>

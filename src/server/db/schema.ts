@@ -2174,6 +2174,15 @@ export const orders = pgTable(
     societyId: uuid("society_id").references(() => societies.id, { onDelete: "set null" }),
     /** 0121 (feature 11): the delivered order was confirmed complete; status stays DELIVERED. */
     completedAt: timestamp("completed_at", { withTimezone: true }),
+    /**
+     * docs/close-old-orders-2026-12 (0265): an order over a day old closed by its customer or its shop.
+     * COMPLETE = marked delivered with no money step (no cash-on-delivery collection, shop payout, commission,
+     * referral reward or invoice); REJECT = cancelled through the normal cancel (a paid order is refunded).
+     * Null for every other order.
+     */
+    closedAsOldAt: timestamp("closed_as_old_at", { withTimezone: true }),
+    closedAsOldBy: uuid("closed_as_old_by").references(() => users.id, { onDelete: "set null" }),
+    closedAsOldOutcome: text("closed_as_old_outcome", { enum: ["COMPLETE", "REJECT"] }),
     /** B2B only: the approved shop buying for its business. Null for PERSONAL. */
     buyerShopId: uuid("buyer_shop_id").references(() => shops.id, { onDelete: "restrict" }),
     /**
@@ -11419,6 +11428,9 @@ export const FEATURE_FLAG_KEYS = [
   // docs/grocery-supermarket-2026-12 (0247): the /grocery storefront (33 sections in six zones, search in English,
   // Hindi, Marathi and Roman-letter words) and the section bar on grocery / supermarket shop pages.
   "grocery_sections_enabled",
+  "shop_order_choice_enabled",
+  "service_booking_enabled",
+  "close_old_orders_enabled",
 ] as const;
 export type FeatureFlagKey = (typeof FEATURE_FLAG_KEYS)[number];
 
