@@ -42,10 +42,10 @@ The 2 failures were `hdms-delivery-routes.test.ts` (HDMS access control), failin
 Merge with #582: approved riders get the v2 frame and its bottom bar; everyone else on /delivery-partner gets #582's tab bar; never both.
 
 ## Run 2 — test.gokesari.com (staging)
-Pending: PR #568 queued in the staging queue at 15.20 IST (CI, migration, deploy, post-deploy check, guest QA run by the queue). Then (switches already ON by default): rider / admin walk-through (go online → list → ₹ → accept → complete → earnings week; reject; SOS; insurance; slot booking; referral; admin plan → simulate → publish → new offer shows new pay; surge on/off).
+Staging queue (batch #606 with #599, #602): CI, migration 0212, server deploy, post-deploy check and guest QA all passed; **staging-verified 26-Nov-2026 12.15 IST**. Manual rider / admin walk-through still open (tracker action item 1).
 
 ## Run 3 — gokesari.com (production)
-Not started. Production release at the 23.00 IST window after staging verification; all eight rider switches are ON by default on production too (owner, 26-Nov-2026 01.50 IST).
+Released in #611 (merged 26-Nov-2026 12.19 IST). Production database workflow (migration 0212) passed; /sw.js serves main head d8b3e8b3; **Post-deploy check passed 12.28 IST**. All eight rider switches ON by default (owner). Smoke test with a real rider account still open (tracker action item 2).
 
 ## Not covered yet
 - Screens not yet seen in a browser / Expo WebView / 360 px phone — checked on staging in Run 2.
