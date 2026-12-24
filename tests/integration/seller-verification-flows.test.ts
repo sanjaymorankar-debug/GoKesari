@@ -19,6 +19,7 @@ import {
   shopSuspensions,
 } from "@/server/db/schema";
 import {
+  KycConfigError,
   KycUnavailableError,
   setKycAdapterForTests,
   type KycAdapter,
@@ -39,6 +40,7 @@ import {
   uploadShopActCertificate,
 } from "@/server/services/seller-verification";
 import { runSellerVerificationSweep } from "@/server/services/seller-verification-jobs";
+import { setRule } from "@/server/services/settings";
 import { createShop, createUser, resetDatabase } from "../helpers/fixtures";
 
 beforeEach(resetDatabase);
@@ -237,6 +239,31 @@ describe("scheduled sweep", () => {
     expect(result.pendingRetried).toBe(1);
     const [row] = await db.select().from(sellerVerifications).where(eq(sellerVerifications.id, view.id!));
     expect(row.status).toBe("VERIFIED");
+  });
+
+  it("FSSAI switched off: a stuck licence moves to manual review and can be approved; a verified one stays verified", async () => {
+    const { shop, actor, adminActor } = await setup();
+    scripted(() => {
+      throw new KycConfigError("auth_failed", "refused");
+    });
+    const stuck = await submitSellerDocument({ shopId: shop.id, docType: "FSSAI", number: "11521001000123", consentGiven: true, actor });
+    expect(stuck.status).toBe("PENDING");
+    await expect(adminDecideVerification(stuck.id!, { decision: "approve", reason: "" }, adminActor)).rejects.toMatchObject({ code: "CONFLICT" });
+
+    setKycAdapterForTests(null);
+    await setRule("sellerVerification", { fssaiProvider: "off" }, adminActor);
+    const longAgo = new Date(Date.now() - 60 * DAY);
+    await db.update(sellerVerifications).set({ lastAttemptAt: longAgo }).where(eq(sellerVerifications.id, stuck.id!));
+    expect(await runSellerVerificationSweep()).toMatchObject({ pendingRetried: 1, errors: [] });
+    const [held] = await db.select().from(sellerVerifications).where(eq(sellerVerifications.id, stuck.id!));
+    expect(held).toMatchObject({ status: "MANUAL_REVIEW", lastErrorCode: "fssai_check_on_hold" });
+    expect((await adminDecideVerification(stuck.id!, { decision: "approve", reason: "" }, adminActor)).status).toBe("VERIFIED");
+
+    // A licence Cashfree verified before the switch went off is not re-checked, so it keeps its approval.
+    await db.update(sellerVerifications).set({ providerId: "cashfree", lastAttemptAt: longAgo }).where(eq(sellerVerifications.id, stuck.id!));
+    expect(await runSellerVerificationSweep()).toMatchObject({ pendingRetried: 0, fssaiRechecked: 0 });
+    const [kept] = await db.select().from(sellerVerifications).where(eq(sellerVerifications.id, stuck.id!));
+    expect(kept.status).toBe("VERIFIED");
   });
 
   it("re-checks a GSTIN and takes the shop offline when it has been cancelled", async () => {
