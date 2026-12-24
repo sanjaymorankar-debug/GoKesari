@@ -98,6 +98,12 @@ export function getKycAdapter(): KycAdapter {
 export async function adapterFor(docType: SellerDocType): Promise<KycAdapter> {
   if (!adapterOverride && getEnv().KYC_PROVIDER !== "mock") {
     const rule = await getRule("sellerVerification");
+    if (docType === "FSSAI" && rule.fssaiProvider === "gridlines") {
+      const env = getEnv();
+      const problem = gridlinesProblem();
+      if (problem) throw new KycConfigError(env.GRIDLINES_API_KEY ? "environment_mismatch" : "not_configured", problem);
+      return createGridlinesAdapter(env.GRIDLINES_API_KEY!, httpOptions(), env.GRIDLINES_BASE_URL ?? GRIDLINES_BASE_URL);
+    }
     const wantsCashfree =
       docType === "FSSAI"
         ? rule.fssaiProvider === "cashfree"
@@ -110,6 +116,21 @@ export async function adapterFor(docType: SellerDocType): Promise<KycAdapter> {
     }
   }
   return getKycAdapter();
+}
+
+/** Why Gridlines can't be used on this site, or null: the same key and site pairing as KYC_PROVIDER=gridlines. */
+function gridlinesProblem(): string | null {
+  return kycConfigProblem({ ...getEnv(), KYC_PROVIDER: "gridlines" });
+}
+
+export type FssaiVendorId = "cashfree" | "gridlines";
+
+/** The vendors an admin may choose for the online FSSAI check, and whether this site is set up for each. */
+export function fssaiVendors(): { id: FssaiVendorId; label: string; ready: boolean }[] {
+  return [
+    { id: "cashfree", label: "Cashfree", ready: cashfreeVerificationConfig() !== null },
+    { id: "gridlines", label: "Gridlines", ready: gridlinesProblem() === null },
+  ];
 }
 
 /** FSSAI checks on hold: rule sellerVerification.fssaiProvider "off" (tests' adapter override still checks). */

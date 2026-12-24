@@ -770,9 +770,10 @@ export const RULES = {
        * which for Sandbox.co.in means manual review. "off" (owner, 23-Dec-2026: FSSAI on hold until an admin
        * starts it): no vendor is asked; a submitted FSSAI goes straight to an admin's review queue (manual
        * review, fssai_check_on_hold) and the periodic FSSAI re-check is skipped. gokesari.com starts "off"
-       * (migration 0262); switch to "cashfree" here to start the online check.
+       * (migration 0262). "gridlines": Gridlines for FSSAI only (needs GRIDLINES_API_KEY), whatever KYC_PROVIDER is.
+       * Admins switch it on or off, and choose the vendor, on Admin → Seller verification.
        */
-      fssaiProvider: z.enum(["cashfree", "kyc_provider", "off"]),
+      fssaiProvider: z.enum(["cashfree", "gridlines", "kyc_provider", "off"]),
       /**
        * Documents besides FSSAI that Cashfree Secure ID checks instead of KYC_PROVIDER's vendor (Sandbox.co.in)
        * (owner, 12-Dec-2026: move KYC to Cashfree). Each needs that check activated on the Cashfree account and the
