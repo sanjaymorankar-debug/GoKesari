@@ -142,3 +142,33 @@ describe("bulk upload rows with pack sizes", () => {
     ]);
   });
 });
+
+describe("named options (fragrances, owner 24-Dec-2026)", () => {
+  it("reads an Options cell in its own order, with prices and MRPs", async () => {
+    const { parseOptionList, rowPackList } = await import("@/lib/pack-options");
+    expect(parseOptionList("Gulab @ 150 MRP 150, Fruti Garden @ 150, Fantsia")).toEqual([
+      { key: "opt-gulab", label: "Gulab", grams: 1, unit: "opt", pricePaise: 15000, mrpPaise: 15000 },
+      { key: "opt-fruti-garden", label: "Fruti Garden", grams: 2, unit: "opt", pricePaise: 15000 },
+      { key: "opt-fantsia", label: "Fantsia", grams: 3, unit: "opt" },
+    ]);
+    expect(parseOptionList("Gulab")).toBeNull();
+    expect(parseOptionList("Gulab @ 0, Rose @ 10")).toBeNull();
+    // A Pack Size list wins; Options is read when there is none.
+    expect(rowPackList("100 g, 500 g", "Gulab, Rose")?.map((p) => p.key)).toEqual(["100g", "500g"]);
+    expect(rowPackList("500 g", "Gulab, Rose")?.map((p) => p.key)).toEqual(["opt-gulab", "opt-rose"]);
+  });
+
+  it("keeps stored options only with their name", async () => {
+    const { normalisePacks } = await import("@/lib/pack-options");
+    expect(
+      normalisePacks([
+        { key: "opt-rose", label: "Rose", grams: 2, unit: "opt", pricePaise: 15000, inStock: true },
+        { key: "opt-gulab", label: "Gulab", grams: 1, unit: "opt", pricePaise: 15000, inStock: false },
+        { grams: 3, unit: "opt", pricePaise: 15000, inStock: true },
+      ])?.map((p) => [p.key, p.label, p.inStock]),
+    ).toEqual([
+      ["opt-gulab", "Gulab", false],
+      ["opt-rose", "Rose", true],
+    ]);
+  });
+});
