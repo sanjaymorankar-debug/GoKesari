@@ -11,6 +11,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { notFound, validationFailed } from "@/lib/errors";
 import { MAX_PACKS, MAX_PACK_PHOTO, optionLabel, optionOf, packLabelFor, packSizeOf, packSummary, type PackOption, type PackUnit } from "@/lib/pack-options";
 import { MAX_PRICE_PAISE } from "@/lib/price-rules";
+import { can, PERMISSIONS } from "@/server/authz/permissions";
 import { db, type DbClient } from "@/server/db";
 import { shopProducts, shops } from "@/server/db/schema";
 import { AUDIT_ACTIONS, recordAudit } from "./audit";
@@ -107,7 +108,9 @@ export async function setListingPacks(
   input: PackInput[] | null,
   actor: { id: string; role: string },
 ): Promise<PackOption[] | null> {
-  await assertCanManageShopCategories(shopId, actor as never);
+  // Staff who may upload products for any shop (EXCEL_UPLOAD_ANY, e.g. an admin loading a shop's catalogue)
+  // may set its pack prices too; everyone else needs the shop's catalogue-manager access, as before.
+  if (!can(actor.role, PERMISSIONS.EXCEL_UPLOAD_ANY)) await assertCanManageShopCategories(shopId, actor as never);
   const [row] = await db
     .select({ sp: shopProducts, shop: shops })
     .from(shopProducts)
