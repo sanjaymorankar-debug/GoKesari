@@ -5,7 +5,8 @@ import { ProductImportPanel } from "@/components/product-import-panel";
 import { PageHeader } from "@/components/ui";
 import { activeShop } from "@/server/active-shop";
 import { getCurrentUser } from "@/server/authz/guards";
-import { can, PERMISSIONS } from "@/server/authz/permissions";
+import { PERMISSIONS } from "@/server/authz/permissions";
+import { requireSellerPagePermission } from "@/server/authz/seller-page";
 import { getBoardLang } from "@/server/board-lang";
 import { getImportLimits, listShopImports } from "@/server/services/product-import";
 import { listShopsForOwner } from "@/server/services/shops";
@@ -17,7 +18,8 @@ export const dynamic = "force-dynamic";
 export default async function ShopProductImportPage({ searchParams }: { searchParams: Promise<{ job?: string }> }) {
   const user = await getCurrentUser();
   if (!user) redirect("/signin");
-  if (!can(user.role, PERMISSIONS.EXCEL_UPLOAD_OWN)) redirect("/shop");
+  // D-130: an owner acting in another role is told why and offered the switch, not sent home.
+  await requireSellerPagePermission(user, PERMISSIONS.EXCEL_UPLOAD_OWN, "/shop/product-import", "/shop");
   const shops = await listShopsForOwner(user.id);
   if (shops.length === 0) redirect("/shop");
   const shop = await activeShop(shops);

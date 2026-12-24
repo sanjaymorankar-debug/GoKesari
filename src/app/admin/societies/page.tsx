@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { Pager, paginate } from "@/components/board/list-tabs";
 import { SocietyDecisionButtons } from "@/components/society-actions";
 import { Card, EmptyState, PageHeader, StatusBadge } from "@/components/ui";
 import { getCurrentUser } from "@/server/authz/guards";
@@ -11,15 +12,18 @@ export const metadata = { title: "Societies" };
 export const dynamic = "force-dynamic";
 
 const STATUSES = ["APPLIED", "VERIFIED", "SUSPENDED", "REJECTED"] as const;
+/** QA D-141: a page of societies at a time (one-screen rule on a phone), not one long list. */
+const PAGE_SIZE = 20;
 
 /** Operations: society verification queue and directory (GS-044). */
-export default async function AdminSocietiesPage({ searchParams }: { searchParams: Promise<{ status?: string }> }) {
+export default async function AdminSocietiesPage({ searchParams }: { searchParams: Promise<{ status?: string; page?: string }> }) {
   const user = await getCurrentUser();
   if (!user) redirect("/signin");
   if (!can(user.role, PERMISSIONS.SOCIETY_MANAGE_ANY)) redirect("/");
-  const { status } = await searchParams;
+  const { status, page } = await searchParams;
   const current = (STATUSES as readonly string[]).includes(status ?? "") ? (status as (typeof STATUSES)[number]) : "APPLIED";
-  const rows = await listSocietiesForReview(current);
+  const all = await listSocietiesForReview(current);
+  const { rows, page: pageNo, pageCount } = paginate(all, page, PAGE_SIZE);
 
   return (
     <>
@@ -29,13 +33,13 @@ export default async function AdminSocietiesPage({ searchParams }: { searchParam
           <Link
             key={s}
             href={`/admin/societies?status=${s}`}
-            className={`rounded-lg border px-3 py-1 ${s === current ? "border-kesari-400 bg-kesari-50" : "border-cream-200"}`}
+            className={`inline-flex min-h-11 items-center rounded-lg border px-3 py-1 ${s === current ? "border-kesari-400 bg-kesari-50" : "border-cream-200"}`}
           >
             {s.toLowerCase()}
           </Link>
         ))}
       </nav>
-      {rows.length === 0 ? (
+      {all.length === 0 ? (
         <EmptyState title={`No ${current.toLowerCase()} societies.`} />
       ) : (
         <Card className="divide-y divide-cream-100">
@@ -75,6 +79,7 @@ export default async function AdminSocietiesPage({ searchParams }: { searchParam
           ))}
         </Card>
       )}
+      <Pager lang="en" page={pageNo} pageCount={pageCount} hrefFor={(n) => `/admin/societies?status=${current}&page=${n}`} />
     </>
   );
 }

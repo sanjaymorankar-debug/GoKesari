@@ -255,14 +255,14 @@ export async function addPickedProducts(
   shopId: string,
   productIds: string[],
   actor: SetupActor,
-): Promise<{ added: number; alreadyAdded: number }> {
+): Promise<{ added: number; alreadyAdded: number; liveNow: number }> {
   await assertCanManageShopCategories(shopId, actor);
   const ids = [...new Set(productIds)];
   if (ids.length === 0) throw validationFailed("Select at least one product.");
   const { maxRows } = await getImportLimits();
   if (ids.length > maxRows) throw validationFailed(`You can add up to ${maxRows.toLocaleString("en-IN")} products at a time.`);
 
-  return db.transaction(async (tx) => {
+  const result = await db.transaction(async (tx) => {
     const eligible = await tx
       .select({ id: products.id, kind: products.kind, mrpPaise: products.mrpPaise })
       .from(products)
@@ -280,6 +280,7 @@ export async function addPickedProducts(
     const switchDefaults = await newListingStockDefaults(startStock > 0);
 
     let added = 0;
+    const touched: string[] = [];
     for (let i = 0; i < fresh.length; i += INSERT_BATCH) {
       const batch = await tx
         .insert(shopProducts)
@@ -303,6 +304,7 @@ export async function addPickedProducts(
         .onConflictDoNothing()
         .returning({ id: shopProducts.id });
       added += batch.length;
+      touched.push(...batch.map((b) => b.id));
     }
     if (removed.length) {
       const revived = await tx
@@ -320,6 +322,7 @@ export async function addPickedProducts(
         .where(and(inArray(shopProducts.id, removed), eq(shopProducts.shopId, shopId)))
         .returning({ id: shopProducts.id });
       added += revived.length;
+      touched.push(...revived.map((r) => r.id));
     }
     await saveSetupStep(shopId, 3, actor, tx, { seenNewProducts: true });
     if (added) {
@@ -335,8 +338,11 @@ export async function addPickedProducts(
         tx,
       );
     }
-    return { added, alreadyAdded: existing.length - removed.length };
+    return { added, alreadyAdded: existing.length - removed.length, touched };
   });
+  // QA D-178: items that went live at once (MRP price and a starting stock) are counted for the step 3 summary.
+  const live = result.touched.length ? await listShopListings(shopId, { shopProductIds: result.touched }) : [];
+  return { added: result.added, alreadyAdded: result.alreadyAdded, liveNow: live.filter((l) => l.status === "LIVE").length };
 }
 
 /* ------------------------------------------------- step 3 and My products */

@@ -148,10 +148,10 @@ describe("guided flow", () => {
   it("blocks duplicates: an added product shows Already added and is left alone", async () => {
     const { owner, shop, category, biscuits } = await setup();
     await chooseCategories(shop.id, [category.id], owner);
-    expect(await addPickedProducts(shop.id, [biscuits.id], owner)).toEqual({ added: 1, alreadyAdded: 0 });
+    expect(await addPickedProducts(shop.id, [biscuits.id], owner)).toMatchObject({ added: 1, alreadyAdded: 0 });
     expect((await listPickerProducts(shop.id, {})).products.find((p) => p.id === biscuits.id)?.alreadyAdded).toBe(true);
     expect(await listPickerIds(shop.id, {})).not.toContain(biscuits.id);
-    expect(await addPickedProducts(shop.id, [biscuits.id], owner)).toEqual({ added: 0, alreadyAdded: 1 });
+    expect(await addPickedProducts(shop.id, [biscuits.id], owner)).toMatchObject({ added: 0, alreadyAdded: 1, liveNow: 0 });
     expect(await db.select().from(shopProducts).where(eq(shopProducts.shopId, shop.id))).toHaveLength(1);
   });
 

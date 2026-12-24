@@ -510,7 +510,7 @@ export function SocietyDecisionButtons({ societyId, status }: { societyId: strin
     <span className="flex flex-wrap items-center gap-2">
       {status === "APPLIED" || status === "VERIFIED" ? (
         <input
-          className="w-40 rounded-lg border border-cream-200 px-2 py-1 text-xs"
+          className="min-h-11 w-40 rounded-lg border border-cream-200 px-2 py-1 text-sm"
           placeholder="Reason (reject/suspend)"
           value={reason}
           onChange={(e) => setReason(e.target.value)}
