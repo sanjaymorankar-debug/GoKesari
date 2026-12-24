@@ -109,7 +109,8 @@ export type FeatureFlagKey =
   | "shop_fee_pay_later_enabled"
   | "delivery_options_compare_enabled"
   | "shop_order_board_enabled"
-  | "grocery_sections_enabled";
+  | "grocery_sections_enabled"
+  | "shop_order_choice_enabled";
 
 interface FlagValue {
   enabled: boolean;

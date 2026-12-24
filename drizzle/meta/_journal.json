@@ -1835,6 +1835,13 @@
       "when": 1794922100000,
       "tag": "0262_fssai_hold_aadhaar_off_prod",
       "breakpoints": true
+    },
+    {
+      "idx": 263,
+      "version": "7",
+      "when": 1794922200000,
+      "tag": "0263_shop_order_choice",
+      "breakpoints": true
     }
   ]
 }

@@ -11419,6 +11419,7 @@ export const FEATURE_FLAG_KEYS = [
   // docs/grocery-supermarket-2026-12 (0247): the /grocery storefront (33 sections in six zones, search in English,
   // Hindi, Marathi and Roman-letter words) and the section bar on grocery / supermarket shop pages.
   "grocery_sections_enabled",
+  "shop_order_choice_enabled",
 ] as const;
 export type FeatureFlagKey = (typeof FEATURE_FLAG_KEYS)[number];
 

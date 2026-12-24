@@ -28,6 +28,7 @@ import { L, tr } from "@/lib/board/i18n";
 import { SaveCartAsList } from "@/components/purchase-lists/save-cart-as-list";
 import { listPurchaseLists } from "@/server/services/purchase-lists";
 import { isFeatureEnabled } from "@/server/services/feature-flags";
+import { categoryGroupOf } from "@/lib/shop-types";
 import { ScanListTile } from "@/components/smart-list/scan-list-tile";
 import { GuestCartView } from "@/components/guest-cart/guest-cart-view";
 import { VERIFY_IDENTITY_PATH } from "@/lib/kyc/identity";
@@ -168,6 +169,13 @@ export default async function CartPage({ searchParams }: { searchParams?: Promis
     ? { sheetPending: (await customerLoginStatus(user.id).catch(() => null))?.step !== "DONE" }
     : null;
 
+  // docs/shop-order-choice-2026-12 (flag shop_order_choice_enabled): Now / Schedule → delivers or pick up → time,
+  // only when every shop in the cart sells goods and delivers (services and consultants keep their own flow).
+  const orderChoice =
+    cartShops.length > 0 &&
+    cartShops.every((s) => s.deliveryAvailable && categoryGroupOf(s.shopType) === "SHOPPING") &&
+    (await isFeatureEnabled("shop_order_choice_enabled").catch(() => false));
+
   return (
     <>
       <PageHeader
@@ -218,9 +226,10 @@ export default async function CartPage({ searchParams }: { searchParams?: Promis
       <CartView
         cart={cart}
         ux={{ hideInternalLabels: ux.hideInternalLabels, checkoutPayments: ux.checkoutPayments }}
+        orderChoice={orderChoice}
         pickupShops={Object.fromEntries(
           cartShops
-            .filter((s) => !s.deliveryAvailable)
+            .filter((s) => orderChoice || !s.deliveryAvailable)
             .map((s) => [
               s.id,
               {

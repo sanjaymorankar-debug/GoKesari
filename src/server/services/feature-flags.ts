@@ -133,6 +133,7 @@ export const FEATURE_FLAG_LABELS: Record<FeatureFlagKey, string> = {
   grocery_sections_enabled: "Grocery & Supermarket sections: /grocery storefront and section bar on shop pages",
   pico_live_location_enabled: "Pico Xpress live rider location webhook (paid add-on)",
   shop_fee_pay_later_enabled: "Shop registration fee: Pay later (admin approval, recovered from payouts)",
+  shop_order_choice_enabled: "Shop page: slim header; cart: Now (within 1 hour) or Schedule (shop delivers / pick up) with a time",
 };
 
 export const FEATURE_FLAG_HINTS: Record<FeatureFlagKey, string> = {
@@ -295,6 +296,8 @@ export const FEATURE_FLAG_HINTS: Record<FeatureFlagKey, string> = {
     "docs/pico-xpress-2026-11: store Pico's live rider location pushes (POST /api/webhooks/picoxpress/location) and show them on the customer's map. Pico charges per push, so keep it off until the add-on is agreed. Off: pushes are acknowledged and dropped.",
   shop_fee_pay_later_enabled:
     "docs/fee-pay-later-2026-11: on the registration fee step (and on Pay registration fee for a shop that owes it) the owner can choose \"Pay later\". The request goes to Admin → Shops → Pay-later requests; once an administrator approves it the fee no longer holds the shop back (it goes live as soon as nothing else does), the owner gets the weekly fee reminder with a Pay now link, and the fee is taken out of the shop's payouts (payout cycle or weekly settlement) until it is paid in full — all of a payout when the payout is smaller. The owner's Registration fee page shows the fee, every deduction, what is left and GoKesari's commission so far. Off: the choice is hidden; approved requests already running keep being recovered from payouts.",
+  shop_order_choice_enabled:
+    "docs/shop-order-choice-2026-12: shops that sell goods (food, grocery and every other delivering shop; not services or consultants) get a one-line shop header — name, area, open / delivery time, minimum order, Call and Shop info — so the products start on the first screen; hours, address, directions, message, payment methods, seller details and reviews open under Shop info, and the delivery fee is shown in the cart. In the cart the customer chooses Now (delivered within 1 hour) or Schedule; Schedule asks Shop delivers or I'll pick up, then the day and time. Only when every shop in the cart sells goods and delivers. Off: the shop page and the cart work exactly as before.",
 };
 
 export interface FeatureFlagView {
