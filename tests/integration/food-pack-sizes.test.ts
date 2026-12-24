@@ -7,7 +7,7 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { db } from "@/server/db";
-import { cartItems, orderItems, shopProducts } from "@/server/db/schema";
+import { cartItems, orderItems, productImages, shopProducts } from "@/server/db/schema";
 import { addToCart, getCart } from "@/server/services/cart";
 import { listStorefrontProducts } from "@/server/services/catalogue";
 import { setListingPacks } from "@/server/services/listing-packs";
@@ -146,6 +146,37 @@ describe("food pack sizes", () => {
     const { orders } = await checkout({ userId: user.id, addressId: await deliveryAddressId(user.id), requestId: `opt-${user.id}` });
     const [item] = await db.select().from(orderItems).where(eq(orderItems.orderId, orders[0].id));
     expect(item).toMatchObject({ productNameSnapshot: "Daily Use Agarbatti 500g (Fruti Garden)", unitPricePaise: 15000 });
+  });
+
+  it("shows each pack's own photo when the shop chose one (owner 24-Dec-2026)", async () => {
+    const owner = await createUser({ role: "SHOP_OWNER" });
+    const shop = await createShop(owner.id, { shopType: "GENERAL_TRADING", latitude: 0, longitude: 0 });
+    const category = await createCategory({ department: "GENERAL_TRADING", name: "Puja" });
+    const camphor = await createProduct(category.id, { name: "Bappa Morya Camphor" });
+    const sp = await createShopProduct(shop.id, camphor.id);
+    // The catalogue product's photo, then the listing's own: pouch first (primary), jar second.
+    await db.insert(productImages).values([
+      { productId: camphor.id, shopProductId: null, url: "https://img.test/catalogue.jpg", isPrimary: true },
+      { productId: camphor.id, shopProductId: sp.id, url: "https://img.test/pouch.jpg", isPrimary: true, sortOrder: 0 },
+      { productId: camphor.id, shopProductId: sp.id, url: "https://img.test/jar.jpg", sortOrder: 1 },
+    ]);
+    await expect(setListingPacks(shop.id, sp.id, [{ grams: 100, pricePaise: 5000, inStock: true, photo: 11 }], owner)).rejects.toThrow(/photo/);
+    const packs = await setListingPacks(shop.id, sp.id, [
+      { grams: 100, pricePaise: 5000, inStock: true, photo: 1 },
+      { grams: 500, pricePaise: 130000, inStock: true, photo: 2 },
+      { grams: 1000, pricePaise: 250000, inStock: true, photo: 5 },
+    ], owner);
+    expect(packs?.map((p) => p.photo)).toEqual([1, 2, 5]);
+    const [row] = await listStorefrontProducts({ shopId: shop.id });
+    expect(row.packOptions?.map((p) => [p.key, p.imageUrl ?? null])).toEqual([
+      ["100g", "https://img.test/pouch.jpg"],
+      ["500g", "https://img.test/jar.jpg"],
+      // No fifth photo: the card keeps the main one.
+      ["1kg", null],
+    ]);
+    // The address is worked out for customers, never stored.
+    const [stored] = await db.select({ packOptions: shopProducts.packOptions }).from(shopProducts).where(eq(shopProducts.id, sp.id));
+    expect(JSON.stringify(stored.packOptions)).not.toContain("img.test");
   });
 
   it("leaves ordinary listings as they were", async () => {

@@ -9,7 +9,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 
 import { notFound, validationFailed } from "@/lib/errors";
-import { MAX_PACKS, optionLabel, optionOf, packLabelFor, packSizeOf, packSummary, type PackOption, type PackUnit } from "@/lib/pack-options";
+import { MAX_PACKS, MAX_PACK_PHOTO, optionLabel, optionOf, packLabelFor, packSizeOf, packSummary, type PackOption, type PackUnit } from "@/lib/pack-options";
 import { MAX_PRICE_PAISE } from "@/lib/price-rules";
 import { db, type DbClient } from "@/server/db";
 import { shopProducts, shops } from "@/server/db/schema";
@@ -25,6 +25,8 @@ export interface PackInput {
   pricePaise: number | null;
   mrpPaise?: number | null;
   inStock: boolean;
+  /** Which of the listing's photos shows while this pack is picked (1 = the first); null / absent = the main photo. */
+  photo?: number | null;
 }
 
 /** Checks the owner's packs; returns them stored-ready (lightest first) or throws a plain message. */
@@ -57,7 +59,16 @@ export function packsFromInput(input: PackInput[]): PackOption[] {
     if (p.mrpPaise != null && p.pricePaise != null && p.pricePaise > p.mrpPaise) {
       throw validationFailed(`The ${name} price is above its MRP.`);
     }
-    out.push({ ...size, pricePaise: p.pricePaise, ...(p.mrpPaise ? { mrpPaise: p.mrpPaise } : {}), inStock: p.inStock });
+    if (p.photo != null && (!Number.isInteger(p.photo) || p.photo < 1 || p.photo > MAX_PACK_PHOTO)) {
+      throw validationFailed(`The ${name} photo must be a photo number from 1 to ${MAX_PACK_PHOTO}.`);
+    }
+    out.push({
+      ...size,
+      pricePaise: p.pricePaise,
+      ...(p.mrpPaise ? { mrpPaise: p.mrpPaise } : {}),
+      inStock: p.inStock,
+      ...(p.photo ? { photo: p.photo } : {}),
+    });
   }
   return out.sort((a, b) => a.grams - b.grams);
 }

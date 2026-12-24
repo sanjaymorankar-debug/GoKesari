@@ -186,6 +186,8 @@ function PackProductCard({
     mrpPaise: pack.mrpPaise ?? null,
     subscribable: false,
     packOptions: null,
+    // The pack's own photo when the shop chose one (owner, 24-Dec-2026), else the listing's.
+    imageUrl: pack.imageUrl ?? product.imageUrl,
   };
   const picker = (
     <div className="mb-2" role="radiogroup" aria-label={tr(packs[0]?.unit === "opt" ? T.chooseOption : T.packSize, lang)} data-testid="pack-picker">
