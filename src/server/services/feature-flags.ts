@@ -134,6 +134,9 @@ export const FEATURE_FLAG_LABELS: Record<FeatureFlagKey, string> = {
   grocery_sections_enabled: "Grocery & Supermarket sections: /grocery storefront and section bar on shop pages",
   pico_live_location_enabled: "Pico Xpress live rider location webhook (paid add-on)",
   shop_fee_pay_later_enabled: "Shop registration fee: Pay later (admin approval, recovered from payouts)",
+  shop_order_choice_enabled: "Shop page: slim header; cart: Now (within 1 hour) or Schedule (shop delivers / pick up) with a time",
+  service_booking_enabled: "Service and consultant shops: Book an appointment on the shop page; set-up prompt for their owners",
+  close_old_orders_enabled: "Old orders (over 1 day): customer and shop may mark them Completed (no money moves) or Rejected (normal refund)",
 };
 
 export const FEATURE_FLAG_HINTS: Record<FeatureFlagKey, string> = {
@@ -298,6 +301,12 @@ export const FEATURE_FLAG_HINTS: Record<FeatureFlagKey, string> = {
     "docs/pico-xpress-2026-11: store Pico's live rider location pushes (POST /api/webhooks/picoxpress/location) and show them on the customer's map. Pico charges per push, so keep it off until the add-on is agreed. Off: pushes are acknowledged and dropped.",
   shop_fee_pay_later_enabled:
     "docs/fee-pay-later-2026-11: on the registration fee step (and on Pay registration fee for a shop that owes it) the owner can choose \"Pay later\". The request goes to Admin → Shops → Pay-later requests; once an administrator approves it the fee no longer holds the shop back (it goes live as soon as nothing else does), the owner gets the weekly fee reminder with a Pay now link, and the fee is taken out of the shop's payouts (payout cycle or weekly settlement) until it is paid in full — all of a payout when the payout is smaller. The owner's Registration fee page shows the fee, every deduction, what is left and GoKesari's commission so far. Off: the choice is hidden; approved requests already running keep being recovered from payouts.",
+  shop_order_choice_enabled:
+    "docs/shop-order-choice-2026-12: shops that sell goods (food, grocery and every other delivering shop; not services or consultants) get a one-line shop header — name, area, open / delivery time, minimum order, Call and Shop info — so the products start on the first screen; hours, address, directions, message, payment methods, seller details and reviews open under Shop info, and the delivery fee is shown in the cart. In the cart the customer chooses Now (delivered within 1 hour) or Schedule; Schedule asks Shop delivers or I'll pick up, then the day and time. Only when every shop in the cart sells goods and delivers. Off: the shop page and the cart work exactly as before.",
+  service_booking_enabled:
+    "docs/service-booking-2026-12: service shops (repairs, printing, tent house, events) and consultants (doctors, clinics, consultants, professional offices) use the existing appointment booking (docs/consult-booking-2026-11, rule consultBooking). Their shop page shows Book an appointment at the top — each service with its time and fee and a Book button that opens the time-slot booking — or Call / WhatsApp to book while the shop has not set up appointments. Their owners see Take bookings online on Seller Central until the booking page is live. The finder is called Book a consultant or service. Off: shop pages and Seller Central are as before; /consult works as before.",
+  close_old_orders_enabled:
+    "docs/close-old-orders-2026-12: an order placed more than 24 hours ago that is still open (not delivered, cancelled or refunded, and no rider holding it) can be closed by its customer (My orders) or its shop (Seller Central order page). Completed marks it delivered with no money step — no cash-on-delivery collection, no shop payout or commission, no referral reward, no invoice. Rejected cancels it the normal way, so an order paid online or by wallet gets its full refund. Whoever closes first decides; the other side is told and can raise a dispute. Each closing is in the order history and the audit log. Off: the buttons are hidden and the API refuses.",
 };
 
 export interface FeatureFlagView {

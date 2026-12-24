@@ -4,6 +4,8 @@ import { notFound, redirect } from "next/navigation";
 import { RefundTimeline } from "@/components/aftercare/refund-timeline";
 import { TicketList, toRowView } from "@/components/aftercare/ticket-views";
 import { CancelOrderButton } from "@/components/cancel-order-button";
+import { CloseOldOrder } from "@/components/close-old-order";
+import { closeOldOrdersOn, isClosableOldOrder, isPrepaid } from "@/server/services/old-orders";
 import { FlowsV3OrderActions } from "@/components/flows-v3/order-actions";
 import { Alert, Card, LinkButton, Money, PageHeader, StatusBadge } from "@/components/ui";
 import { formatQuantity } from "@/lib/money";
@@ -95,6 +97,7 @@ export default async function OrderDetailPage({
   const showRefundPromise =
     platformFeePaise > 0 && deliveryRule.refundOwnDelivery && order.deliveryFeePaise > 0 && deliveryRefunded === 0 && !["DELIVERED", "CANCELLED", "REJECTED", "REFUNDED"].includes(order.status);
   const isBuyer = order.userId === user.id;
+  const closeOld = isBuyer && (await closeOldOrdersOn());
   // GoKesari's own invoices are the customer's (and operations'): the shop cannot open them.
   const ownInvoices = isBuyer || user.role === "ADMIN" || user.role === "OPERATOR" ? (gokesariInvoices.get(order.id) ?? []) : [];
   // TC-ORD-008: the server's own D10 rule, shared with My Orders.
@@ -226,6 +229,10 @@ export default async function OrderDetailPage({
             ) : null}
             {isBuyer && order.source !== "SUBSCRIPTION" && cancellable.includes(order.status) ? (
               <CancelOrderButton orderId={order.id} orderNumber={order.orderNumber} lang={lang} />
+            ) : null}
+            {/* docs/close-old-orders-2026-12 (flag close_old_orders_enabled): an order over a day old can be closed. */}
+            {isBuyer && closeOld && isClosableOldOrder(order) ? (
+              <CloseOldOrder orderId={order.id} orderNumber={order.orderNumber} side="CUSTOMER" paid={isPrepaid(order)} lang={lang} />
             ) : null}
             {/* docs/flows-v3/wave2.md: ask the shop to cancel (F16), cancel the rest (F20), referral after payment (F2). */}
             {isBuyer ? <FlowsV3OrderActions order={order} userId={user.id} /> : null}

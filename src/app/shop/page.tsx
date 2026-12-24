@@ -29,6 +29,7 @@ import { registrationFeeDue } from "@/server/services/registration-fee-payment";
 import { RegistrationCard } from "@/components/seller/registration-status";
 import { ownerRegistrationStatus } from "@/server/services/shop-registration-subscription";
 import { listShopsForOwner } from "@/server/services/shops";
+import { serviceBookingOn, shopBookingSummary } from "@/server/consult/shop-booking";
 import { getShopSalesByDay, listNewOrdersForHome } from "@/server/services/shop-today";
 
 export const metadata = { title: { absolute: "Seller Central · GoKesari" } };
@@ -126,6 +127,35 @@ export default async function ShopDashboardPage() {
           ...alerts.filter((a) => a.tone !== "danger"),
         ]
       : alerts;
+  // docs/service-booking-2026-12 (flag service_booking_enabled): a service or consultant shop is asked to set up
+  // appointments until its booking page is live (one line of the work list, after anything urgent).
+  if (shop.status !== "REJECTED" && shop.status !== "INACTIVE" && (await serviceBookingOn(shop.shopType))) {
+    const booking = await shopBookingSummary(shop.id, shop.status === "APPROVED").catch(() => null);
+    if (booking && booking.state !== "LIVE") {
+      workList.push({
+        key: "service-booking",
+        tone: "warning",
+        icon: "calendar-days",
+        title: tr(L("Take bookings online", "ऑनलाइन बुकिंग लें", "ऑनलाइन बुकिंग घ्या"), lang),
+        detail: tr(
+          booking.state === "NONE"
+            ? L(
+                "Add your services, fees and working hours — customers then book a time from your shop page.",
+                "अपनी सेवाएँ, शुल्क और काम के घंटे जोड़ें — फिर ग्राहक आपके दुकान पेज से समय बुक करेंगे।",
+                "तुमच्या सेवा, शुल्क आणि कामाचे तास जोडा — मग ग्राहक तुमच्या दुकान पेजवरून वेळ बुक करतील.",
+              )
+            : L(
+                "Your booking page is not live yet — finish the set-up and publish it.",
+                "आपका बुकिंग पेज अभी लाइव नहीं है — सेट-अप पूरा करके पब्लिश करें।",
+                "तुमचे बुकिंग पेज अजून लाइव्ह नाही — सेट-अप पूर्ण करून पब्लिश करा.",
+              ),
+          lang,
+        ),
+        action: tr(L("Set up appointments", "अपॉइंटमेंट सेट करें", "अपॉइंटमेंट सेट करा"), lang),
+        href: `/shop/consult/setup?shopId=${shop.id}`,
+      });
+    }
+  }
   const docs = legalStatus.enabled ? legalStatus.documents : [];
   // "Share" and "Public page" link to /shops/<slug>, which serves approved shops only; without a slug they are hidden.
   const publicSlug = shop.status === "APPROVED" ? shop.slug : "";

@@ -23,6 +23,7 @@ import { getShopFulfilmentViews, listDeliveryStaff, plannerOptions } from "@/ser
 import { getPickupQrsForOrders, PICKUP_QR_ORDER_STATUSES } from "@/server/services/pickup-qr";
 import { getShopOrderPartners } from "@/server/services/society-partner-access";
 import { ShopOrderRequests } from "@/components/flows-v3/shop-order-requests";
+import { OldOpenOrders } from "@/components/old-open-orders";
 import { flowOn } from "@/server/flows/wave2-rules";
 import { ShopOrderBoard } from "@/components/shop-order-board";
 import { EmptyIllustration } from "@/components/empty-illustrations";
@@ -272,6 +273,7 @@ export default async function ShopOrdersPage({
         <PageHeader title={tr(T.title, lang)} description={tr(T.description, lang).replace("{shop}", shop.name)} />
         <ShopWalletBanner {...wallet} lang={lang} />
         <ShopOrderRequests shopId={shop.id} />
+        <OldOpenOrders shopId={shop.id} lang={lang} />
         <form method="get" action="/shop/orders" role="search" className="mb-3 flex gap-2" data-testid="board-search">
           <input
             type="search"
@@ -331,6 +333,7 @@ export default async function ShopOrdersPage({
 
       {/* docs/flows-v3/wave2.md: cancel requests (flow_f16) and uncollected pickups (flow_f19); nothing while off. */}
       <ShopOrderRequests shopId={shop.id} />
+        <OldOpenOrders shopId={shop.id} lang={lang} />
       <ListTabs tabs={tabs} active={tab} label={tr(UI.orders, lang)} />
 
       {orders.length === 0 ? (
