@@ -6,6 +6,8 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 
 import { PlanCard } from "@/components/plan-cards";
+import { ShopBookingCard } from "@/components/consult/shop-booking-card";
+import { serviceBookingOn, shopBookingSummary } from "@/server/consult/shop-booking";
 import { ShopBrowser } from "@/components/shop-browse/shop-browser";
 import { favouritesOn } from "@/server/services/favourites-flag";
 import { RatingBadge } from "@/components/rating-badge";
@@ -82,6 +84,9 @@ export default async function ShopPage({
   // docs/shop-order-choice-2026-12 (flag shop_order_choice_enabled): shops that sell goods get a one-line header so
   // the products start on the first screen; services and consultants keep the full card.
   const compact = categoryGroupOf(shop.shopType) === "SHOPPING" && (await isFeatureEnabled("shop_order_choice_enabled"));
+  // docs/service-booking-2026-12 (flag service_booking_enabled): service and consultant shops are booked by
+  // appointment — "Book an appointment" sits right under the shop's card.
+  const booking = (await serviceBookingOn(shop.shopType)) ? await shopBookingSummary(shop.id, shop.status === "APPROVED") : null;
   const parsed = parseBrowseFilters(query);
   // An old link to a category the shop no longer has shows the whole shop, not an empty page.
   const filters = parsed.cat && !categories.some((c) => c.categoryName === parsed.cat) ? { ...parsed, cat: null } : parsed;
@@ -380,6 +385,8 @@ export default async function ShopPage({
         </div>
       </Card>
       )}
+
+      {booking ? <ShopBookingCard summary={booking} slug={shop.slug} phone={shop.contactPhone} whatsapp={shop.whatsappNumber} lang={lang} /> : null}
 
       {galleryPhotos.length > 0 ? (
         <section className="mb-6" data-testid="shop-gallery" aria-label={tr({ en: "Photos", hi: "फ़ोटो", mr: "फोटो" }, lang)}>

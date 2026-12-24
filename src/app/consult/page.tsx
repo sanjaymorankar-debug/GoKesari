@@ -6,8 +6,12 @@ import { getCurrentUser } from "@/server/authz/guards";
 import { consultEnabled } from "@/server/consult/access";
 import { listActiveCategories, searchConsultants } from "@/server/consult/discovery";
 import { getCustomerLocation } from "@/server/location";
+import { isFeatureEnabled } from "@/server/services/feature-flags";
 
-export const metadata = { title: "Find a Consultant" };
+export async function generateMetadata() {
+  // docs/service-booking-2026-12: service shops are booked here too (flag service_booking_enabled).
+  return { title: (await isFeatureEnabled("service_booking_enabled").catch(() => false)) ? "Book a consultant or service" : "Find a Consultant" };
+}
 export const dynamic = "force-dynamic";
 
 /**
@@ -35,6 +39,7 @@ export default async function FindConsultantPage({ searchParams }: { searchParam
   const params = await searchParams;
   const location = await getCustomerLocation(user?.id).catch(() => null);
   const origin = location?.latitude != null && location?.longitude != null ? { latitude: location.latitude, longitude: location.longitude, label: location.label } : null;
+  const services = await isFeatureEnabled("service_booking_enabled").catch(() => false);
   const [categories, initial] = await Promise.all([
     listActiveCategories(),
     searchConsultants({ category: params.category, q: params.q, ...(origin ? { lat: origin.latitude, lng: origin.longitude } : {}) }).catch(() => ({ results: [] })),
@@ -42,8 +47,12 @@ export default async function FindConsultantPage({ searchParams }: { searchParam
   return (
     <div className="mx-auto max-w-5xl">
       <PageHeader
-        title="Find a Consultant"
-        description="Book doctors, lawyers, CAs, IT experts, tutors, salons and home-service experts near you — in person, by video, by phone or at home."
+        title={services ? "Book a consultant or service" : "Find a Consultant"}
+        description={
+          services
+            ? "Book doctors, lawyers, CAs, tutors, salons, repairs, printing, tent houses and event planners near you — at the shop, by video, by phone or at home."
+            : "Book doctors, lawyers, CAs, IT experts, tutors, salons and home-service experts near you — in person, by video, by phone or at home."
+        }
         action={
           user ? (
             <Link href="/consult/bookings" className="inline-flex min-h-11 items-center rounded-lg border border-cream-200 bg-white px-4 text-sm font-bold text-ink-800">

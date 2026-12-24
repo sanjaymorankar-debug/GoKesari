@@ -11420,6 +11420,7 @@ export const FEATURE_FLAG_KEYS = [
   // Hindi, Marathi and Roman-letter words) and the section bar on grocery / supermarket shop pages.
   "grocery_sections_enabled",
   "shop_order_choice_enabled",
+  "service_booking_enabled",
 ] as const;
 export type FeatureFlagKey = (typeof FEATURE_FLAG_KEYS)[number];
 
