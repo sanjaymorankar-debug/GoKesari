@@ -1849,6 +1849,13 @@
       "when": 1794922300000,
       "tag": "0264_service_booking",
       "breakpoints": true
+    },
+    {
+      "idx": 265,
+      "version": "7",
+      "when": 1794922400000,
+      "tag": "0265_close_old_orders",
+      "breakpoints": true
     }
   ]
 }

@@ -111,7 +111,8 @@ export type FeatureFlagKey =
   | "shop_order_board_enabled"
   | "grocery_sections_enabled"
   | "shop_order_choice_enabled"
-  | "service_booking_enabled";
+  | "service_booking_enabled"
+  | "close_old_orders_enabled";
 
 interface FlagValue {
   enabled: boolean;
