@@ -391,6 +391,28 @@ export const FOOD_SHOP_TYPE_KEYS: readonly BuiltInShopTypeKey[] = [
   "CAFE",
 ];
 
+/**
+ * Grocery and daily-need shop types (testers' list 24-Dec-2026): their
+ * products get a one-tap "Add to monthly wishlist" on the product card.
+ */
+export const DAILY_NEED_SHOP_TYPE_KEYS: readonly BuiltInShopTypeKey[] = [
+  "GROCERY_KIRANA",
+  "SUPERMARKET",
+  "CONVENIENCE_STORE",
+  "FRUIT_VEGETABLE",
+  "DAIRY",
+  "BAKERY",
+  "MEAT_SHOP",
+  "POULTRY_SUPPLY",
+  "GENERAL_TRADING",
+  "WHOLESALE_STORE",
+];
+
+/** True for a grocery / daily-need department (a product category's shop type). */
+export function isDailyNeedDepartment(department: string | null | undefined): boolean {
+  return department != null && (DAILY_NEED_SHOP_TYPE_KEYS as readonly string[]).includes(department);
+}
+
 /** Practices and offices that offer services rather than goods — no delivery, "practice" wording. */
 export const PROFESSIONAL_SHOP_TYPE_KEYS: readonly ShopTypeKey[] = [
   "PROFESSIONAL_OFFICE",

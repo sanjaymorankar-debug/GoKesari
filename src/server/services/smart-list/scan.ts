@@ -19,6 +19,7 @@ import { z } from "zod";
 import { validationFailed } from "@/lib/errors";
 import { type BaseUnit, parseQuantity, unitFromWord } from "@/lib/qty-words";
 import { LANGUAGE_NAMES, type ScannedLine } from "@/lib/smart-list";
+import { splitListText } from "@/lib/smart-list-text";
 import { runAi } from "@/server/ai/provider";
 import { db } from "@/server/db";
 import { shoppingListScanPages, shoppingListScans } from "@/server/db/schema";
@@ -174,43 +175,127 @@ export async function scanShoppingList(userId: string, files: { bytes: Buffer; c
     reason = "NOT_A_LIST";
   }
 
+  const scanId = await storeScan(userId, pages, {
+    status,
+    languages: out?.languages ?? [],
+    handwritten: out?.handwritten ?? null,
+    unreadableReason: reason,
+    lines,
+    photoRetentionDays: rule.photoRetentionDays,
+  });
+
+  return { scanId, status, unreadableReason: reason, languages: out?.languages ?? [], handwritten: out?.handwritten ?? null, isBill: out?.is_bill ?? false, lines };
+}
+
+/** Stores a scan (lines + private page photos) and returns its id. */
+async function storeScan(
+  userId: string,
+  pages: { webp: Buffer }[],
+  scan: { status: ScanResult["status"]; languages: string[]; handwritten: boolean | null; unreadableReason: string | null; lines: ScannedLine[]; photoRetentionDays: number },
+): Promise<string> {
   const blobs = await Promise.all(pages.map((p) => putBlob(p.webp, "webp")));
-  let scanId: string;
   try {
-    scanId = await db.transaction(async (tx) => {
-      const [scan] = await tx
+    return await db.transaction(async (tx) => {
+      const [row] = await tx
         .insert(shoppingListScans)
         .values({
           userId,
-          status,
-          languages: out?.languages ?? [],
-          handwritten: out?.handwritten ?? null,
-          unreadableReason: reason,
+          status: scan.status,
+          languages: scan.languages,
+          handwritten: scan.handwritten,
+          unreadableReason: scan.unreadableReason,
           pageCount: pages.length,
-          lineCount: lines.length,
-          lines: JSON.stringify(lines),
-          photosExpireAt: new Date(Date.now() + rule.photoRetentionDays * 86_400_000),
+          lineCount: scan.lines.length,
+          lines: JSON.stringify(scan.lines),
+          photosExpireAt: new Date(Date.now() + scan.photoRetentionDays * 86_400_000),
         })
         .returning({ id: shoppingListScans.id });
-      await tx.insert(shoppingListScanPages).values(
-        blobs.map((b, i) => ({
-          scanId: scan.id,
-          pageNo: i + 1,
-          contentType: "image/webp",
-          sizeBytes: pages[i].webp.length,
-          storage: b.storage,
-          storageKey: b.storageKey,
-          data: b.data,
-        })),
-      );
-      return scan.id;
+      if (blobs.length) {
+        await tx.insert(shoppingListScanPages).values(
+          blobs.map((b, i) => ({
+            scanId: row.id,
+            pageNo: i + 1,
+            contentType: "image/webp",
+            sizeBytes: pages[i].webp.length,
+            storage: b.storage,
+            storageKey: b.storageKey,
+            data: b.data,
+          })),
+        );
+      }
+      return row.id;
     });
   } catch (e) {
     await discardBlobs(blobs);
     throw e;
   }
+}
 
-  return { scanId, status, unreadableReason: reason, languages: out?.languages ?? [], handwritten: out?.handwritten ?? null, isBill: out?.is_bill ?? false, lines };
+/** Latin letters only → English; Devanagari → the app language when it is hi/mr (else Marathi); otherwise unknown. */
+function lineLanguage(text: string, appLang: string): string {
+  if (/\p{Script=Devanagari}/u.test(text)) return appLang === "hi" ? "hi" : "mr";
+  if (/\p{Script=Gujarati}/u.test(text)) return "gu";
+  return "en";
+}
+
+/**
+ * A list as text, without the AI reader (24-Dec-2026): typed by the customer,
+ * or read from the photo by the customer's own phone (tesseract.js in the
+ * browser, printed English reads best). Same lines, quantities and catalogue
+ * match as a photo read by the AI; the photos, when sent, are kept like
+ * theirs. `readConfidence` is the phone's OCR confidence, or 100 for typing.
+ */
+export async function scanShoppingListText(
+  userId: string,
+  input: { text: string; source: "typed" | "device"; readConfidence?: number | null; files?: { bytes: Buffer; contentType: string }[] },
+  targetLang: string,
+): Promise<ScanResult> {
+  await requireFeature(SCAN_FLAG);
+  const rule = await getRule("smartShopping");
+  const files = input.files ?? [];
+  if (files.length > rule.maxPagesPerScan) throw validationFailed(`At most ${rule.maxPagesPerScan} pages per list.`);
+  for (const f of files) {
+    if (f.contentType && !ACCEPTED.has(f.contentType.toLowerCase())) throw validationFailed("Upload a JPG, PNG, WebP or HEIC photo.");
+  }
+  const pages: { webp: Buffer; jpeg: Buffer }[] = [];
+  for (const f of files) pages.push(await preparePage(f.bytes, rule.maxUploadMb * 1_048_576));
+
+  const read = input.source === "typed" ? 100 : Math.max(0, Math.min(100, Math.round(input.readConfidence ?? 60)));
+  const items = splitListText(input.text);
+  if (items.length === 0 && input.source === "typed") throw validationFailed("Type at least one item, one per line.");
+  const lines: ScannedLine[] = await Promise.all(
+    items.map(async (item) => {
+      const q = quantityOf({ raw: item.raw, quantity: null, unit: null });
+      const candidates = await matchProducts({ nameEn: item.name, nameLocal: item.name, raw: item.raw, brand: null });
+      const best = candidates[0] ?? null;
+      return {
+        raw: item.raw,
+        language: lineLanguage(item.raw, targetLang),
+        nameEn: item.name,
+        nameLocal: item.name,
+        brand: null,
+        quantityAmount: q.amount,
+        quantityUnit: q.unit,
+        quantityDisplay: q.display,
+        readConfidence: read,
+        productId: best?.productId ?? null,
+        matchConfidence: best ? Math.min(read, best.score) : 0,
+        candidates,
+      } satisfies ScannedLine;
+    }),
+  );
+  const status: ScanResult["status"] = lines.length > 0 ? "READ" : "UNREADABLE";
+  const reason = lines.length > 0 ? null : "EMPTY";
+  const languages = [...new Set(lines.map((l) => l.language))];
+  const scanId = await storeScan(userId, pages, {
+    status,
+    languages,
+    handwritten: input.source === "typed" ? null : false,
+    unreadableReason: reason,
+    lines,
+    photoRetentionDays: rule.photoRetentionDays,
+  });
+  return { scanId, status, unreadableReason: reason, languages, handwritten: null, isBill: false, lines };
 }
 
 /** A scan's lines and page count, for its owner. */
