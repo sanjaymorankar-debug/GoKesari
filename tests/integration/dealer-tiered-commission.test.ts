@@ -806,6 +806,17 @@ describe("owner, 20 Nov 2026: team leads add agents, the main dealer promotes (D
     await expect(leadAddsAgent(leadUser, { employeeId: "r-07", name: "Again" })).rejects.toThrow(/already have an employee/);
   });
 
+  it("QA D-154: a team lead whose place is inactive hears why (not 'only a member of a dealer team')", async () => {
+    const dealer = await newDealer();
+    const lead = await member(dealer.id, "Ramesh", "TEAM_LEAD");
+    const leadUser = await signIn(lead);
+    await db.update(dealerSalespeople).set({ status: "INACTIVE" }).where(eq(dealerSalespeople.id, lead.id));
+    await expect(leadAddsAgent(leadUser, { employeeId: "R-08", name: "Mahesh" })).rejects.toThrow("Your place in the team is not active.");
+    // Someone with no place in any team still gets the old answer.
+    await expect(leadAddsAgent({ id: (await createUser({ role: "DEALER" })).id, role: "DEALER" }, { employeeId: "R-09", name: "Nobody" })).rejects.toThrow(/Only a member of a dealer team/);
+    expect(await db.select().from(dealerSalespeople).where(eq(dealerSalespeople.employeeId, "R-08"))).toHaveLength(0);
+  });
+
   it("the main dealer promotes an agent who meets the rule; earlier is refused (an admin's override); not another dealer's agent", async () => {
     await tiered({ promotionMinShops: 1, promotionMinAgents: 0 });
     const dealer = await newDealer();

@@ -420,7 +420,7 @@ export function SearchBox({
           {voiceError && !listening ? <p className="px-3 py-2 text-sm text-ink-700">{tr(HOME.voiceFailed, lang)}</p> : null}
           {typed.length === 0 && recent.length > 0 ? (
             <div className="flex justify-end px-3">
-              <button type="button" onClick={clearRecent} className="min-h-9 text-xs font-semibold text-kesari-700 hover:underline">
+              <button type="button" onClick={clearRecent} className="min-h-11 text-xs font-semibold text-kesari-700 hover:underline">
                 {tr(HOME.clear, lang)}
               </button>
             </div>

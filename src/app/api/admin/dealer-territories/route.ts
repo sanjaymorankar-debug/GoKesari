@@ -33,8 +33,9 @@ export const dynamic = "force-dynamic";
 
 const id = z.string().uuid();
 const reason = z.string().max(500);
-const pincodes = z.array(z.string().max(10)).max(500);
-const fee = z.number().int().min(100).max(1_000_000_000);
+// D-155: loose limits here so the service gives its own clear messages (at most 500 pincodes, fee at least ₹1).
+const pincodes = z.array(z.string().max(10)).max(5000);
+const fee = z.number().int().min(0).max(1_000_000_000);
 const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("create"), dealerId: id, name: z.string().max(120), pincodes, feePaise: fee }),
   z.object({ action: z.literal("pincodes"), territoryId: id, add: pincodes, remove: pincodes, reason }),

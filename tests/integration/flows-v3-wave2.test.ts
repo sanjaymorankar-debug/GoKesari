@@ -504,6 +504,17 @@ describe("F13 product and inventory setup (flow_f13)", () => {
     expect(rows.find((r) => r.productId === s.b.id)).toMatchObject({ onlineStock: 100, stockPending: false });
   });
 
+  it("QA D-178: picking reports how many items went live at once (MRP price + starting stock), for step 3's summary", async () => {
+    const s = await shopAndMaster();
+    await db.update(products).set({ mrpPaise: 6_000 }).where(eq(products.id, s.b.id));
+    await chooseCategories(s.shop.id, [s.category.id], actorOf(s.owner));
+    // Off: listed as Needs Stock, nothing live.
+    expect(await addPickedProducts(s.shop.id, [s.a.id], actorOf(s.owner))).toMatchObject({ added: 1, liveNow: 0 });
+    // On: the item with an MRP starts at stock 100 and its MRP price — live at once, and counted.
+    await setFlag("flow_f13", true);
+    expect(await addPickedProducts(s.shop.id, [s.b.id], actorOf(s.owner))).toMatchObject({ added: 1, liveNow: 1 });
+  });
+
   it("exact name match: on → the owner chooses (use existing / add new); off → reused silently", async () => {
     const s = await shopAndMaster();
     const input = { shopId: s.shop.id, categoryId: s.category.id, name: "Cow Milk", unit: "L", askOnExactMatch: true };

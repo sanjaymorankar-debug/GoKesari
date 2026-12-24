@@ -35,6 +35,7 @@ import {
   dealers,
   financialAdjustments,
   orderFinancials,
+  paymentIntents,
   shopProducts,
   shops,
   users,
@@ -375,18 +376,30 @@ export function canPayNow(t: Pick<DealerExclusiveTerritory, "status" | "paidUnti
 }
 
 /** The dealer pays the fee online: a gateway checkout; the territory is paid up only when the signed webhook confirms it. */
+/** Payment key of a territory fee: the first attempt keeps the old key; every ended (failed / expired) attempt adds one (D-158). */
+export function territoryFeeIntentKey(feeId: string, endedAttempts: number): string {
+  return endedAttempts > 0 ? `territory-fee:${feeId}:${endedAttempts + 1}` : `territory-fee:${feeId}`;
+}
+
 export async function payTerritoryFeeOnline(territoryId: string, actor: Actor) {
   await requireOn();
   const territory = await ownTerritory(territoryId, actor);
+  // D-156: a cancel releases every pincode, so say "cancelled" before looking at the pincodes.
+  if (territory.status === "CANCELLED") throw conflict("This territory is cancelled.");
   const [{ n: heldNow }] = await db.select({ n: sql<number>`count(*)::int` }).from(dealerTerritoryPincodes).where(and(eq(dealerTerritoryPincodes.territoryId, territoryId), isNull(dealerTerritoryPincodes.releasedAt)));
   if (heldNow === 0) throw conflict("This territory's pincodes were released after the grace period; ask GoKesari to give it again.");
-  if (!canPayNow(territory)) throw conflict(territory.status === "CANCELLED" ? "This territory is cancelled." : `The renewal can be paid from ${RENEWAL_WINDOW_DAYS} days before the paid-up date.`);
+  if (!canPayNow(territory)) throw conflict(`The renewal can be paid from ${RENEWAL_WINDOW_DAYS} days before the paid-up date.`);
   const fee = await db.transaction(async (tx) => {
     const [locked] = await tx.select().from(dealerExclusiveTerritories).where(eq(dealerExclusiveTerritories.id, territoryId)).for("update");
     return ensureOpenFee(tx, locked);
   });
   const [u] = await db.select({ name: users.name, email: users.email, phone: users.phone }).from(users).where(eq(users.id, actor.id));
   const { createPaymentIntent } = await import("@/server/payments/intents");
+  // D-158: an attempt that failed or expired is not reopened — each ended attempt moves the key on.
+  const [{ n: endedAttempts }] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(paymentIntents)
+    .where(and(eq(paymentIntents.purpose, "TERRITORY_FEE"), eq(paymentIntents.referenceId, fee.id), inArray(paymentIntents.status, ["FAILED", "EXPIRED"])));
   const created = await createPaymentIntent({
     purpose: "TERRITORY_FEE",
     referenceId: fee.id,
@@ -394,7 +407,7 @@ export async function payTerritoryFeeOnline(territoryId: string, actor: Actor) {
     amountPaise: fee.amountPaise,
     customer: { id: actor.id, name: u?.name ?? null, email: u?.email ?? null, phone: u?.phone ?? null },
     description: `GoKesari territory fee — ${territory.name}`,
-    idempotencyKey: `territory-fee:${fee.id}`,
+    idempotencyKey: territoryFeeIntentKey(fee.id, endedAttempts),
     mode: "CHECKOUT",
     returnPath: "/dealer",
   });

@@ -169,7 +169,7 @@ export function AccountDropdown({ lang, user, roles, balancePaise, extraLinks, p
               <span className="block truncate text-xs text-ink-600">{user.email}</span>
             </span>
             {balancePaise !== null ? (
-              <Link href="/wallet" className="flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-kesari-50 px-3 text-sm font-bold tabular-nums text-kesari-800 hover:bg-kesari-100">
+              <Link href="/wallet" className="flex h-11 shrink-0 items-center gap-1.5 rounded-xl bg-kesari-50 px-3 text-sm font-bold tabular-nums text-kesari-800 hover:bg-kesari-100">
                 <Icon name="wallet" size={16} />
                 {formatRupees(balancePaise)}
               </Link>
@@ -197,7 +197,7 @@ export function AccountDropdown({ lang, user, roles, balancePaise, extraLinks, p
                 <ul>
                   {g.links.map((l) => (
                     <li key={`${g.key}-${l.href}-${l.label}`}>
-                      <Link href={l.href} className="flex min-h-10 items-center rounded-lg px-2 text-sm text-ink-800 hover:bg-cream-100">
+                      <Link href={l.href} className="flex min-h-11 items-center rounded-lg px-2 text-sm text-ink-800 hover:bg-cream-100">
                         {l.label}
                       </Link>
                     </li>
@@ -210,7 +210,7 @@ export function AccountDropdown({ lang, user, roles, balancePaise, extraLinks, p
             <ul className="mt-2 border-t border-cream-200 pt-2">
               {extraLinks.map((l) => (
                 <li key={l.href}>
-                  <Link href={l.href} className="flex min-h-10 items-center rounded-lg px-2 text-sm text-ink-800 hover:bg-cream-100">
+                  <Link href={l.href} className="flex min-h-11 items-center rounded-lg px-2 text-sm text-ink-800 hover:bg-cream-100">
                     {EXTRA_LINK_LABELS[l.href] ? tr(EXTRA_LINK_LABELS[l.href], lang) : l.label}
                   </Link>
                 </li>

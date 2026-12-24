@@ -9,7 +9,8 @@ import { getBoardLang } from "@/server/board-lang";
 import { activeShop } from "@/server/active-shop";
 import { getCurrentUser } from "@/server/authz/guards";
 import { getRule } from "@/server/services/settings";
-import { can, PERMISSIONS } from "@/server/authz/permissions";
+import { PERMISSIONS } from "@/server/authz/permissions";
+import { requireSellerPagePermission } from "@/server/authz/seller-page";
 import {
   getShopPendingPayable,
   listOrderFinancialsForShop,
@@ -83,7 +84,8 @@ const T = {
 export default async function ShopFinancePage() {
   const user = await getCurrentUser();
   if (!user) redirect("/signin");
-  if (!can(user.role, PERMISSIONS.SETTLEMENT_VIEW_OWN)) redirect("/");
+  // D-130: an owner acting in another role is told why and offered the switch, not sent home.
+  await requireSellerPagePermission(user, PERMISSIONS.SETTLEMENT_VIEW_OWN, "/shop/finance");
 
   const shops = await listShopsForOwner(user.id);
   if (shops.length === 0) redirect("/shop");

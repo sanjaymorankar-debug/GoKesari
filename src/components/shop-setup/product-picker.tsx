@@ -110,8 +110,10 @@ export function ProductPicker({
     setBusy(true);
     setError(null);
     try {
-      await postJson(`/api/shops/${shopId}/product-setup/products`, "POST", { productIds: [...selected] });
-      router.push(nextHref);
+      const added = await postJson<{ liveNow?: number }>(`/api/shops/${shopId}/product-setup/products`, "POST", { productIds: [...selected] });
+      // QA D-178: step 3's summary also counts the items that went live at once.
+      const liveNow = added?.liveNow ?? 0;
+      router.push(liveNow > 0 ? `${nextHref}${nextHref.includes("?") ? "&" : "?"}liveNow=${liveNow}` : nextHref);
       router.refresh();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Something went wrong.");
