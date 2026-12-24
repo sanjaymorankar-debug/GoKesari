@@ -231,7 +231,7 @@ manual("TC-SMART-004", "Scan a two-page handwritten Marathi list: items, quantit
 manual("TC-SMART-005", "Unreadable list photo is explained with a Retake button, never an empty wishlist", "added 23-Nov-2026 for manual testing; not automated yet");
 manual("TC-SMART-006", "A shop bill gives product names only, never amounts as quantities", "added 23-Nov-2026 for manual testing; not automated yet");
 manual("TC-SMART-007", "Scan upload checks: no photo, too many pages, wrong type, empty, broken, oversize, rate limit", "added 23-Nov-2026 for manual testing; not automated yet");
-manual("TC-SMART-008", "AI not available: the scan page says so and the scan API answers 409", "added 23-Nov-2026 for manual testing; not automated yet");
+manual("TC-SMART-008", "AI not available: the phone reads the photo or the customer types the list; a photo-only API call answers 409", "added 23-Nov-2026 for manual testing; not automated yet");
 manual("TC-SMART-009", "Review screen: low-confidence and unmatched rows highlighted; change product, quantity and unit; add and remove rows", "added 23-Nov-2026 for manual testing; not automated yet");
 manual("TC-SMART-010", "Save a wishlist with a name or the default name and find it under My wishlists", "added 23-Nov-2026 for manual testing; not automated yet");
 manual("TC-SMART-011", "Wishlist save and edit limits", "added 23-Nov-2026 for manual testing; not automated yet");

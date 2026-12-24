@@ -20555,14 +20555,14 @@
   "id": "TC-SMART-008",
   "module": "Smart shopping",
   "features": "SMART-02, SMART-06",
-  "title": "AI not available: the scan page says so and the scan API answers 409",
+  "title": "AI not available: the phone reads the photo or the customer types the list; a photo-only API call answers 409",
   "type": "Negative",
   "priority": "P1",
   "role": "Customer",
   "method": "UI+API",
   "preconditions": "Flag `smart_list_scan_enabled` ON. ANTHROPIC_API_KEY not set (staging today) or rule smartShopping.aiProvider = off.",
   "steps": "1. Open /wishlist/scan\n2. POST /api/smart-list/scans with one valid JPG",
-  "expected": "The page shows “Reading photos is not available right now. Please try again later.” instead of the camera buttons, and the line “Your list photos are stored privately and deleted automatically after 30 days. They are read by an AI service only to make your list.” The API answers 409 CONFLICT “Reading photos is not available right now. Please type your list instead.” (reason AI_UNAVAILABLE); no scan row or photo is stored.",
+  "expected": "(Changed 24-Dec-2026.) The page still shows Take photo, From gallery and Type my list, with the note that the phone reads the photo itself (printed English reads best) and the line “… Without the AI reader, your phone reads them itself.” A photo is read on the phone and sent as text (source device); a typed list (source typed) opens the review screen with its lines matched to products. A POST with photos and no text still answers 409 CONFLICT “Reading photos is not available right now. Please type your list instead.” (reason AI_UNAVAILABLE); no scan row or photo is stored.",
   "source": "Added 23-Nov-2026: feature on staging after the 08-Nov plan (test scenario TS-SMART-03; docs/testing/manual/README.md)"
  },
  {
