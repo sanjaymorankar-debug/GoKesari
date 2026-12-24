@@ -32,6 +32,31 @@ export interface PackOption extends PackSize {
   /** The selling price; null = not priced yet (shown, not orderable). */
   pricePaise: number | null;
   inStock: boolean;
+  /**
+   * Which of the listing's photos (1 = the first) shows while this pack is picked (owner, 24-Dec-2026:
+   * the 500 g jar's photo for 500 g, the 100 g pouch for 100 g). Absent = the listing's main photo.
+   */
+  photo?: number;
+  /** That photo's address, filled in by the server for customers; never stored. */
+  imageUrl?: string | null;
+}
+
+/** The highest photo number a pack may point at (a listing shows up to 5 photos; room to grow). */
+export const MAX_PACK_PHOTO = 10;
+
+/** A stored or submitted photo number, if it is a valid one. */
+export function packPhotoOf(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= MAX_PACK_PHOTO ? value : undefined;
+}
+
+/**
+ * A pack of a bulk-upload cell may end with its photo: "500 g @ 1300 MRP 1300 photo 2".
+ * Returns the text without it, and the photo number.
+ */
+function splitPackPhoto(part: string): { text: string; photo?: number } {
+  const m = part.match(/^(.*?)\s*(?:photo|pic|image|img)\s*(?:no\.?\s*)?#?\s*(\d{1,2})\s*$/i);
+  const photo = m ? packPhotoOf(Number(m[2])) : undefined;
+  return m && photo ? { text: m[1], photo } : { text: part };
 }
 
 /** The standard food packs (owner, 02-Dec-2026). */
@@ -104,7 +129,7 @@ export function packSizeOf(amount: number, unit: PackUnit = "g"): PackSize {
 }
 
 /** One pack of a "Pack Size" cell: its size, and its price and MRP when the cell gives them. */
-export type PackListItem = PackSize & { pricePaise?: number; mrpPaise?: number };
+export type PackListItem = PackSize & { pricePaise?: number; mrpPaise?: number; photo?: number };
 
 const toPaise = (text: string): number | null => {
   const paise = Math.round(Number(text) * 100);
@@ -122,7 +147,8 @@ export function parsePackList(text: string | null | undefined): PackListItem[] |
   const parts = text.split(/[,/|;]| and |\+/i).map((p) => p.trim()).filter(Boolean);
   if (parts.length < 2 || parts.length > MAX_PACKS) return null;
   const out: PackListItem[] = [];
-  for (const part of parts) {
+  for (const raw of parts) {
+    const { text: part, photo } = splitPackPhoto(raw);
     const m = part.match(/^([^@]+?)(?:\s*@\s*(?:₹|rs\.?)?\s*(\d+(?:\.\d{1,2})?)(?:\s*mrp\s*(?:₹|rs\.?)?\s*(\d+(?:\.\d{1,2})?))?)?$/i);
     const size = m && parsePackSize(m[1]);
     if (!m || !size || (out[0] && (out[0].unit ?? "g") !== (size.unit ?? "g"))) return null;
@@ -130,7 +156,7 @@ export function parsePackList(text: string | null | undefined): PackListItem[] |
     const price = m[2] ? toPaise(m[2]) : undefined;
     const mrp = m[3] ? toPaise(m[3]) : undefined;
     if (price === null || mrp === null) return null;
-    out.push({ ...size, ...(price ? { pricePaise: price } : {}), ...(mrp ? { mrpPaise: mrp } : {}) });
+    out.push({ ...size, ...(price ? { pricePaise: price } : {}), ...(mrp ? { mrpPaise: mrp } : {}), ...(photo ? { photo } : {}) });
   }
   return out.length < 2 ? null : out.sort((a, b) => a.grams - b.grams);
 }
@@ -145,7 +171,8 @@ export function parseOptionList(text: string | null | undefined): PackListItem[]
   const parts = text.split(/[,|;]/).map((p) => p.trim()).filter(Boolean);
   if (parts.length < 2 || parts.length > MAX_PACKS) return null;
   const out: PackListItem[] = [];
-  for (const part of parts) {
+  for (const raw of parts) {
+    const { text: part, photo } = splitPackPhoto(raw);
     const m = part.match(/^([^@]+?)(?:\s*@\s*(?:₹|rs\.?)?\s*(\d+(?:\.\d{1,2})?)(?:\s*mrp\s*(?:₹|rs\.?)?\s*(\d+(?:\.\d{1,2})?))?)?$/i);
     const label = m && optionLabel(m[1]);
     if (!m || !label) return null;
@@ -154,7 +181,7 @@ export function parseOptionList(text: string | null | undefined): PackListItem[]
     const price = m[2] ? toPaise(m[2]) : undefined;
     const mrp = m[3] ? toPaise(m[3]) : undefined;
     if (price === null || mrp === null) return null;
-    out.push({ ...option, ...(price ? { pricePaise: price } : {}), ...(mrp ? { mrpPaise: mrp } : {}) });
+    out.push({ ...option, ...(price ? { pricePaise: price } : {}), ...(mrp ? { mrpPaise: mrp } : {}), ...(photo ? { photo } : {}) });
   }
   return out.length < 2 ? null : out;
 }
@@ -193,6 +220,7 @@ export function normalisePacks(raw: unknown): PackOption[] | null {
       pricePaise: price,
       ...(typeof o.mrpPaise === "number" && Number.isInteger(o.mrpPaise) && o.mrpPaise > 0 ? { mrpPaise: o.mrpPaise } : {}),
       inStock: o.inStock !== false,
+      ...(packPhotoOf(o.photo) ? { photo: packPhotoOf(o.photo) } : {}),
     });
   }
   return out.length ? out.sort((a, b) => a.grams - b.grams) : null;

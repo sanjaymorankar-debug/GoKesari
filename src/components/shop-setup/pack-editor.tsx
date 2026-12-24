@@ -4,6 +4,7 @@
  * docs/food-pack-sizes-2026-12: a food listing's packs on My products — tick the sizes sold
  * (250 g / 500 g / 1 kg), type each pack's price (blank = "Price coming soon" for customers)
  * and switch each pack In stock / Out of stock. Saved on its own (PUT …/listings/packs).
+ * Each pack may name the photo customers see while it is picked (owner, 24-Dec-2026).
  */
 import { useState } from "react";
 
@@ -19,7 +20,12 @@ interface PackDraft {
   price: string;
   mrp: string;
   inStock: boolean;
+  /** The listing photo shown for this pack (1 = first); 0 = the main photo. */
+  photo: number;
 }
+
+/** Photo numbers offered per pack: a listing shows up to 5 photos. */
+const PHOTO_CHOICES = [1, 2, 3, 4, 5];
 
 const rupeesText = (paise: number | null | undefined) => (paise != null ? (paise / 100).toFixed(2).replace(/\.00$/, "") : "");
 
@@ -39,6 +45,7 @@ function draftsOf(packs: PackOption[] | null): PackDraft[] {
       price: rupeesText(p?.pricePaise),
       mrp: rupeesText(p?.mrpPaise),
       inStock: p?.inStock ?? true,
+      photo: p?.photo ?? 0,
     };
   });
 }
@@ -95,6 +102,7 @@ export function PackEditor({
               mrpPaise: d.mrp.trim() === "" ? null : Math.round(Number(d.mrp) * 100),
               pricePaise: d.price.trim() === "" ? null : Math.round(Number(d.price) * 100),
               inStock: d.inStock,
+              photo: d.photo || null,
             }))
           : null,
       });
@@ -111,7 +119,7 @@ export function PackEditor({
       <p className="mb-2 text-sm font-semibold text-ink-900">Pack sizes — price and stock for each</p>
       <div className="space-y-2">
         {drafts.map((d) => (
-          <div key={d.grams} className="grid grid-cols-2 sm:grid-cols-[6.5rem_minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2" data-testid="pack-editor-row" data-pack-grams={d.grams}>
+          <div key={d.grams} className="grid grid-cols-2 sm:grid-cols-[6.5rem_minmax(0,1fr)_minmax(0,1fr)_auto_auto] items-center gap-2" data-testid="pack-editor-row" data-pack-grams={d.grams}>
             <label className="flex min-h-11 items-center gap-2 text-sm font-medium text-ink-900">
               <input type="checkbox" className="size-5 accent-kesari-600" checked={d.on} onChange={(e) => change(d.grams, { on: e.target.checked })} />
               {d.label}
@@ -157,6 +165,24 @@ export function PackEditor({
             >
               {d.inStock ? "In stock" : "Out of stock"}
             </button>
+            <label className="flex min-h-11 items-center gap-1 text-xs text-ink-700">
+              Photo
+              <select
+                disabled={!d.on}
+                value={d.photo}
+                aria-label={`Photo shown for ${d.label} of ${row.name}`}
+                onChange={(e) => change(d.grams, { photo: Number(e.target.value) })}
+                className="h-11 rounded-lg border-[1.5px] border-slate-400 bg-white px-2 text-sm disabled:bg-slate-50"
+                data-testid="pack-editor-photo"
+              >
+                <option value={0}>Main</option>
+                {PHOTO_CHOICES.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
         ))}
       </div>
