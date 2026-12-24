@@ -21,6 +21,8 @@ export const GET = route(async () => {
 
 export const PUT = route(async (request: NextRequest) => {
   const user = await requireUser();
+  // D-183: refused before the body is read (403, not 422, for a customer or shop owner).
+  if (user.role !== "ADMIN") throw forbidden("Only an admin can set a Regional Admin's regions.");
   const body = await parseBody(request, z.object({ userId: z.string().uuid(), codes: z.array(z.string().trim().max(24)).max(100) }));
   const codes = await setRegionScope({ id: user.id, role: user.role }, body.userId, body.codes);
   return ok({ userId: body.userId, codes });

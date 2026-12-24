@@ -85,9 +85,12 @@ export function StockEditor({
   needsHref,
   productsHref,
   mrpOptional = false,
+  alreadyLive = 0,
 }: {
   /** docs/ux-audit-2026-11 (B): the MRP may be left empty (it goes to the admin MRP queue). */
   mrpOptional?: boolean;
+  /** QA D-178: items the add step made live at once (not in `rows`), counted in the setup summary. */
+  alreadyLive?: number;
   shopId: string;
   rows: ListingRow[];
   mode: "setup" | "manage";
@@ -454,7 +457,7 @@ export function StockEditor({
   }
 
   if (result && !error) {
-    return <ResultSummary live={result.live} needs={result.needsStockOrPrice} outOfStock={result.outOfStock} needsHref={needsHref} productsHref={productsHref} />;
+    return <ResultSummary live={result.live + (mode === "setup" ? alreadyLive : 0)} needs={result.needsStockOrPrice} outOfStock={result.outOfStock} needsHref={needsHref} productsHref={productsHref} />;
   }
 
   const allOnPage = pageRows.length > 0 && pageRows.every((r) => selected.has(r.shopProductId));

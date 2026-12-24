@@ -2089,6 +2089,9 @@ export async function listOrdersForMonitoring(filters: {
   shopId?: string;
   dateFrom?: string;
   dateTo?: string;
+  /** QA D-141: rows to skip and to return (default: the first 100). */
+  offset?: number;
+  limit?: number;
 }): Promise<MonitoredOrder[]> {
   const conditions = [];
 
@@ -2133,8 +2136,9 @@ export async function listOrdersForMonitoring(filters: {
     .leftJoin(deliveryPartners, eq(deliveryOrders.deliveryPartnerId, deliveryPartners.id))
     .leftJoin(riderUser, eq(deliveryPartners.userId, riderUser.id))
     .where(conditions.length > 0 ? and(...conditions) : undefined)
-    .orderBy(desc(orders.createdAt))
-    .limit(100);
+    .orderBy(desc(orders.createdAt), desc(orders.id))
+    .limit(Math.min(Math.max(Math.floor(filters.limit ?? 100), 1), 500))
+    .offset(Math.max(Math.floor(filters.offset ?? 0), 0));
 }
 
 export function orderStatusOptions(): Array<{ value: string; label: string }> {

@@ -3,14 +3,16 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, useTransition } from "react";
 
+import { Icon } from "@/components/board/icons";
 import { SHOP_SORTS, type ShopSort } from "@/lib/shop-sort";
 
 /** The select keeps its native arrow; the same look as the search box beside it. */
+// QA D-177: every control at least 44 px tall (UX audit D-6).
 const fieldClass =
-  "rounded-lg border border-cream-200 bg-white px-3 py-2 text-sm text-ink-900 focus:border-kesari-500 focus:outline-none";
+  "min-h-11 rounded-lg border border-cream-200 bg-white px-3 py-2 text-sm text-ink-900 focus:border-kesari-500 focus:outline-none";
 
 const toggleClass = (active: boolean) =>
-  `tap-target whitespace-nowrap rounded-full border px-3.5 py-2 text-sm font-medium transition-colors [--tap-h:44px] ${
+  `tap-target inline-flex min-h-11 items-center whitespace-nowrap rounded-full border px-3.5 py-2 text-sm font-medium transition-colors [--tap-h:44px] ${
     active
       ? "border-kesari-500 bg-kesari-50 text-kesari-700"
       : "border-cream-200 bg-white text-ink-700 hover:bg-cream-100"
@@ -76,10 +78,7 @@ export function ShopFilters({
           set({ q: query.trim() || null });
         }}
       >
-        <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-500">
-          <circle cx="9" cy="9" r="5.5" stroke="currentColor" strokeWidth="1.6" />
-          <path d="M13.2 13.2 17 17" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
-        </svg>
+        <Icon name="search" size="xs" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-500" />
         <input
           type="search"
           value={query}

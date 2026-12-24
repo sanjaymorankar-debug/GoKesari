@@ -8,7 +8,8 @@ import { L, tr, type Text } from "@/lib/board/i18n";
 import { getBoardLang } from "@/server/board-lang";
 import { activeShop } from "@/server/active-shop";
 import { getCurrentUser } from "@/server/authz/guards";
-import { can, PERMISSIONS } from "@/server/authz/permissions";
+import { PERMISSIONS } from "@/server/authz/permissions";
+import { requireSellerPagePermission } from "@/server/authz/seller-page";
 import { getShopWalletView } from "@/server/services/shop-wallet";
 import { isFeatureEnabled } from "@/server/services/feature-flags";
 import { listShopsForOwner } from "@/server/services/shops";
@@ -76,7 +77,8 @@ const dateTime = (d: Date) =>
 export default async function ShopWalletPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/signin");
-  if (!can(user.role, PERMISSIONS.SETTLEMENT_VIEW_OWN)) redirect("/");
+  // D-130: an owner acting in another role is told why and offered the switch, not sent home.
+  await requireSellerPagePermission(user, PERMISSIONS.SETTLEMENT_VIEW_OWN, "/shop/wallet");
 
   const shops = await listShopsForOwner(user.id);
   if (shops.length === 0) redirect("/shop");
