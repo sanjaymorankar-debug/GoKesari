@@ -129,6 +129,25 @@ describe("food pack sizes", () => {
     expect(cart.groups[0].lines[0]).toMatchObject({ packKey: "500g", lineTotalPaise: 130000 });
   });
 
+  it("sells same-price items as one product with a fragrance choice (owner 24-Dec-2026)", async () => {
+    const owner = await createUser({ role: "SHOP_OWNER" });
+    const shop = await createShop(owner.id, { shopType: "GENERAL_TRADING", latitude: 0, longitude: 0 });
+    const category = await createCategory({ department: "GENERAL_TRADING", name: "Agarbatti" });
+    const sticks = await createProduct(category.id, { name: "Daily Use Agarbatti 500g" });
+    const sp = await createShopProduct(shop.id, sticks.id);
+    const opt = (grams: number, label: string, inStock = true) => ({ grams, unit: "opt" as const, label, pricePaise: 15000, mrpPaise: 15000, inStock });
+    await expect(setListingPacks(shop.id, sp.id, [opt(1, "Gulab"), { grams: 2, unit: "opt" as const, pricePaise: 15000, inStock: true }], owner)).rejects.toThrow(/name/);
+    await expect(setListingPacks(shop.id, sp.id, [opt(1, "Gulab"), opt(2, " gulab ")], owner)).rejects.toThrow(/twice/);
+    const packs = await setListingPacks(shop.id, sp.id, [opt(1, "Gulab"), opt(2, "Fruti Garden"), opt(3, "Fantsia", false)], owner);
+    expect(packs?.map((p) => p.key)).toEqual(["opt-gulab", "opt-fruti-garden", "opt-fantsia"]);
+    const { user } = await createUserWithWallet({ balancePaise: 500_000 });
+    await expect(addToCart(user.id, sp.id, 1, "opt-fantsia")).rejects.toThrow();
+    await addToCart(user.id, sp.id, 2, "opt-fruti-garden");
+    const { orders } = await checkout({ userId: user.id, addressId: await deliveryAddressId(user.id), requestId: `opt-${user.id}` });
+    const [item] = await db.select().from(orderItems).where(eq(orderItems.orderId, orders[0].id));
+    expect(item).toMatchObject({ productNameSnapshot: "Daily Use Agarbatti 500g (Fruti Garden)", unitPricePaise: 15000 });
+  });
+
   it("leaves ordinary listings as they were", async () => {
     const owner = await createUser({ role: "SHOP_OWNER" });
     const shop = await createShop(owner.id, { latitude: 0, longitude: 0 });

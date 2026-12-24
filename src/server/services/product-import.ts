@@ -34,7 +34,7 @@
  *  - Delete deactivates the listing (hidden, stock 0) — never a hard delete,
  *    never the master product.
  */
-import { normalisePacks, packSizeText, parsePackList, type PackOption } from "@/lib/pack-options";
+import { normalisePacks, packSizeText, rowPackList, type PackOption } from "@/lib/pack-options";
 import { applyListingPacks } from "./listing-packs";
 import { newListingStockDefaults } from "@/server/ux-audit/stock-defaults";
 import { createHash } from "node:crypto";
@@ -399,7 +399,7 @@ function planRow(f: ImportFields, mergedFields: ImportFields[], ctx: PlanContext
     messages.push("This product was removed from your shop earlier; it will be listed again.");
   }
   if (!f.sku) messages.push("No SKU: one will be generated (GK-…).");
-  const packList = parsePackList(f.packSize);
+  const packList = rowPackList(f.packSize, f.options);
   if (packList) messages.push(`Will be sold in packs: ${packList.map((p) => p.label).join(", ")}${packList.every((p) => p.pricePaise != null) ? "" : " (prices can be set later)"}.`);
   else if (q.last == null) messages.push("No quantity: the product is not orderable until stock is set.");
   return { ...base, matchType: res.product ? res.matchType : "NEW", plan: { ...plan, outcome: "create", currentQty: listing?.deleted ? listing.onlineStock : null }, status: "ready", sku: f.sku ?? null, messages };
@@ -1301,7 +1301,7 @@ async function applyPackRow(
   quantity: number | null,
   messages: string[],
 ): Promise<boolean> {
-  const list = parsePackList(f.packSize);
+  const list = rowPackList(f.packSize, f.options);
   if (!list) return false;
   const [current] = await tx.select({ packOptions: shopProducts.packOptions }).from(shopProducts).where(eq(shopProducts.id, listingId));
   const before = normalisePacks(current?.packOptions) ?? [];

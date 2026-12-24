@@ -9,7 +9,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 
 import { notFound, validationFailed } from "@/lib/errors";
-import { MAX_PACKS, packLabelFor, packSizeOf, packSummary, type PackOption, type PackUnit } from "@/lib/pack-options";
+import { MAX_PACKS, optionLabel, optionOf, packLabelFor, packSizeOf, packSummary, type PackOption, type PackUnit } from "@/lib/pack-options";
 import { MAX_PRICE_PAISE } from "@/lib/price-rules";
 import { db, type DbClient } from "@/server/db";
 import { shopProducts, shops } from "@/server/db/schema";
@@ -17,9 +17,11 @@ import { AUDIT_ACTIONS, recordAudit } from "./audit";
 import { assertCanManageShopCategories } from "./product-categories";
 
 export interface PackInput {
-  /** The size in `unit` (grams when it is left out). */
+  /** The size in `unit` (grams when it is left out); for a named option, its place in the list. */
   grams: number;
   unit?: PackUnit;
+  /** A named option's name ("Gulab"); needed when `unit` is "opt", ignored otherwise. */
+  label?: string | null;
   pricePaise: number | null;
   mrpPaise?: number | null;
   inStock: boolean;
@@ -29,24 +31,33 @@ export interface PackInput {
 export function packsFromInput(input: PackInput[]): PackOption[] {
   if (input.length === 0) throw validationFailed("Choose at least one pack size.");
   if (input.length > MAX_PACKS) throw validationFailed(`At most ${MAX_PACKS} pack sizes.`);
-  const seen = new Set<number>();
+  const seen = new Set<string>();
   const out: PackOption[] = [];
   const unit = input[0].unit ?? "g";
   for (const p of input) {
-    if ((p.unit ?? "g") !== unit) throw validationFailed("All packs of a product must be weights, or all volumes, or all pieces.");
+    if ((p.unit ?? "g") !== unit) throw validationFailed("All packs of a product must be weights, or all volumes, or all pieces, or all named options.");
     if (!Number.isInteger(p.grams) || p.grams <= 0 || p.grams > 100_000) throw validationFailed("A pack size must be a whole number of grams, ml or pieces.");
-    if (seen.has(p.grams)) throw validationFailed(`${packLabelFor(p.grams, unit)} is listed twice.`);
-    seen.add(p.grams);
+    let size;
+    if (unit === "opt") {
+      const label = optionLabel(p.label);
+      if (!label) throw validationFailed("Give each option a name of up to 40 characters.");
+      size = optionOf(label, p.grams);
+    } else {
+      size = packSizeOf(p.grams, unit);
+    }
+    const name = unit === "opt" ? size.label : packLabelFor(p.grams, unit);
+    if (seen.has(size.key)) throw validationFailed(`${name} is listed twice.`);
+    seen.add(size.key);
     if (p.pricePaise != null && (!Number.isInteger(p.pricePaise) || p.pricePaise <= 0 || p.pricePaise > MAX_PRICE_PAISE)) {
-      throw validationFailed(`The ${packLabelFor(p.grams, unit)} price must be more than ₹0.`);
+      throw validationFailed(`The ${name} price must be more than ₹0.`);
     }
     if (p.mrpPaise != null && (!Number.isInteger(p.mrpPaise) || p.mrpPaise <= 0 || p.mrpPaise > MAX_PRICE_PAISE)) {
-      throw validationFailed(`The ${packLabelFor(p.grams, unit)} MRP must be more than ₹0.`);
+      throw validationFailed(`The ${name} MRP must be more than ₹0.`);
     }
     if (p.mrpPaise != null && p.pricePaise != null && p.pricePaise > p.mrpPaise) {
-      throw validationFailed(`The ${packLabelFor(p.grams, unit)} price is above its MRP.`);
+      throw validationFailed(`The ${name} price is above its MRP.`);
     }
-    out.push({ ...packSizeOf(p.grams, unit), pricePaise: p.pricePaise, ...(p.mrpPaise ? { mrpPaise: p.mrpPaise } : {}), inStock: p.inStock });
+    out.push({ ...size, pricePaise: p.pricePaise, ...(p.mrpPaise ? { mrpPaise: p.mrpPaise } : {}), inStock: p.inStock });
   }
   return out.sort((a, b) => a.grams - b.grams);
 }

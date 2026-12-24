@@ -91,6 +91,7 @@ export function PackEditor({
           ? packs.map((d) => ({
               grams: d.grams,
               unit: unitOf(row.packOptions),
+              label: d.label,
               mrpPaise: d.mrp.trim() === "" ? null : Math.round(Number(d.mrp) * 100),
               pricePaise: d.price.trim() === "" ? null : Math.round(Number(d.price) * 100),
               inStock: d.inStock,

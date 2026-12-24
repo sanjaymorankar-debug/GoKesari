@@ -8,8 +8,12 @@
  * guest cart, owner editor), so it has no server imports.
  */
 
-/** What a pack's size counts. Absent on a stored pack = grams (packs saved before 23-Dec-2026). */
-export type PackUnit = "g" | "ml" | "pcs";
+/**
+ * What a pack's size counts. Absent on a stored pack = grams (packs saved before 23-Dec-2026).
+ * "opt" (owner, 24-Dec-2026): a named option such as a fragrance — "Gulab", "Fruti Garden" —
+ * for items of one price sold as one product; `grams` is then only the option's place in the list.
+ */
+export type PackUnit = "g" | "ml" | "pcs" | "opt";
 
 /** One size: how much, in which unit. All packs of a listing share the unit. */
 export interface PackSize {
@@ -39,6 +43,26 @@ export const STANDARD_PACKS: readonly { key: string; label: string; grams: numbe
 
 export const MAX_PACKS = 12;
 
+/** Longest name of a named option ("Fruti Garden"). */
+export const MAX_OPTION_LABEL = 40;
+
+/** A named option's label, tidied: trimmed, single spaces, at most MAX_OPTION_LABEL characters; null when empty. */
+export function optionLabel(text: string | null | undefined): string | null {
+  const label = (text ?? "").replace(/\s+/g, " ").trim();
+  return label && label.length <= MAX_OPTION_LABEL ? label : null;
+}
+
+/** The stable cart/order key of a named option: "opt-fruti-garden". */
+export function optionKeyFor(label: string): string {
+  const slug = label.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "");
+  return `opt-${slug || "x"}`.slice(0, 60);
+}
+
+/** A named option at `position` (1, 2, …). */
+export function optionOf(label: string, position: number): PackSize {
+  return { key: optionKeyFor(label), label, grams: position, unit: "opt" };
+}
+
 const MAX_SIZE = 100_000;
 
 const UNIT_WORDS: [RegExp, PackUnit, number][] = [
@@ -60,6 +84,7 @@ export function parsePackSize(text: string): PackSize | null {
 }
 
 export function packKeyFor(amount: number, unit: PackUnit = "g"): string {
+  if (unit === "opt") return `opt-${amount}`;
   if (unit === "pcs") return `${amount}pcs`;
   const big = amount >= 1000 && amount % 1000 === 0;
   if (unit === "ml") return big ? `${amount / 1000}l` : `${amount}ml`;
@@ -67,6 +92,7 @@ export function packKeyFor(amount: number, unit: PackUnit = "g"): string {
 }
 
 export function packLabelFor(amount: number, unit: PackUnit = "g"): string {
+  if (unit === "opt") return `Option ${amount}`;
   if (unit === "pcs") return `${amount} pcs`;
   const big = amount >= 1000 && amount % 100 === 0;
   if (unit === "ml") return big ? `${amount / 1000} L` : `${amount} ml`;
@@ -109,6 +135,35 @@ export function parsePackList(text: string | null | undefined): PackListItem[] |
   return out.length < 2 ? null : out.sort((a, b) => a.grams - b.grams);
 }
 
+/**
+ * An "Options" cell (owner, 24-Dec-2026): one product in named choices of one kind, e.g. fragrances
+ * "Gulab @ 150 MRP 150, Fruti Garden @ 150, Fantsia @ 150". Each may carry its price and MRP, like a
+ * Pack Size cell. Returns the options in the cell's order when it names two or more; null otherwise.
+ */
+export function parseOptionList(text: string | null | undefined): PackListItem[] | null {
+  if (!text) return null;
+  const parts = text.split(/[,|;]/).map((p) => p.trim()).filter(Boolean);
+  if (parts.length < 2 || parts.length > MAX_PACKS) return null;
+  const out: PackListItem[] = [];
+  for (const part of parts) {
+    const m = part.match(/^([^@]+?)(?:\s*@\s*(?:₹|rs\.?)?\s*(\d+(?:\.\d{1,2})?)(?:\s*mrp\s*(?:₹|rs\.?)?\s*(\d+(?:\.\d{1,2})?))?)?$/i);
+    const label = m && optionLabel(m[1]);
+    if (!m || !label) return null;
+    const option = optionOf(label, out.length + 1);
+    if (out.some((p) => p.key === option.key)) continue;
+    const price = m[2] ? toPaise(m[2]) : undefined;
+    const mrp = m[3] ? toPaise(m[3]) : undefined;
+    if (price === null || mrp === null) return null;
+    out.push({ ...option, ...(price ? { pricePaise: price } : {}), ...(mrp ? { mrpPaise: mrp } : {}) });
+  }
+  return out.length < 2 ? null : out;
+}
+
+/** A bulk-upload row's packs: its Pack Size list, else its Options list; null = an ordinary product. */
+export function rowPackList(packSize: string | null | undefined, options: string | null | undefined): PackListItem[] | null {
+  return parsePackList(packSize) ?? parseOptionList(options);
+}
+
 /** A Pack Size cell without its prices ("1 kg, 5 kg"): what the shared catalogue product keeps and is matched by. */
 export const packSizeText = (text: string | undefined): string | undefined => parsePackList(text)?.map((p) => p.label).join(", ") ?? text;
 
@@ -124,7 +179,9 @@ export function normalisePacks(raw: unknown): PackOption[] | null {
     const o = item as Record<string, unknown>;
     const grams = typeof o.grams === "number" && o.grams > 0 ? Math.round(o.grams) : null;
     if (grams == null) continue;
-    const unit: PackUnit = o.unit === "ml" || o.unit === "pcs" ? o.unit : "g";
+    const unit: PackUnit = o.unit === "ml" || o.unit === "pcs" || o.unit === "opt" ? o.unit : "g";
+    // A named option is nothing without its name.
+    if (unit === "opt" && !(typeof o.label === "string" && o.label && typeof o.key === "string" && o.key)) continue;
     const key = typeof o.key === "string" && o.key ? o.key : packKeyFor(grams, unit);
     if (out.some((p) => p.key === key)) continue;
     const price = typeof o.pricePaise === "number" && Number.isInteger(o.pricePaise) && o.pricePaise > 0 ? o.pricePaise : null;

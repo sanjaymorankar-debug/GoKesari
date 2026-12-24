@@ -540,6 +540,31 @@ describe("rows sold in packs (docs/food-pack-sizes-2026-12)", () => {
     await importFile(b.shop.id, actorOf(b.owner), await simpleSheet(headers, row("5 kg @ 380, 1 kg @ 76, 500 g")), { name: "b.xlsx" });
     expect((await listingBySku(b.shop.id, "PK-1")).p.id).toBe(first.p.id);
   });
+
+  it("sells packs in a shop that is not a food shop, and an Options column makes one product of same-price fragrances (owner 24-Dec-2026)", async () => {
+    const owner = await createUser({ role: "SHOP_OWNER" });
+    const shop = await createShop(owner.id, { shopType: "GENERAL_TRADING" as never });
+    await importFile(
+      shop.id,
+      actorOf(owner),
+      await simpleSheet(
+        ["SKU", "Product Name", "Category", "Pack Size", "Fragrance", "Quantity"],
+        [
+          ["CMP-1", "Bappa Morya Camphor", "General", "100 g @ 50 MRP 50, 500 g @ 1300 MRP 1300", "", 100],
+          ["DU-500", "Daily Use Agarbatti 500g", "General", "", "Gulab @ 150 MRP 150, Fruti Garden @ 150 MRP 150, Fantsia @ 150 MRP 150", 100],
+        ],
+      ),
+    );
+    const camphor = await listingBySku(shop.id, "CMP-1");
+    expect(camphor.sp.packOptions?.map((p) => [p.key, p.pricePaise])).toEqual([["100g", 5000], ["500g", 130000]]);
+    const sticks = await listingBySku(shop.id, "DU-500");
+    expect(sticks.sp.packOptions?.map((p) => [p.key, p.label, p.pricePaise, p.mrpPaise])).toEqual([
+      ["opt-gulab", "Gulab", 15000, 15000],
+      ["opt-fruti-garden", "Fruti Garden", 15000, 15000],
+      ["opt-fantsia", "Fantsia", 15000, 15000],
+    ]);
+    expect(sticks.sp.onlinePricePaise).toBe(15000);
+  });
 });
 
 describe("Marathi and Hindi names (owner, 24 Dec 2026)", () => {
