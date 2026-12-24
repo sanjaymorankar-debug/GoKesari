@@ -3,14 +3,17 @@
 import Link from "next/link";
 import { useState } from "react";
 
+import { SafeImage } from "@/components/safe-image";
 import { categoryEmoji } from "@/lib/board/product-look";
 
 /**
  * Shop categories as compact picture tiles with a search box: 44 types fit
  * in about one phone screen, and typing narrows them at once (it used to be
- * 44 text-only cards, nearly seven phone screens long).
+ * 44 text-only cards, nearly seven phone screens long). Each tile has a
+ * thumbnail (testers' list 24-Dec-2026): the category's picture or a product
+ * photo from it, else its emoji on a tinted square.
  */
-export function CategoryFinder({ types }: { types: { key: string; label: string; goods: string[] }[] }) {
+export function CategoryFinder({ types }: { types: { key: string; label: string; goods: string[]; imageUrl?: string | null }[] }) {
   const [q, setQ] = useState("");
   const needle = q.trim().toLowerCase();
   const shown = needle
@@ -47,10 +50,17 @@ export function CategoryFinder({ types }: { types: { key: string; label: string;
               <Link
                 href={`/category/${t.key}`}
                 title={t.goods.slice(0, 6).join(", ")}
-                className="flex min-h-12 flex-col items-center justify-center gap-0.5 rounded-xl border border-[var(--gk-line)] bg-white px-1 py-1.5 text-center hover:border-kesari-300 hover:bg-kesari-50"
+                className="flex min-h-12 flex-col items-center justify-start gap-1 rounded-xl border border-[var(--gk-line)] bg-white p-1.5 text-center hover:border-kesari-300 hover:bg-kesari-50"
+                data-testid="category-tile"
               >
-                <span aria-hidden className="text-xl leading-none">
-                  {categoryEmoji(t.label, t.goods.join(" "))}
+                <span aria-hidden className="block w-full">
+                  <SafeImage
+                    src={t.imageUrl ?? null}
+                    size="thumb"
+                    alt=""
+                    fallbackEmoji={categoryEmoji(t.label, t.goods.join(" "))}
+                    className="aspect-square w-full rounded-lg object-cover !text-3xl"
+                  />
                 </span>
                 <span className="line-clamp-2 max-w-full break-words text-[0.8125rem] font-semibold leading-tight text-ink-900">{t.label}</span>
               </Link>
