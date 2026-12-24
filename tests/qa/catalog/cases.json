@@ -11175,7 +11175,7 @@
   "id": "TC-LIST-001",
   "module": "Purchase lists",
   "features": "PL-001",
-  "title": "Guest is sent to sign-in from My lists and from a list's page",
+  "title": "Guest is sent to sign-in from My wishlist and from a list's page",
   "type": "Security",
   "priority": "P0",
   "role": "Guest",
@@ -11209,8 +11209,8 @@
   "role": "Customer",
   "method": "UI+API",
   "preconditions": "Customer signed in",
-  "steps": "1. Open My lists (/lists)\n2. In 'Create a list' choose Shopping list, type a name, choose Weekly, leave 'Remind me' on\n3. Create list\n4. Go back to My lists",
-  "expected": "The new list opens (/lists/<id>) empty, with 'Browse shops'; its header reads 'Shopping list · Weekly'. Saved as SHOPPING / WEEKLY / reminder on, next due 7 days after it was made. My lists shows it under 'Shopping lists' with 'Weekly', 'No products yet' and 'Next due <date>'.",
+  "steps": "1. Open My wishlist (/lists)\n2. In 'Create a list' choose Shopping list, type a name, choose Weekly, leave 'Remind me' on\n3. Create list\n4. Go back to My wishlist",
+  "expected": "The new list opens (/lists/<id>) empty, with 'Browse shops'; its header reads 'Shopping list · Weekly'. Saved as SHOPPING / WEEKLY / reminder on, next due 7 days after it was made. My wishlist shows it under 'Shopping lists' with 'Weekly', 'No products yet' and 'Next due <date>'.",
   "source": "docs/purchase-lists-2026-10/README.md (24 Oct 2026, PR #231)"
  },
  {
@@ -11223,7 +11223,7 @@
   "role": "Customer",
   "method": "UI+API",
   "preconditions": "Customer signed in",
-  "steps": "1. Open /lists?kind=MEDICINE (the form opens on Medicines)\n2. Type a name, choose Monthly, untick 'Remind me when it is due again'\n3. Create list\n4. Go back to My lists",
+  "steps": "1. Open /lists?kind=MEDICINE (the form opens on Medicines)\n2. Type a name, choose Monthly, untick 'Remind me when it is due again'\n3. Create list\n4. Go back to My wishlist",
   "expected": "The list opens with 'Medicines · Monthly · … · Reminder off'; the empty list links 'Find a pharmacy' (/shops?type=PHARMACY). Saved as MEDICINE / MONTHLY / reminder off, next due a month after it was made. Shown under 'Medicine lists', not under Shopping lists.",
   "source": "docs/purchase-lists-2026-10/README.md (24 Oct 2026, PR #231)"
  },
@@ -11238,7 +11238,7 @@
   "method": "UI+API",
   "preconditions": "A list named X exists",
   "steps": "1. From the form, create a list named X in other case with extra spaces\n2. POST /api/purchase-lists with X in lower case",
-  "expected": "The form shows 'You already have a list called …' and stays on My lists; the API answers 409 with the same message; there is still exactly one list named X.",
+  "expected": "The form shows 'You already have a list called …' and stays on My wishlist; the API answers 409 with the same message; there is still exactly one list named X.",
   "source": "docs/purchase-lists-2026-10/README.md (24 Oct 2026, PR #231)"
  },
  {
@@ -11252,7 +11252,7 @@
   "method": "UI+API",
   "preconditions": "A list exists; a product of shop A on sale online",
   "steps": "1. Open the shop's page and find the product's card\n2. Tap 'Add to list'\n3. Pick the list in the sheet\n4. Tap 'Open'\n5. As a guest, open a shop's page",
-  "expected": "The sheet 'Add to which list?' shows the customer's lists; picking one adds the product (201) with quantity 1 and the card says 'Added to \"<list>\"' with an Open link; the list shows the product x1. A guest's product cards show no 'Add to list'.",
+  "expected": "The sheet 'Add to which wishlist?' shows the customer's lists; picking one adds the product (201) with quantity 1 and the card says 'Added to \"<list>\"' with an Open link; the list shows the product x1. A guest's product cards show 'Add to wishlist', which opens sign-in.",
   "source": "docs/purchase-lists-2026-10/README.md (24 Oct 2026, PR #231)"
  },
  {
@@ -11307,7 +11307,7 @@
   "role": "Customer",
   "method": "UI+API",
   "preconditions": "A list with products P and Q, x1 each",
-  "steps": "1. Open the list; tap + on P, then type 5 in P's quantity and press Enter\n2. Tap - on Q down to 0\n3. Reload; open My lists",
+  "steps": "1. Open the list; tap + on P, then type 5 in P's quantity and press Enter\n2. Tap - on Q down to 0\n3. Reload; open My wishlist",
   "expected": "P is saved at 2, then 5; Q at 0 shows 'Skipped this time', its - is disabled and it stays on the list; 'Products to order' reads 1 of 2; the estimate is today's price x quantity of P only. After a reload the values are kept; the list's card reads '2 products · 1 skipped this time'.",
   "source": "docs/purchase-lists-2026-10/README.md (24 Oct 2026, PR #231)"
  },
@@ -11489,7 +11489,7 @@
   "role": "Customer",
   "method": "UI+API",
   "preconditions": "A shopping, monthly list; another list named Y",
-  "steps": "1. Edit list -> rename to Y (other case) -> Save\n2. Rename to a new name, choose Medicines, Weekly, untick the reminder -> Save\n3. Go back to My lists",
+  "steps": "1. Edit list -> rename to Y (other case) -> Save\n2. Rename to a new name, choose Medicines, Weekly, untick the reminder -> Save\n3. Go back to My wishlist",
   "expected": "Y is refused ('You already have a list called …'); then the header shows the new name and 'Medicines · Weekly · … · Reminder off', next due a week after it was made; the card moves to 'Medicine lists'.",
   "source": "docs/purchase-lists-2026-10/README.md (24 Oct 2026, PR #231)"
  },
@@ -11504,7 +11504,7 @@
   "method": "UI+API",
   "preconditions": "A list with a product",
   "steps": "1. Edit list -> Delete list -> 'Yes, delete list'",
-  "expected": "It asks 'Delete this list?' once; then My lists opens without it; its page and its API answer 404.",
+  "expected": "It asks 'Delete this list?' once; then My wishlist opens without it; its page and its API answer 404.",
   "source": "docs/purchase-lists-2026-10/README.md (24 Oct 2026, PR #231)"
  },
  {
@@ -11525,14 +11525,14 @@
   "id": "TC-LIST-026",
   "module": "Purchase lists",
   "features": "PL-006",
-  "title": "Ways into My lists",
+  "title": "Ways into My wishlist",
   "type": "Positive",
   "priority": "P1",
   "role": "Customer",
   "method": "UI",
   "preconditions": "Customer signed in",
-  "steps": "1. Account menu -> My lists\n2. Home: the Orders menu -> My lists (account dropdown on wide screens, the menu drawer on phones; the Orders tile on the Tile Board home)\n3. /orders -> the 'My lists' tab",
-  "expected": "Each opens My lists (/lists).",
+  "steps": "1. Account menu -> My wishlist\n2. Home: the Orders menu -> My wishlist (account dropdown on wide screens, the menu drawer on phones; the Orders tile on the Tile Board home)\n3. /orders -> the 'My wishlist' tab",
+  "expected": "Each opens My wishlist (/lists).",
   "source": "docs/purchase-lists-2026-10/README.md (24 Oct 2026, PR #231)"
  },
  {
@@ -11545,7 +11545,7 @@
   "role": "Customer",
   "method": "UI",
   "preconditions": "Phone (Pixel 7, 412 px); a list with a long name and one product",
-  "steps": "1. Open My lists, the list and its Check list dialog\n2. On the shop's page open a card's Add to list sheet",
+  "steps": "1. Open My wishlist, the list and its Check list dialog\n2. On the shop's page open a card's Add to list sheet",
   "expected": "No sideways scroll on any of them; the Check list bar sits above the items; Confirm order can be reached; the sheet spans the screen's width, shows the long list name in full, with 44 px tap targets and the new-list field reachable. (Wide screens: no bar, Check list in the side panel.)",
   "source": "docs/purchase-lists-2026-10/README.md (24 Oct 2026, PR #231)"
  },

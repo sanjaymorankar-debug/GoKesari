@@ -305,6 +305,8 @@ function BaseProductCard({
   const shownPricePaise = product.offerPricePaise ?? product.onlinePricePaise;
   const percentOff = discountPercent(product.mrpPaise, shownPricePaise);
   const showMrp = percentOff != null;
+  // Testers' list 24-Dec-2026 (#3): the MRP on every product that has one, not only on a discount.
+  const plainMrp = !showMrp && product.mrpPaise != null && product.mrpPaise > 0 ? product.mrpPaise : null;
 
   /** A quantity as the customer reads it: "2" packs, or "250 g" / "1.5 kg" of a loose good. */
   const shown = (q: number) =>
@@ -440,9 +442,9 @@ function BaseProductCard({
             <span className="sr-only"> {tr(T.photos, lang)}</span>
           </span>
         ) : null}
-        {inShop && signedIn && !list ? (
+        {inShop && !list ? (
           <div className="absolute left-1 top-1">
-            <AddToListButton shopProductId={product.shopProductId} productName={product.productName} iconOnly />
+            <AddToListButton shopProductId={product.shopProductId} productName={product.productName} signedIn={signedIn} iconOnly />
           </div>
         ) : null}
         {product.favouriteProductId && !list ? (
@@ -527,9 +529,13 @@ function BaseProductCard({
             <span className="text-xs text-ink-500 line-through" data-testid="offer-list-price">
               <Money paise={product.onlinePricePaise} />
             </span>
+          ) : plainMrp != null ? (
+            <span className="text-xs text-ink-500" data-testid="card-mrp-plain">
+              MRP <Money paise={plainMrp} />
+            </span>
           ) : null}
           {product.onlinePricePaise != null ? (
-            <span className="text-base font-semibold text-ink-900">
+            <span className={`text-base font-semibold ${percentOff != null ? "text-leaf-700" : "text-ink-900"}`} data-testid="card-price">
               <Money paise={product.offerPricePaise ?? product.onlinePricePaise} />
               <span className="text-sm font-normal text-ink-600">
                 {" "}
@@ -539,7 +545,7 @@ function BaseProductCard({
             </span>
           ) : null}
           {percentOff != null ? (
-            <span className="text-xs font-semibold text-leaf-700" data-testid="product-discount">
+            <span className="rounded-full bg-leaf-100 px-2 py-0.5 text-xs font-bold text-leaf-800" data-testid="product-discount">
               {tr(T.off, lang).replace("{n}", String(percentOff))}
             </span>
           ) : null}
@@ -713,8 +719,8 @@ function BaseProductCard({
             </Button>
           ) : null}
 
-          {/* docs/purchase-lists-2026-10: keep it on a weekly / monthly list (signed-in customers). */}
-          {signedIn && !inShop && !list ? <AddToListButton shopProductId={product.shopProductId} productName={product.productName} /> : null}
+          {/* docs/purchase-lists-2026-10: keep it on a weekly / monthly list; a guest's button opens sign-in. */}
+          {!inShop && !list ? <AddToListButton shopProductId={product.shopProductId} productName={product.productName} signedIn={signedIn} /> : null}
         </div>
         </div>
       </div>

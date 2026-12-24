@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -17,7 +18,9 @@ interface ListOption {
  * "Add to list" on a product (docs/purchase-lists-2026-10): picks one of the
  * customer's weekly / monthly lists, or starts a new one, and puts the product
  * on it. The lists are fetched each time the picker opens (so a list made from
- * another card is there too), never with the page. The picker is a sheet over
+ * another card is there too), never with the page. A guest sees the button
+ * too (testers' list 24-Dec-2026: the wishlist was invisible to guests); it
+ * opens sign-in, as Add to cart does. The picker is a sheet over
  * the page — full width on a phone — so a narrow card or a scrolling row
  * cannot squeeze or clip it.
  */
@@ -25,12 +28,16 @@ export function AddToListButton({
   shopProductId,
   productName,
   iconOnly = false,
+  signedIn = true,
 }: {
   shopProductId: string;
   productName: string;
   /** A small round button over the photo (the cards of a shop's own page). */
   iconOnly?: boolean;
+  /** False for a guest: the button opens sign-in instead of the picker. */
+  signedIn?: boolean;
 }) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [lists, setLists] = useState<ListOption[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -48,6 +55,10 @@ export function AddToListButton({
   }, [open]);
 
   async function openPicker() {
+    if (!signedIn) {
+      router.push("/signin");
+      return;
+    }
     setOpen(true);
     setMessage(null);
     setLists(null);
@@ -120,10 +131,10 @@ export function AddToListButton({
         onClick={() => void openPicker()}
         aria-expanded={open}
         aria-haspopup="dialog"
-        aria-label={`Add ${productName} to one of my lists`}
+        aria-label={`Add ${productName} to my wishlist`}
         data-testid="add-to-list"
       >
-        <span aria-hidden>📝</span>{iconOnly ? null : " Add to list"}
+        <span aria-hidden>📝</span>{iconOnly ? null : " Add to wishlist"}
       </Button>
       {message ? (
         <p className={`mt-1 text-xs ${iconOnly ? "absolute left-0 top-full z-10 w-36 rounded-lg border border-cream-200 bg-white p-2 shadow " : ""}${message.tone === "ok" ? "text-leaf-700" : "text-red-600"}`} role="status">
@@ -151,12 +162,12 @@ export function AddToListButton({
             className="max-h-[85vh] w-full overflow-y-auto rounded-t-2xl bg-white p-4 shadow-xl outline-none sm:max-w-sm sm:rounded-2xl"
             role="dialog"
             aria-modal="true"
-            aria-label={`Add ${productName} to a list`}
+            aria-label={`Add ${productName} to a wishlist`}
             data-testid="add-to-list-picker"
           >
             <div className="mb-2 flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <p className="text-base font-semibold text-ink-900">Add to which list?</p>
+                <p className="text-base font-semibold text-ink-900">Add to which wishlist?</p>
                 <p className="truncate text-xs text-ink-500" title={productName}>
                   {productName}
                 </p>
