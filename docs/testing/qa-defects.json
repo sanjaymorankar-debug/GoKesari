@@ -1984,9 +1984,9 @@
       "found": "2026-11-04 UX/QA audit (Staging, All)",
       "actual": "1. Sign in on test.gokesari.com as the QA customer (role CUSTOMER only, but owner of the shop 'QA Staging Full Run 298'). 2. Open /shop/orders → Seller Central with that shop's orders. 3. Open /shop/finance or /shop/marketing → silently sent to the home page.",
       "expected": "One rule for every seller page: an owner of an approved shop holds SHOP_OWNER and sees all of Seller Central, or none of it, with a message saying why.",
-      "fix": "",
-      "status": "Open",
-      "fixedIn": "",
+      "fix": "Finance, wallet, marketing, offers, product import and cancellation-fee pages: an owner acting in another role (e.g. customer) now gets `/shop/switch-role` (\"Switch to Shop owner\", one tap, back to the page) instead of a silent bounce home. No role with the permission → refused as before.",
+      "status": "Fixed (re-test pending)",
+      "fixedIn": "PR #929 (551b8af1), live on gokesari.com 24-Dec-2026 20:18 IST",
       "retest": ""
     },
     {
@@ -2137,9 +2137,9 @@
       "found": "2026-11-04 UX/QA audit (Staging, Mobile web)",
       "actual": "Admin on a phone: /admin/orders, /admin/societies.",
       "expected": "Paged or filtered lists with 44 px rows (one-screen rule).",
-      "fix": "",
-      "status": "Open",
-      "fixedIn": "",
+      "fix": "Admin → Orders: 25 per page (Previous / Next, filters kept). Admin → Societies: 20 per page, 44 px tabs and reason box.",
+      "status": "Fixed (re-test pending)",
+      "fixedIn": "PR #929 (551b8af1), live on gokesari.com 24-Dec-2026 20:18 IST",
       "retest": ""
     },
     {
@@ -2592,8 +2592,9 @@
       "found": "20-Nov-2026 local run (tests/qa/local/dealer-team-2026-11.spec.ts); PR #420.",
       "actual": "An admin deactivates team lead L1 (PATCH /api/admin/dealers/<dealer>/salespeople/<L1> {status: INACTIVE}); L1 then POSTs /api/dealer/team {action: addMember, role: AGENT}: 403 'Only a member of a dealer team can add an agent.' leadAddsAgent looks the lead up with getMemberForUser, which returns ACTIVE members only (src/server/dealers/tiered.ts getMemberForUser), so its own check 'Your place in the team is not active.' (tiered.ts leadAddsAgent) is never reached. The refusal itself is right and nothing is created; the dealer-not-approved message ('Your dealer is not approved at present.') is shown correctly.",
       "expected": "TC-TIER-036 step 2: refused with 'Your place in the team is not active.'",
-      "fix": "Not fixed. In leadAddsAgent, find the member without the ACTIVE filter (or give getMemberForUser an option) so an inactive lead gets the clear message.",
-      "status": "Open"
+      "fix": "`leadAddsAgent` finds an inactive place too → \"Your place in the team is not active.\"",
+      "status": "Fixed (re-test pending)",
+      "fixedIn": "PR #929 (551b8af1), live on gokesari.com 24-Dec-2026 20:18 IST"
     },
     {
       "id": "D-155",
@@ -2605,8 +2606,9 @@
       "found": "20-Nov-2026 local run (tests/qa/local/dealer-territory-2026-11.spec.ts); PR #419.",
       "actual": "POST /api/admin/dealer-territories {action: create, pincodes: <501 valid pincodes>} → 422 'Please check the highlighted fields.' {fields: {pincodes: 'Too big: expected array to have <=500 items'}}; feePaise 0 → 422 'Please check the highlighted fields.' {fields: {feePaise: 'Too small: expected number to be >=100'}}. The route's request schema caps pincodes at 500 and the fee at ≥100 paise (src/app/api/admin/dealer-territories/route.ts: pincodes .max(500), fee .min(100)), so the service's own messages ('At most 500 pincodes in one territory.', 'Give the yearly fee in rupees (at least ₹1).', src/server/dealers/territory.ts checkPincodes / checkFee) are never reached. On Admin → Dealers → Territory dealers, 501 pincodes can be sent ('Give territory' is enabled) and the page shows only 'Please check the highlighted fields.' with no field highlighted. A fee of 0 or empty cannot be sent from the page (the button stays disabled). Nothing is saved in either case; 500 pincodes are accepted.",
       "expected": "TC-TERR-004 steps 3 and 5: 'At most 500 pincodes in one territory.' and 'Give the yearly fee in rupees (at least ₹1).'",
-      "fix": "Not fixed. Let the service give the message (e.g. pincodes .max(5000) in the route schema, fee .min(0)), or map these zod issues to the same texts; the page could also count pincodes and keep the button disabled above 500.",
-      "status": "Open"
+      "fix": "Route schema limits loosened (5000 pincodes, fee ≥ 0) so the service answers \"At most 500 pincodes in one territory.\" / \"Give the yearly fee in rupees (at least ₹1).\"",
+      "status": "Fixed (re-test pending)",
+      "fixedIn": "PR #929 (551b8af1), live on gokesari.com 24-Dec-2026 20:18 IST"
     },
     {
       "id": "D-156",
@@ -2618,8 +2620,9 @@
       "found": "20-Nov-2026 local run (tests/qa/local/dealer-territory-2026-11.spec.ts); PR #419.",
       "actual": "After an admin cancels a territory, POST /api/dealer/territory {territoryId} by its dealer → 409 'This territory's pincodes were released after the grace period; ask GoKesari to give it again.' payTerritoryFeeOnline checks for released pincodes before the cancelled status (src/server/dealers/territory.ts payTerritoryFeeOnline), and a cancel releases every pincode. The /dealer card itself is right (Cancelled, 'Pincodes: released', no Pay button) and the admin's changes are refused 'This territory is cancelled.'",
       "expected": "TC-TERR-008: the dealer's payment is refused 'This territory is cancelled.'",
-      "fix": "Not fixed. In payTerritoryFeeOnline, check territory.status === 'CANCELLED' before the released-pincodes check.",
-      "status": "Open"
+      "fix": "`payTerritoryFeeOnline` checks Cancelled before the released-pincodes check.",
+      "status": "Fixed (re-test pending)",
+      "fixedIn": "PR #929 (551b8af1), live on gokesari.com 24-Dec-2026 20:18 IST"
     },
     {
       "id": "D-157",
@@ -2631,8 +2634,9 @@
       "found": "20-Nov-2026 local run (tests/qa/local/dealer-territory-2026-11.spec.ts); PR #419.",
       "actual": "An Active territory 29 days before its paid-up date: the daily job sends 'Your territory <name>: renewal due' ('… Pay the yearly fee of ₹50,000 on your dealer page …'), GET /api/dealer/territory gives canPay true but openFee null, and the /dealer card shows 'Paid up to <date> · yearly fee ₹50,000' with no Pay button. DealerTerritory shows the button only when canPay && openFee (src/components/dealer/dealer-territory.tsx), and after the first fee is paid no AWAITING_PAYMENT fee exists until payTerritoryFeeOnline, recordOfflineFee or the lapse creates one (ensureOpenFee, src/server/dealers/territory.ts). The renewal itself works through the API the button would call (POST /api/dealer/territory → sandbox payment → paid-up date = old date + 12 months), so the dealer can renew only after the territory has lapsed (the job then makes the open fee) — earning nothing in between — or through an admin's 'Record payment'.",
       "expected": "TC-TERR-013 step 2: 30 days before the paid-up date the card shows 'Pay ₹50,000 to renew' with 'Covers 12 months from the paid-up date'.",
-      "fix": "Not fixed. Show the button whenever canPay (with the territory's yearly fee when there is no open fee yet), or let the renewal reminder of the daily job create the open fee.",
-      "status": "Open"
+      "fix": "/dealer card shows \"Pay ₹… to renew\" whenever `canPay` (yearly fee when no open fee yet).",
+      "status": "Fixed (re-test pending)",
+      "fixedIn": "PR #929 (551b8af1), live on gokesari.com 24-Dec-2026 20:18 IST"
     },
     {
       "id": "D-158",
@@ -2644,8 +2648,9 @@
       "found": "20-Nov-2026 local run (tests/qa/local/dealer-territory-2026-11.spec.ts); PR #419.",
       "actual": "The dealer clicks 'Pay ₹50,000 now' on /dealer and chooses Fail on the sandbox payment page: the territory stays 'Waiting for the fee' with the Pay button (right). Clicking Pay again opens the same attempt, whose page says 'This payment is already failed.' with no way to pay. payTerritoryFeeOnline creates the intent with the fixed idempotency key territory-fee:<fee id> (src/server/dealers/territory.ts), and createPaymentIntent returns the existing FAILED intent for that key (src/server/payments/intents.ts createPaymentIntent). The same happens once an abandoned attempt has expired. The fee can then be paid only by an admin's 'Record payment' (or after an admin changes the fee, which replaces it).",
       "expected": "TC-TERR-010 step 4: paying again with 'Pay (success)' makes the territory Active with one paid fee.",
-      "fix": "Not fixed. Start a new attempt when the fee's intent has ended (FAILED / EXPIRED): e.g. key the intent on the fee and an attempt number, or clear fee.paymentIntentId and use a new key, as order payments do with 'Retry payment'.",
-      "status": "Open"
+      "fix": "Each failed / expired attempt moves the payment key on (`territory-fee:<fee>:<n>`); the first key is unchanged.",
+      "status": "Fixed (re-test pending)",
+      "fixedIn": "PR #929 (551b8af1), live on gokesari.com 24-Dec-2026 20:18 IST"
     },
     {
       "id": "E-36",
@@ -2840,8 +2845,9 @@
       "found": "23-Nov-2026 23.32-23.35 IST, test.gokesari.com, P0 run (shop A's owner, who also owns 'QA Welcome pune 1646'); PR #491.",
       "actual": "The board tile links to /shop/voice-price without a shopId. With 'E2E Four Features Bakery' chosen in the header's shop switcher, the page reads 'QA Welcome pune 1646 — Say the product…', and POST …/voice-price/interpret 'Bread price 42 rupees' answers 200 '“bread” is not among your shop's products.' resolveCatalogueShop (src/server/services/shop-staff.ts) falls back to the newest owned shop and ignores the gk_shop cookie; /shop/photo-listing uses the same resolver. An owner with several shops could publish a price or an offer in the wrong shop.",
       "expected": "The page works on the shop chosen in Seller Central (the gk_shop cookie), like the other /shop pages; the shop's name shown is that shop.",
-      "fix": "Not fixed. Let resolveCatalogueShop use the selected shop (gk_shop) before falling back, or pass ?shopId from the board tile.",
-      "status": "Open"
+      "fix": "`resolveCatalogueShop`: link `?shopId` → shop chosen in the switcher (`gk_shop`) → newest owned. Voice price, photo listing, media import.",
+      "status": "Fixed (re-test pending)",
+      "fixedIn": "PR #929 (551b8af1), live on gokesari.com 24-Dec-2026 20:18 IST"
     },
     {
       "id": "D-162",
@@ -2981,8 +2987,9 @@
       "found": "staging baseline 27-Nov-2026 01.01–02.27 IST (test.gokesari.com 79e57873) and triage re-run 27-Nov-2026 (5b91743d): tests/qa/signed-in/access-roles.spec.ts sweep of every /admin page as shop owner A",
       "actual": "GET /admin/health as the shop owner → 200; the page renders the heading 'Not allowed (403)' and a Home link (no health data). Every other /admin page redirects the shop owner (307 → / or /signin).",
       "expected": "Redirected / 403 (TC-RBAC-005 Expected result), as the other admin pages do",
-      "fix": "src/app/admin/health/page.tsx:25-34 — the HEALTH_MANAGE check renders an in-page 'Not allowed (403)' with status 200; redirect('/') (or forbidden()) like the other admin pages",
-      "status": "Open"
+      "fix": "`/admin/health` redirects (like every other admin page) instead of a 200 \"Not allowed\" page.",
+      "status": "Fixed (re-test pending)",
+      "fixedIn": "PR #929 (551b8af1), live on gokesari.com 24-Dec-2026 20:18 IST"
     },
     {
       "id": "D-172",
@@ -3200,9 +3207,9 @@
       "found": "UX audit 29-Nov-2026 (docs/testing/qa-runs/2026-11-29-staging-ux-audit-recorded.json, ...-production-...)",
       "actual": "Staging phone 375: customer 6 off-scale icons / 14 small targets, seller 5/3; desktop 1366 customer 6/25, seller 0/95. Production desktop 1366: 11 targets < 44 px (home tile 'Add' 40 px tall; 3 filter controls on /shops)",
       "expected": "Every icon on the size scale and every tap target at least 44 px (UX audit item D-6)",
-      "fix": "Bring the remaining controls to the icon scale / 44 px minimum",
-      "status": "Open",
-      "fixedIn": "",
+      "fix": "Home tile Add / compare / recent-search / account-menu links to 44 px; /shops search, sort and toggles to 44 px; raw SVG icons in the location pill and /shops search moved to the icon scale.",
+      "status": "Fixed (re-test pending)",
+      "fixedIn": "PR #929 (551b8af1), live on gokesari.com 24-Dec-2026 20:18 IST",
       "retest": ""
     },
     {
@@ -3215,9 +3222,9 @@
       "found": "UX audit 29-Nov-2026 staging (docs/testing/qa-runs/2026-11-29-staging-ux-audit-recorded.json)",
       "actual": "After saving 60 items, the card said '1 live, 50 need stock or price'; the 9 items that went live at once at MRP are missing from the count",
       "expected": "The summary counts every item that went live (UX audit item D-4)",
-      "fix": "Count auto-live items in the add-products summary",
-      "status": "Open",
-      "fixedIn": "",
+      "fix": "Picking products returns `liveNow`; step 3's summary (and the \"nothing waiting\" card) counts items that went live at once.",
+      "status": "Fixed (re-test pending)",
+      "fixedIn": "PR #929 (551b8af1), live on gokesari.com 24-Dec-2026 20:18 IST",
       "retest": ""
     },
     {
@@ -3357,9 +3364,9 @@
       "found": "test.gokesari.com feature verification run, 08-Dec-2026 (10.51–13.01 IST)",
       "actual": "PUT /api/admin/dealers/regional-admins answers 422 VALIDATION_FAILED to a signed-in customer and shop owner (the ADMIN check is inside setRegionScope, after parseBody). POST /api/shops/[id]/product-setup/listings/delete, …/restore, PATCH …/listings/origin and POST /api/shops/[id]/hidden-items answer 422 with an empty body to the owner of another shop (assertCanManageShopCategories runs after parseBody).",
       "expected": "403 before the body is read (rule since D-01 / D-170). No data was changed or shown — the role / shop check still refuses a valid body.",
-      "fix": "Move the ADMIN check and the shop-access check before parseBody in those routes (#726, #727, #786 and the hidden-items route).",
-      "status": "Open",
-      "fixedIn": "",
+      "fix": "Regional-admins PUT (ADMIN), listings delete / restore / origin and hidden-items: access check before `parseBody` → 403, not 422.",
+      "status": "Fixed (re-test pending)",
+      "fixedIn": "PR #929 (551b8af1), live on gokesari.com 24-Dec-2026 20:18 IST",
       "retest": ""
     },
     {
@@ -3387,9 +3394,9 @@
       "found": "test.gokesari.com feature verification run, 08-Dec-2026 (10.51–13.01 IST)",
       "actual": "After the order was cancelled its delivery_orders row stayed open (cancelledAt null) — the check expected no live assignment.",
       "expected": "Cancel ends the delivery assignment and tells the rider (event-driven order flow).",
-      "fix": "Check the cancel path with the delivery options / HDMS flags on (staging): the assignment may now come from the options list rather than the rider search.",
-      "status": "Open",
-      "fixedIn": "",
+      "fix": "Race: `assignNearestPartner` re-reads the order under its row lock inside the transaction, so a cancel that lands mid-dispatch can no longer leave a fresh OFFERED row open.",
+      "status": "Fixed (re-test pending)",
+      "fixedIn": "PR #929 (551b8af1), live on gokesari.com 24-Dec-2026 20:18 IST",
       "retest": ""
     },
     {
@@ -3402,9 +3409,9 @@
       "found": "test.gokesari.com feature verification run, 08-Dec-2026 (10.51–13.01 IST)",
       "actual": "getByRole('dialog', {name: /delivery location/}).getByRole('textbox', {name: /PIN code/}) not found within 30 s.",
       "expected": "The dialog has a PIN code field with an accessible label and a numeric keypad on phones.",
-      "fix": "Look at the run's screenshot; if the dialog changed in the UX audit (#707 / #708), restore the label or update the check.",
-      "status": "Open",
-      "fixedIn": "",
+      "fix": "\"Deliver to\" keeps its accessible name on phones (caption hidden there); the header's location panel is a labelled dialog (\"Choose a delivery location\") with its \"PIN code\" field.",
+      "status": "Fixed (re-test pending)",
+      "fixedIn": "PR #929 (551b8af1), live on gokesari.com 24-Dec-2026 20:18 IST",
       "retest": ""
     },
     {
