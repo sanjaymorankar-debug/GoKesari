@@ -426,6 +426,30 @@ export function isProfessionalShopType(key: string): boolean {
   return (PROFESSIONAL_SHOP_TYPE_KEYS as readonly string[]).includes(key);
 }
 
+/** Shop types that offer a service rather than goods (repairs, printing, events) — not consultancy. */
+export const SERVICE_SHOP_TYPE_KEYS: readonly BuiltInShopTypeKey[] = [
+  "MOBILE_ELECTRONICS_REPAIR",
+  "PRINTING_PHOTOCOPY",
+  "TENT_HOUSE",
+  "EVENT_MANAGEMENT",
+];
+
+/** How the Categories page groups shop types (testers' list 24-Dec-2026, #7). */
+export type CategoryGroup = "SHOPPING" | "SERVICES" | "CONSULTANCY";
+
+export const CATEGORY_GROUPS: readonly { key: CategoryGroup; title: string; emoji: string; blurb: string }[] = [
+  { key: "SHOPPING", title: "Shopping", emoji: "🛍️", blurb: "Groceries, daily needs and everything shops sell." },
+  { key: "SERVICES", title: "Services", emoji: "🛠️", blurb: "Repairs, printing, tents and events." },
+  { key: "CONSULTANCY", title: "Consultancy", emoji: "🩺", blurb: "Doctors, clinics, consultants and professional offices." },
+];
+
+/** A shop type's group: consultancy (professional types), services, else shopping — staff-added types too. */
+export function categoryGroupOf(key: string): CategoryGroup {
+  if (isProfessionalShopType(key)) return "CONSULTANCY";
+  if ((SERVICE_SHOP_TYPE_KEYS as readonly string[]).includes(key)) return "SERVICES";
+  return "SHOPPING";
+}
+
 export function isFoodBusinessShopType(key: string): boolean {
   return (FOOD_SHOP_TYPE_KEYS as readonly string[]).includes(key) || CUSTOM_FOOD_KEYS.has(key);
 }
