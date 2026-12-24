@@ -4,7 +4,7 @@
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const rules = vi.hoisted(() => ({ fssaiProvider: "off" as "off" | "cashfree" | "kyc_provider" }));
+const rules = vi.hoisted(() => ({ fssaiProvider: "off" as "off" | "cashfree" | "gridlines" | "kyc_provider" }));
 
 vi.mock("@/server/services/settings", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/server/services/settings")>();
@@ -19,7 +19,8 @@ vi.mock("@/server/services/settings", async (importOriginal) => {
 });
 
 import { RULES } from "@/server/config/rules";
-import { fssaiCheckOnHold, verifyDocument } from "@/server/kyc";
+import { getEnv } from "@/lib/env";
+import { adapterFor, fssaiCheckOnHold, fssaiVendors, verifyDocument } from "@/server/kyc";
 import { reasonText } from "@/lib/kyc/labels";
 
 afterEach(() => {
@@ -42,6 +43,26 @@ describe("FSSAI on hold", () => {
     expect(await fssaiCheckOnHold()).toBe(false);
     const pan = await verifyDocument("PAN", "ABCPV1234D", {}, "k-pan");
     expect(pan.errorCode).not.toBe("fssai_check_on_hold");
+  });
+});
+
+describe("choosing another FSSAI vendor", () => {
+  const saved = { ...getEnv() };
+  afterEach(() => {
+    Object.assign(getEnv(), saved);
+  });
+
+  it("uses Gridlines for FSSAI only, and only with its key", async () => {
+    Object.assign(getEnv(), { KYC_PROVIDER: "sandboxco", GRIDLINES_API_KEY: undefined });
+    rules.fssaiProvider = "gridlines";
+    expect(fssaiVendors().find((v) => v.id === "gridlines")?.ready).toBe(false);
+    await expect(adapterFor("FSSAI")).rejects.toMatchObject({ code: "not_configured" });
+
+    Object.assign(getEnv(), { GRIDLINES_API_KEY: "test-key" });
+    expect(fssaiVendors().find((v) => v.id === "gridlines")?.ready).toBe(true);
+    expect((await adapterFor("FSSAI")).id).toBe("gridlines");
+    // PAN stays with its own vendor (Cashfree here, whose keys the tests don't set).
+    await expect(adapterFor("PAN")).rejects.toMatchObject({ code: "not_configured", message: expect.stringContaining("CASHFREE") });
   });
 });
 

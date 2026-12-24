@@ -24,7 +24,7 @@
  * Each step is capped per run so a vendor outage can't turn one run into
  * thousands of paid calls.
  */
-import { and, eq, inArray, isNotNull, lt, lte, gte, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, lt, lte, gte, sql } from "drizzle-orm";
 
 import { SELLER_DOC_LABELS } from "@/lib/kyc/doc-formats";
 import { db } from "@/server/db";
@@ -83,7 +83,8 @@ export async function runSellerVerificationSweep(now: Date = new Date()): Promis
   };
 
   const fssaiOnHold = rule.fssaiProvider === "off";
-  // 1. Vendor was down (or misconfigured, now fixed) — try again. FSSAI on hold is left for an admin.
+  // 1. Vendor was down (or misconfigured, now fixed) — try again. With FSSAI on hold this asks no vendor:
+  // a licence stuck in PENDING, which an admin can't approve, moves to their review queue.
   const pending = await db
     .select({ id: sellerVerifications.id })
     .from(sellerVerifications)
@@ -92,7 +93,6 @@ export async function runSellerVerificationSweep(now: Date = new Date()): Promis
         eq(sellerVerifications.status, "PENDING"),
         isNotNull(sellerVerifications.numberEncrypted),
         lt(sellerVerifications.lastAttemptAt, new Date(now.getTime() - rule.pendingRetryMinutes * 60_000)),
-        ...(fssaiOnHold ? [ne(sellerVerifications.docType, "FSSAI")] : []),
       ),
     )
     .limit(MAX_VENDOR_CALLS_PER_STEP);
