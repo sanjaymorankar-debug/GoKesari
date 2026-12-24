@@ -3082,68 +3082,6 @@
       "status": "Fixed in part",
       "fixedIn": "fix/qa-baseline-2026-11-27 (52a68e1e)",
       "retest": "27-Nov-2026 re-run 2: TC-DPLT-031/033/035 pass (refusal on Territory Franchise); TC-DPLT-001 blocked until the staging reset"
-    },
-    {
-      "id": "D-173",
-      "title": "Shop software import: a new product added from the software gets no stock — its listing is created untracked (trackInventory false), so the software's stock is never applied",
-      "cases": [
-        "SSI-02b",
-        "SSI-03b",
-        "SSI-04c"
-      ],
-      "severity": "High",
-      "found": "staging hand run 30-Nov-2026 13.33–13.45 IST (docs/testing/qa-runs/2026-11-30-staging-shop-software-import-manual.json)",
-      "actual": "Import 87fd98a2 (GENERIC_FILE): 4 new items created (P01855–P01858) and reported 'applied', but every listing has trackInventory:false and onlineStock 0 while the file says 12/10/8/3. Storefront API shows trackInventory:false, inStock:true (unlimited). Accounts → Stock shows 'cost ₹0.00/unit' for them; the toffee with stock 3 never shows 'Only 3 left'",
-      "expected": "PLAN Q4: the new item is added live on the shop with the software's stock (tracked), so stock, the low-stock badge and the stock value work",
-      "fix": "src/server/services/catalogue.ts ~l.510: createProductForShop inserts the listing with newListingStockDefaults(false) → trackInventory:false while rule uxAudit2026.stockSwitch is ON (it is on staging). src/server/integrations/pull.ts l.396 then skips the stock: `if (stock != null && listing.trackInventory)`. Suggestion: turn tracking on when the software gives a stock (as createShopProduct does when a quantity is given), plus an integration test with the stock switch ON",
-      "status": "Open",
-      "fixedIn": null,
-      "retest": null
-    },
-    {
-      "id": "D-174",
-      "title": "Shop software import: after the owner deletes a product, re-importing the same stock does not show the 'You deleted this product…' note",
-      "cases": [
-        "SSI-06b"
-      ],
-      "severity": "Low",
-      "found": "staging hand run 30-Nov-2026 13.33–13.45 IST (docs/testing/qa-runs/2026-11-30-staging-shop-software-import-manual.json)",
-      "actual": "Import df8f3d6a with the deleted item unchanged (stock 12): the item stays hidden but lastNote is null; the note appears only on the next import whose values differ (stock 10)",
-      "expected": "Match items shows the deleted note as soon as the item is seen while its product is deleted",
-      "fix": "src/server/integrations/pull.ts l.581: the 'same values as last time' short-cut (sameItem) continues before applyToListing, so the deleted check (l.324–340) never runs for an unchanged item. Related risk (code reading, not run): firstSeenDeleted (l.331) means a restock in the first import after the deletion is not added back; it takes two imports",
-      "status": "Open",
-      "fixedIn": null,
-      "retest": null
-    },
-    {
-      "id": "D-175",
-      "title": "Shop software import: GoKesari staff see the shop's purchase prices in an upload's sample rows without asking (showCost)",
-      "cases": [
-        "SSI-03f"
-      ],
-      "severity": "Medium",
-      "found": "staging hand run 30-Nov-2026 13.33–13.45 IST (docs/testing/qa-runs/2026-11-30-staging-shop-software-import-manual.json)",
-      "actual": "Admin GET /api/shops/976135a1…/integration/imports/87fd98a2… 200 returns headers incl. 'Purchase Price' and sampleRows [['Amul Butter','8901262010320','100','95','82.37','40'], …] with no showCost",
-      "expected": "Owner Q6 (30-Nov-2026): staff see a shop's purchase cost only when they ask (showCost=1), as /integration/items and Accounts → Stock do",
-      "fix": "src/server/integrations/file-sync.ts getItemImport (called by src/app/api/shops/[id]/integration/imports/[importId]/route.ts): for actor.via SUPPORT without showCost, blank the column mapped to 'cost' in sampleRows (and in the FileSync sample table)",
-      "status": "Open",
-      "fixedIn": null,
-      "retest": null
-    },
-    {
-      "id": "E-45",
-      "title": "Staging admin account owns a shop and has not accepted the Seller undertaking, so every /shop/* page (Match items, Accounts → Stock with ?shop=) shows the gate to the admin",
-      "cases": [
-        "SSI-03e"
-      ],
-      "severity": "Info",
-      "found": "staging hand run 30-Nov-2026 13.33–13.45 IST (docs/testing/qa-runs/2026-11-30-staging-shop-software-import-manual.json)",
-      "actual": "/shop/settings/integrations/mapping?shop=…(&showCost=1) and /shop/accounts/stock?shop=… as gk-admin render only 'Seller undertaking: fresh, safe and compliant goods … I agree'",
-      "expected": "Admin can open a shop's pages for support (cost hidden unless Show cost)",
-      "fix": "Test-account state, not an app defect (src/app/shop/layout.tsx gates any user who owns a shop). Owner decision: accept the undertaking for the staging admin account, or test with a staff account that owns no shop. Admin cost hiding was verified at API level (SSI-03d)",
-      "status": "Open",
-      "fixedIn": null,
-      "retest": null
     }
   ]
 }
