@@ -8,6 +8,7 @@ import { Icon } from "@/components/board/icons";
 import { FavouriteHeart } from "@/components/favourites/favourite-heart";
 import { useGuestCart, useGuestCartEnabled } from "@/components/guest-cart/guest-cart-context";
 import { AddToListButton } from "@/components/purchase-lists/add-to-list-button";
+import { isDailyNeedDepartment } from "@/lib/shop-types";
 import { SafeImage } from "@/components/safe-image";
 import { categoryEmoji, priceUnitLabel } from "@/lib/board/product-look";
 import { formatQuantity, lineTotalPaise } from "@/lib/money";
@@ -63,6 +64,8 @@ export interface ProductCardData {
   /** "(साखर / चीनी)": the Marathi and Hindi names, shown under the name in every language. */
   localNames?: string | null;
   categoryName: string;
+  /** The category's shop type: grocery / daily-need products get "Add to monthly wishlist". */
+  department?: string | null;
   unit: string;
   imageUrl: string | null;
   onlinePricePaise: number | null;
@@ -444,7 +447,7 @@ function BaseProductCard({
         ) : null}
         {inShop && !list ? (
           <div className="absolute left-1 top-1">
-            <AddToListButton shopProductId={product.shopProductId} productName={product.productName} signedIn={signedIn} iconOnly />
+            <AddToListButton shopProductId={product.shopProductId} productName={product.productName} signedIn={signedIn} monthly={isDailyNeedDepartment(product.department)} iconOnly />
           </div>
         ) : null}
         {product.favouriteProductId && !list ? (
@@ -720,7 +723,7 @@ function BaseProductCard({
           ) : null}
 
           {/* docs/purchase-lists-2026-10: keep it on a weekly / monthly list; a guest's button opens sign-in. */}
-          {!inShop && !list ? <AddToListButton shopProductId={product.shopProductId} productName={product.productName} signedIn={signedIn} /> : null}
+          {!inShop && !list ? <AddToListButton shopProductId={product.shopProductId} productName={product.productName} signedIn={signedIn} monthly={isDailyNeedDepartment(product.department)} /> : null}
         </div>
         </div>
       </div>

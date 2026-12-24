@@ -6,12 +6,16 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { Button, inputClass } from "@/components/ui";
-import { KIND_EMOJI, LIST_LIMITS, type ListKind } from "@/lib/purchase-lists";
+import { KIND_EMOJI, LIST_LIMITS, type ListFrequency, type ListKind } from "@/lib/purchase-lists";
+
+/** The list a one-tap "Add to monthly wishlist" fills, made on first use. */
+export const MONTHLY_WISHLIST_NAME = "Monthly wishlist";
 
 interface ListOption {
   id: string;
   name: string;
   kind: ListKind;
+  frequency?: ListFrequency;
 }
 
 /**
@@ -20,7 +24,9 @@ interface ListOption {
  * on it. The lists are fetched each time the picker opens (so a list made from
  * another card is there too), never with the page. A guest sees the button
  * too (testers' list 24-Dec-2026: the wishlist was invisible to guests); it
- * opens sign-in, as Add to cart does. The picker is a sheet over
+ * opens sign-in, as Add to cart does. On a grocery / daily-need product
+ * (`monthly`) one tap puts it on the customer's monthly shopping list — the
+ * first one, or a new "Monthly wishlist" — and "Other list" opens the picker. The picker is a sheet over
  * the page — full width on a phone — so a narrow card or a scrolling row
  * cannot squeeze or clip it.
  */
@@ -29,6 +35,7 @@ export function AddToListButton({
   productName,
   iconOnly = false,
   signedIn = true,
+  monthly = false,
 }: {
   shopProductId: string;
   productName: string;
@@ -36,6 +43,8 @@ export function AddToListButton({
   iconOnly?: boolean;
   /** False for a guest: the button opens sign-in instead of the picker. */
   signedIn?: boolean;
+  /** A grocery / daily-need product: one tap adds it to the monthly wishlist. */
+  monthly?: boolean;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -68,6 +77,44 @@ export function AddToListButton({
       setLists(response.ok ? (payload.lists as ListOption[]) : []);
     } catch {
       setLists([]);
+    }
+  }
+
+  /** One tap: the first monthly shopping list, or a new "Monthly wishlist", gets the product. */
+  async function addToMonthly() {
+    if (!signedIn) {
+      router.push("/signin");
+      return;
+    }
+    setBusy(true);
+    setMessage(null);
+    try {
+      const response = await fetch("/api/purchase-lists");
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        setMessage({ tone: "error", text: payload?.error?.message ?? "Could not open your wishlist." });
+        return;
+      }
+      const all = (payload.lists ?? []) as ListOption[];
+      let target = all.find((l) => l.kind === "SHOPPING" && l.frequency === "MONTHLY") ?? null;
+      if (!target) {
+        const created = await fetch("/api/purchase-lists", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: MONTHLY_WISHLIST_NAME, kind: "SHOPPING", frequency: "MONTHLY" }),
+        });
+        const body = await created.json().catch(() => null);
+        if (!created.ok) {
+          setMessage({ tone: "error", text: body?.error?.message ?? "Could not create your monthly wishlist." });
+          return;
+        }
+        target = { id: body.id, name: body.name, kind: body.kind, frequency: "MONTHLY" };
+      }
+      await addTo(target);
+    } catch {
+      setMessage({ tone: "error", text: "Could not add it to your wishlist." });
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -124,18 +171,38 @@ export function AddToListButton({
 
   return (
     <div className={iconOnly ? "relative" : undefined}>
-      <Button
-        size="sm"
-        variant="ghost"
-        className={iconOnly ? "h-9 w-9 rounded-full border border-cream-200 bg-white/90 !p-0" : "tap-target w-full [--tap-h:44px]"}
-        onClick={() => void openPicker()}
-        aria-expanded={open}
-        aria-haspopup="dialog"
-        aria-label={`Add ${productName} to my wishlist`}
-        data-testid="add-to-list"
-      >
-        <span aria-hidden>📝</span>{iconOnly ? null : " Add to wishlist"}
-      </Button>
+      <div className={monthly ? (iconOnly ? "flex flex-col gap-1" : "flex gap-1") : "contents"}>
+        {monthly ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            className={iconOnly ? "h-9 w-9 rounded-full border border-cream-200 bg-white/90 !p-0" : "tap-target min-w-0 flex-1 [--tap-h:44px]"}
+            onClick={() => void addToMonthly()}
+            disabled={busy}
+            aria-label={`Add ${productName} to my monthly wishlist`}
+            data-testid="add-to-monthly"
+          >
+            <span aria-hidden>🗓️</span>{iconOnly ? null : " Add to monthly wishlist"}
+          </Button>
+        ) : null}
+        <Button
+          size="sm"
+          variant="ghost"
+          className={
+            iconOnly || monthly
+              ? `h-9 w-9 shrink-0 rounded-full border border-cream-200 bg-white/90 !p-0${monthly && !iconOnly ? " self-center" : ""}`
+              : "tap-target w-full [--tap-h:44px]"
+          }
+          onClick={() => void openPicker()}
+          aria-expanded={open}
+          aria-haspopup="dialog"
+          aria-label={`Add ${productName} to my wishlist`}
+          title={monthly ? "Choose another list" : undefined}
+          data-testid="add-to-list"
+        >
+          <span aria-hidden>📝</span>{iconOnly || monthly ? null : " Add to wishlist"}
+        </Button>
+      </div>
       {message ? (
         <p className={`mt-1 text-xs ${iconOnly ? "absolute left-0 top-full z-10 w-36 rounded-lg border border-cream-200 bg-white p-2 shadow " : ""}${message.tone === "ok" ? "text-leaf-700" : "text-red-600"}`} role="status">
           {message.text}
