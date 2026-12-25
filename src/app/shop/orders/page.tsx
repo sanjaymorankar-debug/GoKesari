@@ -12,7 +12,7 @@ import { getCurrentUser } from "@/server/authz/guards";
 import { getBoardLang } from "@/server/board-lang";
 import { getDeliveryOrdersForOrders, getRiderSearchStatus } from "@/server/services/delivery-assignment";
 import { listShopProducts } from "@/server/services/catalogue";
-import { listOrdersForShop } from "@/server/services/orders";
+import { listOrdersForShop, searchShopOrdersByNumber } from "@/server/services/orders";
 import { listShopsForOwner } from "@/server/services/shops";
 import { proofPhotosForOrders, signaturesForOrders } from "@/server/services/delivery-proofs";
 import { invoiceKindsForOrders, orderInvoiceLabel } from "@/server/services/invoices";
@@ -103,7 +103,7 @@ export default async function ShopOrdersPage({
   if (shops.length === 0) redirect("/shop");
   const shop = await activeShop(shops);
 
-  const [allOrders, onlineProducts, wallet, lang, query, boardOn] = await Promise.all([
+  const [latestOrders, onlineProducts, wallet, lang, query, boardOn] = await Promise.all([
     listOrdersForShop(shop.id, { limit: 100 }),
     listShopProducts(shop.id, { onlineOnly: true }),
     getShopWalletStatus(shop.id),
@@ -112,6 +112,13 @@ export default async function ShopOrdersPage({
     isFeatureEnabledForShop("shop_order_board_enabled", shop),
   ]);
 
+  // Owner 25-Dec-2026 (reprint any order): an order-number search looks through the shop's whole history, so an
+  // order older than the latest 100 can still be found, opened and printed again.
+  const searched = normaliseOrderQuery(query.q);
+  const older = searched ? await searchShopOrdersByNumber(shop.id, searched) : [];
+  const loaded = new Set(latestOrders.map((o) => o.id));
+  const allOrders = [...latestOrders, ...older.filter((o) => !loaded.has(o.id))];
+
   // Tabs = the board's Orders submenus (same status groups as its badges), plus Done and All.
   const inGroup = (tab: ShopOrderTab, status: string) =>
     tab === "all"
@@ -119,13 +126,13 @@ export default async function ShopOrdersPage({
       : tab === "done"
         ? !Object.values(SHOP_ORDER_TABS).some((g) => (g as readonly string[]).includes(status))
         : (SHOP_ORDER_TABS[tab] as readonly string[]).includes(status);
-  const countOf = (tab: ShopOrderTab) => allOrders.filter((o) => inGroup(tab, o.status)).length;
+  const countOf = (tab: ShopOrderTab) => latestOrders.filter((o) => inGroup(tab, o.status)).length;
   // No tab chosen: the first one with work waiting, else everything.
   const firstBusy = (["new", "packing", "ready", "out"] as const).find((t) => countOf(t) > 0) ?? "all";
   const tab = pickTab<ShopOrderTab>(query.status, TAB_KEYS, firstBusy);
   // docs/shop-order-board-2026-12 (flag shop_order_board_enabled): stage tabs + order search instead.
   const now = new Date();
-  const stageCounts = countByStage(allOrders, now);
+  const stageCounts = countByStage(latestOrders, now);
   const orderQuery = normaliseOrderQuery(query.q);
   const stage = pickTab<BoardStage>(query.stage, BOARD_STAGES, defaultStage(stageCounts));
   const boardRows = orderQuery
@@ -234,7 +241,8 @@ export default async function ShopOrdersPage({
     deliveryStatus: deliveryOrders.get(o.id)?.status ?? null,
     pickupCode: deliveryOrders.get(o.id)?.pickupCode ?? null,
     pickupQr: pickupQrs.has(o.id) ? { svg: pickupQrs.get(o.id)!.svg, expiresAt: pickupQrs.get(o.id)!.expiresAt } : null,
-    packingSlipUrl: pickupQrs.has(o.id) ? `/shop/orders/${o.id}/packing-slip` : null,
+    // Owner 25-Dec-2026: every order can be printed (and printed again), whatever its status.
+    packingSlipUrl: `/shop/orders/${o.id}/packing-slip`,
     riderSearch: searchByOrder.has(o.id)
       ? {
           state: searchByOrder.get(o.id)!.state,

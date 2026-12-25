@@ -40,6 +40,7 @@ const T = {
   sRefunded: L("Refunded", "रिफंड हुआ", "परतावा दिला"),
   sClosed: L("Closed", "बंद", "बंद"),
   printInvoice: L("View / print invoice", "इनवॉइस देखें / प्रिंट करें", "इनव्हॉइस पहा / प्रिंट करा"),
+  printOrder: L("Print order", "ऑर्डर प्रिंट करें", "ऑर्डर प्रिंट करा"),
   homeDelivery: L("Home delivery", "होम डिलीवरी", "होम डिलिव्हरी"),
   pickup: L("Pickup from shop", "दुकान से पिकअप", "दुकानातून पिकअप"),
   online: L("ONLINE", "ऑनलाइन", "ऑनलाइन"),
@@ -281,6 +282,16 @@ function BoardCard({
         </div>
         <ReturnDeliveryFeeButton orderId={order.id} view={order.deliveryFeeReturn} lang={lang} onChanged={onChanged} />
 
+        {/* Owner 25-Dec-2026: every order can be printed, and printed again later, whatever its status. */}
+        {order.packingSlipUrl ? (
+          <a
+            href={order.packingSlipUrl}
+            className="mr-2 inline-block rounded-lg border border-kesari-700 px-3 py-1.5 text-sm font-semibold text-kesari-700 hover:bg-kesari-50"
+            data-testid="board-print-order"
+          >
+            🖨 {tr(T.printOrder, lang)}
+          </a>
+        ) : null}
         {order.invoiceUrl ? (
           <a
             href={order.invoiceUrl}
