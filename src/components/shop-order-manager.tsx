@@ -57,7 +57,7 @@ const T = {
   pickupCode: L("Pickup code for the rider:", "राइडर के लिए पिकअप कोड:", "रायडरसाठी पिकअप कोड:"),
   qrTitle: L("Pickup QR — the rider scans it at handover", "पिकअप QR — सौंपते समय राइडर इसे स्कैन करेगा", "पिकअप QR — देताना रायडर हा स्कॅन करेल"),
   qrHint: L("Works once. The pickup code still works if the scan fails.", "एक बार ही चलेगा। स्कैन न हो तो पिकअप कोड काम करेगा।", "एकदाच चालतो. स्कॅन न झाल्यास पिकअप कोड चालेल."),
-  printSlip: L("Print packing slip", "पैकिंग स्लिप प्रिंट करें", "पॅकिंग स्लिप प्रिंट करा"),
+  printSlip: L("Print order", "ऑर्डर प्रिंट करें", "ऑर्डर प्रिंट करा"),
   accept: L("Accept order", "ऑर्डर स्वीकारें", "ऑर्डर स्वीकारा"),
   reject: L("Reject", "अस्वीकार करें", "नाकारा"),
   startPicking: L("Start picking", "सामान निकालना शुरू करें", "माल काढायला सुरुवात करा"),
@@ -404,8 +404,13 @@ function OrderRow({
           ) : null}
         </p>
       ) : null}
-      {/* batch-2026-10 WS-C: raise a help desk ticket about this order. */}
-      <p className="mt-2 text-xs">
+      {/* batch-2026-10 WS-C: raise a help desk ticket about this order. Owner 25-Dec-2026: print / reprint any order. */}
+      <p className="mt-2 flex flex-wrap gap-3 text-xs">
+        {order.packingSlipUrl ? (
+          <a href={order.packingSlipUrl} className="font-medium text-kesari-700 hover:underline" data-testid="shop-order-print">
+            🖨 {tr(T.printSlip, lang)}
+          </a>
+        ) : null}
         <a href={`/shop/support?orderId=${order.id}#new`} className="font-medium text-kesari-700 hover:underline">
           {tr(T.help, lang)}
         </a>
@@ -423,11 +428,6 @@ function OrderRow({
           <div className="text-sm text-ink-700">
             <p className="font-medium">{tr(T.qrTitle, lang)}</p>
             <p className="text-xs text-ink-500">{tr(T.qrHint, lang)}</p>
-            {order.packingSlipUrl ? (
-              <a href={order.packingSlipUrl} className="mt-1 inline-block font-medium text-kesari-700 underline">
-                {tr(T.printSlip, lang)}
-              </a>
-            ) : null}
           </div>
         </div>
       ) : null}

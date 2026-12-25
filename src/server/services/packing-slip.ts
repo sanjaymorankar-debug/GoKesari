@@ -1,5 +1,6 @@
 /**
- * Printable packing slip for a packed order (F4.1.3 — batch-2026-10 WS-B):
+ * Printable order / packing slip (F4.1.3 — batch-2026-10 WS-B; owner 25-Dec-2026: any status, with prices and total,
+ * reprintable at any time):
  * items and quantities, order number, the customer's first name and area only
  * (no phone, no street address), the short pickup code once a rider has
  * accepted, and the signed pickup QR while rule pickupQr is on.
@@ -22,7 +23,10 @@ export interface PackingSlip {
   shopName: string;
   customerFirstName: string;
   customerArea: string;
-  items: { name: string; quantity: string; note: string | null }[];
+  /** amountPaise: the line's price as charged (owner 25-Dec-2026: the printed order shows prices and the total). */
+  items: { name: string; quantity: string; note: string | null; amountPaise: number }[];
+  /** What the customer pays (or paid): items, delivery, discount and the total; never the shop's commission. */
+  money: { subtotalPaise: number; deliveryFeePaise: number; discountPaise: number; totalPaise: number; paymentMethod: string };
   /** The 4-digit code the rider gives at handover — only once a rider has accepted. */
   pickupCode: string | null;
   qr: ShopPickupQr | null;
@@ -64,9 +68,17 @@ export async function getPackingSlip(orderId: string, viewer: { id: string; role
               name: i.substituteNameSnapshot,
               quantity: formatQuantity(i.substituteQuantityMilli, i.substituteUnitSnapshot),
               note: `instead of ${i.productNameSnapshot}`,
+              amountPaise: i.substituteLineTotalPaise ?? i.lineTotalPaise,
             }
-          : { name: i.productNameSnapshot, quantity: formatQuantity(i.quantityMilli, i.unitSnapshot), note: null },
+          : { name: i.productNameSnapshot, quantity: formatQuantity(i.quantityMilli, i.unitSnapshot), note: null, amountPaise: i.lineTotalPaise },
       ),
+    money: {
+      subtotalPaise: row.order.subtotalPaise,
+      deliveryFeePaise: row.order.deliveryFeePaise,
+      discountPaise: row.order.discountPaise ?? 0,
+      totalPaise: row.order.totalPaise,
+      paymentMethod: row.order.paymentMethod ?? "ONLINE",
+    },
     pickupCode: delivery?.status === "ACCEPTED" && row.order.status === "ASSIGNED" ? delivery.pickupCode : null,
     qr: await getPickupQrForOrder(orderId),
     paymentNote: row.order.paymentMethod === "COD" ? "Cash on delivery — the rider collects payment" : null,
