@@ -1902,6 +1902,24 @@ export async function listOrdersForShop(
   return attachItems(rows);
 }
 
+/**
+ * Owner 25-Dec-2026 (reprint any order): the shop's orders whose number contains `query` (letters and digits only,
+ * upper case, as normaliseOrderQuery gives it), searched over the shop's whole history, not only the latest 100
+ * the order board loads. Newest first, at most `limit`.
+ */
+export async function searchShopOrdersByNumber(shopId: string, query: string, limit = 20): Promise<OrderDetail[]> {
+  const q = query.replace(/[^0-9A-Z]/g, "");
+  if (!q) return [];
+  const rows = await db
+    .select({ order: orders, shopName: shops.name, shopSlug: shops.slug })
+    .from(orders)
+    .innerJoin(shops, eq(orders.shopId, shops.id))
+    .where(and(eq(orders.shopId, shopId), sql`upper(regexp_replace(${orders.orderNumber}, '[^0-9A-Za-z]', '', 'g')) like ${`%${q}%`}`))
+    .orderBy(desc(orders.createdAt))
+    .limit(Math.min(Math.max(limit, 1), 50));
+  return attachItems(rows);
+}
+
 async function attachItems(
   rows: { order: Order; shopName: string; shopSlug: string }[],
 ): Promise<OrderDetail[]> {
