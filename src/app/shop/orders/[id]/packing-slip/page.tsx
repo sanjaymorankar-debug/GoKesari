@@ -6,8 +6,11 @@ import { Card } from "@/components/ui";
 import { getCurrentUser } from "@/server/authz/guards";
 import { findPackingSlip } from "@/server/packing-slip-page";
 
-export const metadata = { title: "Packing slip" };
+export const metadata = { title: "Order print" };
 export const dynamic = "force-dynamic";
+
+const PAYMENT_LABEL: Record<string, string> = { COD: "cash on delivery", ONLINE: "paid online", WALLET: "paid from wallet" };
+const inr = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /** Print only the slip, not Seller Central's frame. */
 const PRINT_CSS =
@@ -25,6 +28,9 @@ export default async function PackingSlipPage({ params }: { params: Promise<{ id
   // Read once per request: the Seller Central layout asked first, to answer 404 before streaming (D-109).
   const slip = await findPackingSlip(id);
   if (!slip) notFound();
+  const { subtotalPaise, deliveryFeePaise, discountPaise, totalPaise } = slip.money;
+  // Whatever else the total carries (platform fee, tax), so the printed lines always add up to the total.
+  const other = totalPaise - subtotalPaise - deliveryFeePaise + discountPaise;
 
   return (
     <div className="mx-auto max-w-xl space-y-4 p-4">
@@ -33,12 +39,12 @@ export default async function PackingSlipPage({ params }: { params: Promise<{ id
         <Link href="/shop/orders" className="text-sm font-medium text-kesari-700 underline">
           Back to orders
         </Link>
-        <PrintButton label="Print packing slip" />
+        <PrintButton label="Print order" />
       </div>
       <Card className="space-y-4 p-6 text-sm print:border-0 print:shadow-none" data-testid="packing-slip">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="text-xl font-bold text-ink-900">Packing slip</h1>
+            <h1 className="text-xl font-bold text-ink-900">Order</h1>
             <p className="text-ink-600">{slip.shopName}</p>
           </div>
           <div className="text-right">
@@ -60,6 +66,7 @@ export default async function PackingSlipPage({ params }: { params: Promise<{ id
             <tr className="border-b border-cream-200 text-left text-xs uppercase text-ink-500">
               <th className="py-1">Item</th>
               <th className="py-1 text-right">Qty</th>
+              <th className="py-1 text-right">Amount</th>
             </tr>
           </thead>
           <tbody>
@@ -70,9 +77,40 @@ export default async function PackingSlipPage({ params }: { params: Promise<{ id
                   {item.note ? <span className="text-xs text-ink-500"> ({item.note})</span> : null}
                 </td>
                 <td className="py-1.5 text-right font-medium">{item.quantity}</td>
+                <td className="py-1.5 text-right">{inr(item.amountPaise)}</td>
               </tr>
             ))}
           </tbody>
+          <tfoot data-testid="order-print-totals">
+            <tr>
+              <td className="pt-2 text-ink-600" colSpan={2}>Items</td>
+              <td className="pt-2 text-right">{inr(slip.money.subtotalPaise)}</td>
+            </tr>
+            {slip.money.deliveryFeePaise > 0 ? (
+              <tr>
+                <td className="text-ink-600" colSpan={2}>Delivery</td>
+                <td className="text-right">{inr(slip.money.deliveryFeePaise)}</td>
+              </tr>
+            ) : null}
+            {other !== 0 ? (
+              <tr>
+                <td className="text-ink-600" colSpan={2}>Other charges (fees, tax)</td>
+                <td className="text-right">{inr(other)}</td>
+              </tr>
+            ) : null}
+            {slip.money.discountPaise > 0 ? (
+              <tr>
+                <td className="text-ink-600" colSpan={2}>Discount</td>
+                <td className="text-right">−{inr(slip.money.discountPaise)}</td>
+              </tr>
+            ) : null}
+            <tr className="border-t border-cream-200 font-bold text-ink-900">
+              <td className="pt-1" colSpan={2}>
+                Total ({PAYMENT_LABEL[slip.money.paymentMethod] ?? slip.money.paymentMethod})
+              </td>
+              <td className="pt-1 text-right">{inr(slip.money.totalPaise)}</td>
+            </tr>
+          </tfoot>
         </table>
         {slip.paymentNote ? <p className="font-medium text-kesari-800">{slip.paymentNote}</p> : null}
 
