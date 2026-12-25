@@ -2085,9 +2085,9 @@
       "found": "2026-11-04 UX/QA audit (Staging, Mobile web)",
       "actual": "Pixel 7, 4G profile, location allowed: open https://test.gokesari.com/shops/nearby.",
       "expected": "Reserve the list's space while the location resolves. Production measured 0.00 (location not resolved there), so check again after the next release.",
-      "fix": "The location card keeps the same height before and after the position is known, and the results area keeps its room (min 60svh) while the position and the shops load. Measured locally on 19-Nov-2026 (Pixel 7 profile, location shared, 4 shops): CLS 0.0088 and 0.00 (was 0.33 on staging). Unit tests tests/unit/r2-quick-defects-2026-11-19.test.ts; integration tests tests/integration/r2-quick-defects-2026-11-19.test.ts.",
-      "status": "Open",
-      "fixedIn": "Release R2 (branch fix/r2-quick-defects-2026-11-19), 19-Nov-2026",
+      "fix": "Now 0.0108 CLS (Google 'good' ≤ 0.1; was 0.33). Owner to decide whether the suite's 0.01 target stays.",
+      "status": "Open (owner decision)",
+      "fixedIn": "Release 2 review 24-Dec-2026 (PR #929); code checked on main dfc4406, 25-Dec-2026",
       "retest": " | 08-Dec-2026 gokesari.com and test.gokesari.com: CLS 0.0108 (3 shifts) — far better than 0.33 and inside Google's \"good\" 0.1, but over the suite's 0.01 target; owner to decide whether 0.01 stays the target."
     },
     {
@@ -2098,9 +2098,9 @@
       "found": "2026-11-04 UX/QA audit (Staging + Production, Mobile web)",
       "actual": "Pixel 7 emulation, 9 Mbps / 150 ms RTT, CPU ×4. Signed-in customer: https://test.gokesari.com/.",
       "expected": "LCP ≤ 2.5 s (Google 'good'). Benchmarks (Blinkit, Zepto) paint the first shelf in about 1.5–2 s.",
-      "fix": "",
+      "fix": "Not fixed: needs a measured performance pass on staging (profiling, image / JS budget); proposed as its own task on 24-Dec-2026.",
       "status": "Open",
-      "fixedIn": "",
+      "fixedIn": "Release 2 review 24-Dec-2026 (PR #929); code checked on main dfc4406, 25-Dec-2026",
       "retest": ""
     },
     {
@@ -2816,8 +2816,9 @@
       "found": "23-Nov-2026 23.35 IST, test.gokesari.com, while automating TC-REFM-015 (P0 run of the 23-Nov cases); PR #470.",
       "actual": "GET /api/admin/referral-moves/shops?q=Asmy answers 200 with 20 shops, none of them named Asmy; the real shop 'Asmy test2' is cut off by the limit of 20. q=Asmy test2 gives 14 shops, only one of them Asmy. searchShopsForMove (src/server/dealers/referral-moves.ts) ORs the name match with shops.phone like '%' || <digits of the search> || '%'; a search without digits becomes like '%%', which matches every shop with a phone.",
       "expected": "TC-REFM-006: a name search lists the shops whose name matches; a phone search lists the shop with that number.",
-      "fix": "Not fixed. Add the phone condition only when the search has enough digits (e.g. 4 or more); otherwise match the name only.",
-      "status": "Open"
+      "fix": "Already fixed before 24-Dec: searchShopsForMove (src/server/dealers/referral-moves.ts) matches the phone only for a term with 3+ digits.",
+      "status": "Fixed (re-test pending)",
+      "fixedIn": "Release 2 review 24-Dec-2026 (PR #929); code checked on main dfc4406, 25-Dec-2026"
     },
     {
       "id": "D-160",
@@ -2920,8 +2921,9 @@
       "found": "staging automated run 26-Nov-2026 21.40 IST (tests/qa/signed-in/onboarding-v2-customer.spec.ts), test.gokesari.com 03fc4a01",
       "actual": "Wallet-paid delivery order on shop A placed with 'Set the location after paying' (addressPendingSince set). Shop: accept → start OK; POST /api/orders/<id>/fulfilment-plan {option: GOKESARI_PARTNER, markReady: true} → 422 'This order has no delivery address — choose pickup.'. The same call with option PICKUP → 200: order READY as a pickup while addressPendingSince is still set (the customer still sees the delivery-location prompt). Rule fulfilmentOptions is ON on staging.",
       "expected": "README #13: the order goes to the shop at once; the shop packs and marks it ready; rider dispatch waits until the customer sets the location (then dispatchReadyOrder finds a rider). Pickup must not be offered as the way out for a paid delivery order.",
-      "fix": "src/server/services/fulfilment-options.ts:302-305 — for SHOP_DELIVERY / GOKESARI_PARTNER accept an order whose addressPendingSince is set (plan without address; dispatch already waits in delivery-assignment.ts:205), and refuse PICKUP for an address-pending delivery order (or say 'waiting for the customer's location'). Also tests/qa/lib/flows.ts readyWithPartner falls back to PICKUP on this 422 and would hide it.",
-      "status": "Open"
+      "fix": "Already fixed before 24-Dec: address-pending delivery orders are planned as delivery; Pickup is refused with ADDRESS_PENDING_NO_PICKUP (src/server/services/fulfilment-options.ts).",
+      "status": "Fixed (re-test pending)",
+      "fixedIn": "Release 2 review 24-Dec-2026 (PR #929); code checked on main dfc4406, 25-Dec-2026"
     },
     {
       "id": "D-167",
@@ -2933,8 +2935,9 @@
       "found": "staging hand test 26-Nov-2026 21.26 IST (gk-shop, /shop/register?new=1), test.gokesari.com 03fc4a01",
       "actual": "The 'I accept GoKesari's Terms & Conditions and Privacy Policy (version 2026-11-26)' links point to /terms and /privacy; both answer HTTP 404 on test.gokesari.com. The owner is asked to accept documents he cannot open.",
       "expected": "Links open the published documents (/legal/terms, /legal/privacy-policy — as the customer login sheet does).",
-      "fix": "src/components/registration/onboarding-v2-steps.tsx:133-134 — href=\"/legal/terms\" and href=\"/legal/privacy-policy\"",
-      "status": "Open"
+      "fix": "Already fixed before 24-Dec: links go to /legal/terms and /legal/privacy-policy (src/components/registration/onboarding-v2-steps.tsx).",
+      "status": "Fixed (re-test pending)",
+      "fixedIn": "Release 2 review 24-Dec-2026 (PR #929); code checked on main dfc4406, 25-Dec-2026"
     },
     {
       "id": "D-168",
@@ -2946,8 +2949,9 @@
       "found": "staging automated run 26-Nov-2026 21.32 IST (tests/qa/signed-in/onboarding-v2-customer.spec.ts), test.gokesari.com 03fc4a01",
       "actual": "After the tick the sheet shows only 'Terms accepted 26 Nov 2026, 09.32 PM IST.'; POST /api/onboarding-v2/customer/consent answers version 2026-10-24 (CURRENT_POLICY_VERSION) but the page never shows it. The shop identity step shows and records version 2026-11-26 (ONBOARDING_V2_TERMS_VERSION) for the same TERMS_AND_PRIVACY consent.",
       "expected": "Brief: Terms tick recorded and shown with version + time (IST); one Terms version for the same consent.",
-      "fix": "src/components/onboarding-v2/login-sheet.tsx:245 — show the version (payload.version) with the time; align src/server/onboarding-v2/shop-view.ts:30 ONBOARDING_V2_TERMS_VERSION with src/lib/legal-docs.ts:10 (or the published version) — owner to confirm which version is current",
-      "status": "Open"
+      "fix": "Already fixed before 24-Dec: the login sheet shows 'Terms accepted (version …) <time IST>'; both steps record CURRENT_POLICY_VERSION (src/app/api/onboarding-v2/customer/consent/route.ts).",
+      "status": "Fixed (re-test pending)",
+      "fixedIn": "Release 2 review 24-Dec-2026 (PR #929); code checked on main dfc4406, 25-Dec-2026"
     },
     {
       "id": "D-169",
@@ -2959,8 +2963,9 @@
       "found": "staging hand test 26-Nov-2026 22.01 IST (customer2, /franchise/start), test.gokesari.com 03fc4a01",
       "actual": "Reserve and pay for GKZ-PUN-06 opened Cashfree's checkout; the tab was closed without paying. /franchise/my then showed 'Waiting for payment · GKZ-PUN-06 · ₹1,77,000 · held until 26-Nov-2026, 22.00 IST · Payment being verified' with no Pay / Cancel action. At 22.01 IST a new Reserve and pay for the same zone answered 'Nothing was reserved: you already hold or are booking GKZ-PUN-06. Remove this zone and try again.' The booking is PAYMENT_PENDING, so releaseExpiredHolds (RESERVED only) and cancelReservation ('The payment has started…') both skip it until the gateway order lapses. Four more zones (GKZ-PUN-10, -11, -41, -46) stay 'Waiting for payment' from this test pass the same way.",
       "expected": "After the hold time the zone is free again (or the buyer can continue the same payment / cancel it); the page does not promise a hold time it does not keep.",
-      "fix": "src/server/franchise/booking.ts:459 releaseExpiredHolds / cancelReservation — expire a PAYMENT_PENDING booking whose hold has passed (after checking the gateway order is not paid, e.g. terminate the Cashfree order), or offer 'Continue payment' on /franchise/my for an open checkout",
-      "status": "Open"
+      "fix": "Already fixed behind flag flow_f21: releaseHeldPaymentSlots (src/server/franchise/booking.ts, jobs.ts) frees a zone held while paying after the hold + grace. Takes effect only where flag flow_f21 is ON.",
+      "status": "Fixed (re-test pending)",
+      "fixedIn": "Release 2 review 24-Dec-2026 (PR #929); code checked on main dfc4406, 25-Dec-2026"
     },
     {
       "id": "D-170",
@@ -3164,10 +3169,11 @@
       "found": "staging automated run 27-Nov-2026 09.41-11.41 IST (docs/testing/qa-runs/2026-11-27-staging-flows-v3-8cc91cc9.json), test.gokesari.com 8cc91cc9",
       "actual": "POST /api/admin/dealer-schemes/<Free id> {action:\"compare\", a:<v1>, b:<v2>} as the staging operator (gk-ops) answers 403 “You do not have access to do that.” (admin: 200 with the diff). The scheme page's “Compare versions” button calls the same API, so the operator's read-only compare is broken. POST /api/admin/dealer-schemes as the operator answers 403 “You do not have access to do that.” Both passed in the 27-Nov 01.01 IST baseline (79e57873). Cause: the D-170 fix (17435e23) refuses every POST before the body is read unless the user may edit or publish, which also catches the read-only “compare” action and replaces requireSchemePermission's message.",
       "expected": "TC-DPLT-036 step 3 / TC-DPLT-059 step 3: the operator gets the same compare table (read-only screen, compare works). TC-DPLT-059 step 4: an operator's scheme write is refused 403 “You may not change dealer schemes.”",
-      "fix": "src/app/api/admin/dealer-schemes/[id]/route.ts and route.ts: keep the before-body check for callers with no scheme permission at all (customer / shop owner → 403, D-170), but let users with view permission through to the per-action check (compare = view; save/publish/status/delete = edit/publish) and throw forbidden(\"You may not change dealer schemes.\") for a viewer's write.",
-      "status": "Open",
+      "fix": "Already fixed before 24-Dec: viewers reach compare; writes say 'You may not change dealer schemes.' (src/app/api/admin/dealer-schemes/[id]/route.ts).",
+      "status": "Fixed (re-test pending)",
       "note": "Renumbered from D-173 on 07-Dec-2026 (the ID was also used by the shop software import defect).",
-      "retest": "Not re-tested 07-Dec-2026: the staging operator session (gk-ops) has expired and Gmail was not available to renew it (E-49)"
+      "retest": "Not re-tested 07-Dec-2026: the staging operator session (gk-ops) has expired and Gmail was not available to renew it (E-49)",
+      "fixedIn": "Release 2 review 24-Dec-2026 (PR #929); code checked on main dfc4406, 25-Dec-2026"
     },
     {
       "id": "E-46",
@@ -3379,9 +3385,9 @@
       "found": "test.gokesari.com feature verification run, 08-Dec-2026 (10.51–13.01 IST)",
       "actual": "POST team action downgrade for the TC-OV2-062 team lead answered 200 {member:{id}} where 409 was expected; the TC-OV2-063 agent had not been reassigned yet.",
       "expected": "Downgrade refused (409) while agents report to the team lead (owner rule 26-Nov-2026); allowed after they are reassigned.",
-      "fix": "Confirm from the run's data that the agent's parent was the lead; if so, add the 'agents report to him' check to the downgrade action.",
-      "status": "Open",
-      "fixedIn": "",
+      "fix": "Not a defect: with flag flow_f8 ON (test site) downgrading a team lead moves their agents in the same step by design (flow F8); with flow_f8 OFF the 409 still applies.",
+      "status": "Not a defect",
+      "fixedIn": "Release 2 review 24-Dec-2026 (PR #929); code checked on main dfc4406, 25-Dec-2026",
       "retest": ""
     },
     {
