@@ -1,6 +1,12 @@
 import { CURRENT_POLICY_VERSION } from "@/lib/legal-docs";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "Subscription Terms" };
+export const metadata = pageMeta({
+  path: "/legal/subscription-terms",
+  title: "Subscription Terms",
+  description:
+    "The terms for daily and regular subscriptions on GoKesari: how deliveries are paid for, low balance, pausing and cancelling.",
+});
 
 export default function SubscriptionTermsPage() {
   return (

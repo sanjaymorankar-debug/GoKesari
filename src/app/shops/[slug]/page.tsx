@@ -30,6 +30,11 @@ import { listLiveOffersForShop } from "@/server/services/shop-offers";
 import { listGalleryPhotos } from "@/server/services/shop-gallery";
 import { getPublicShopBySlug, getSuspendedShopNameBySlug, isShopOpenNow } from "@/server/services/shops";
 import { withWalletGate } from "@/server/services/serviceability";
+import { loadShopTypeRegistry } from "@/server/services/shop-types";
+import { productListPath } from "@/lib/product-list-pages";
+import { shopMeta } from "@/lib/seo";
+import { JsonLd } from "@/components/json-ld";
+import { breadcrumbLd, shopLd } from "@/lib/structured-data";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +46,12 @@ export async function generateMetadata({
 }) {
   const { slug } = await params;
   const shop = await getPublicShopBySlug(slug);
-  return { title: shop?.name ?? "Shop" };
+  if (!shop) return { title: "Shop", robots: { index: false, follow: true } };
+  await loadShopTypeRegistry();
+  // docs/seo-2026-12: a shop that sells goods but lists none yet stays out of search results.
+  const { showOutOfStock } = await uxAuditFlags();
+  const listed = categoryGroupOf(shop.shopType) !== "SHOPPING" || (await listStorefrontCategories(shop.id, { includeOutOfStock: showOutOfStock })).length > 0;
+  return shopMeta(shop, shopTypeLabel(shop.shopType), { index: listed });
 }
 
 /** Public shop profile (§16). Only APPROVED shops resolve — others 404. */
@@ -287,6 +297,12 @@ export default async function ShopPage({
 
   return (
     <>
+      <JsonLd
+        nodes={[
+          shopLd(shop, { phone: shop.contactPhone, photos: galleryPhotos.map((p) => p.url) }),
+          breadcrumbLd([{ name: "Shops", path: "/shops" }, { name: shop.name, path: `/shops/${shop.slug}` }]),
+        ]}
+      />
       {compact ? compactHeader : (
       <Card className="mb-3 overflow-hidden sm:mb-6">
         <div className="h-3 bg-gradient-to-br sm:h-20 from-kesari-100 via-cream-100 to-leaf-100" />
@@ -465,6 +481,15 @@ export default async function ShopPage({
           favourites={favourites}
           initialView={parseProductView(cookieStore.get(PRODUCT_VIEW_COOKIE)?.value)}
         />
+      ) : null}
+
+      {/* docs/seo-2026-12: search engines do not scroll; this leads them to every product. */}
+      {categories.reduce((n, c) => n + c.count, 0) > BROWSE_CHUNK ? (
+        <p className="mb-8 text-center">
+          <Link prefetch={false} href={productListPath(shop.slug)} className="inline-flex min-h-11 items-center text-sm font-medium text-kesari-700 hover:underline" data-testid="shop-all-products-link">
+            {L3("All products as a simple list", "सभी उत्पाद एक सरल सूची में", "सर्व उत्पादने साध्या यादीत")} →
+          </Link>
+        </p>
       ) : null}
 
       {categories.length === 0 ? (

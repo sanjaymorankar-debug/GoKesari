@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 
+import { JsonLd } from "@/components/json-ld";
 import { CustomerBoard } from "@/components/board/customer-board";
 import { HomePage, type HomePageData } from "@/components/home/home-page";
 import type { ProductTile } from "@/components/home/product-tiles";
@@ -7,6 +8,8 @@ import { REFERRAL_COOKIE } from "@/lib/customer-referrals";
 import { tr } from "@/lib/board/i18n";
 import { DEFAULT_BANNERS, type BannerSlide } from "@/lib/home-banners";
 import { getEnv } from "@/lib/env";
+import { pageMeta } from "@/lib/seo";
+import { organizationLd, websiteLd } from "@/lib/structured-data";
 import { getCurrentUser } from "@/server/authz/guards";
 import { loadCustomerBoard } from "@/server/board-data";
 import { getBoardHeaderData } from "@/server/board-header-data";
@@ -23,6 +26,13 @@ import { getRule } from "@/server/services/settings";
 import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { searchShops } from "@/server/services/shops";
 
+export const metadata = pageMeta({
+  path: "/",
+  title: "GoKesari — Local shops, groceries & daily needs near you",
+  absoluteTitle: true,
+  description:
+    "Shop online from local stores near you: groceries, snacks, sweets, puja items and daily needs. Order on GoKesari for home delivery or pickup.",
+});
 export const dynamic = "force-dynamic";
 
 /** Shops shown on the home page; the rest are one tap away on /shops. */
@@ -35,7 +45,16 @@ const HOME_SHOPS = 6;
  * Deliver links — the account tiles moved to the header's Account menu, the
  * phone drawer and the bottom navigation. Off: the Tile Board home as before.
  */
-export default async function HomePageRoute() {
+export default function HomePageRoute() {
+  return (
+    <>
+      <JsonLd nodes={[organizationLd(), websiteLd()]} />
+      <HomeContent />
+    </>
+  );
+}
+
+async function HomeContent() {
   const user = await getCurrentUser();
   // F11: arrived through a friend's referral link and not yet applied — prompt once signed in.
   const referralCode = (await cookies()).get(REFERRAL_COOKIE)?.value;

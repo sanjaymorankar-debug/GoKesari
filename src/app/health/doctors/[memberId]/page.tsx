@@ -12,6 +12,7 @@ import { consultEnabled } from "@/server/consult/access";
 import { healthEnabled } from "@/server/health/access";
 import { doctorPublicProfile, type ClinicView } from "@/server/health/find-doctor-views";
 import { recordProfileView } from "@/server/health/prime";
+import { pageMeta } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,12 @@ export async function generateMetadata({ params }: { params: Promise<Params> }) 
   const { memberId } = await params;
   if (!UUID.test(memberId)) return { title: "Doctor" };
   const d = await doctorPublicProfile(memberId).catch(() => null);
-  return { title: d ? `${d.name} — book an appointment` : "Doctor" };
+  if (!d) return { title: "Doctor" };
+  return pageMeta({
+    path: `/health/doctors/${memberId}`,
+    title: `${d.name} — book an appointment`,
+    description: `Book a clinic visit or video consultation with ${d.name} on GoKesari: clinics, fees and free times.`,
+  });
 }
 
 function hoursText(c: ClinicView): string[] {

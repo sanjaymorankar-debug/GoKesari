@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { Card, PageHeader } from "@/components/ui";
 import { LEGAL_ENTITY } from "@/lib/legal-docs";
+import { placeName, pageMeta } from "@/lib/seo";
 import { isFoodBusinessShopType } from "@/lib/shop-types";
 import { loadShopTypeRegistry } from "@/server/services/shop-types";
 import { getPublicVerifiedDocuments } from "@/server/services/seller-verification";
@@ -15,7 +16,12 @@ export async function generateMetadata({
 }) {
   const { slug } = await params;
   const shop = await getPublicShopBySlug(slug);
-  return { title: shop ? `Seller information — ${shop.name}` : "Shop" };
+  if (!shop) return { title: "Shop" };
+  return pageMeta({
+    path: `/shops/${shop.slug}/contact`,
+    title: `Seller information — ${shop.name}`,
+    description: `Contact and seller details of ${shop.name}, ${placeName(shop)}, on GoKesari: address, customer care contact and verified documents.`,
+  });
 }
 
 /**
