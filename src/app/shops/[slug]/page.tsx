@@ -31,6 +31,7 @@ import { listGalleryPhotos } from "@/server/services/shop-gallery";
 import { getPublicShopBySlug, getSuspendedShopNameBySlug, isShopOpenNow, shopCustomerContact } from "@/server/services/shops";
 import { withWalletGate } from "@/server/services/serviceability";
 import { loadShopTypeRegistry } from "@/server/services/shop-types";
+import { productListPath } from "@/lib/product-list-pages";
 import { shopMeta } from "@/lib/seo";
 import { JsonLd } from "@/components/json-ld";
 import { breadcrumbLd, shopLd } from "@/lib/structured-data";
@@ -502,6 +503,15 @@ export default async function ShopPage({
           favourites={favourites}
           initialView={parseProductView(cookieStore.get(PRODUCT_VIEW_COOKIE)?.value)}
         />
+      ) : null}
+
+      {/* docs/seo-2026-12: search engines do not scroll; this leads them to every product. */}
+      {categories.reduce((n, c) => n + c.count, 0) > BROWSE_CHUNK ? (
+        <p className="mb-8 text-center">
+          <Link prefetch={false} href={productListPath(shop.slug)} className="inline-flex min-h-11 items-center text-sm font-medium text-kesari-700 hover:underline" data-testid="shop-all-products-link">
+            {L3("All products as a simple list", "सभी उत्पाद एक सरल सूची में", "सर्व उत्पादने साध्या यादीत")} →
+          </Link>
+        </p>
       ) : null}
 
       {categories.length === 0 ? (
