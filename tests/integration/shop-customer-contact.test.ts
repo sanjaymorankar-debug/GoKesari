@@ -70,6 +70,15 @@ describe("C1 — shop customer contact", () => {
     await expect(updateShop(shop.id, { whatsappNumber: "0000000000" }, owner)).rejects.toThrow(/WhatsApp/);
   });
 
+  it("CONTACT_OR_REGISTERED: the entered number wins; a shop without one shows its registration mobile", async () => {
+    const { shop, owner } = await setup();
+    const admin = await createUser({ role: "ADMIN" });
+    await setRule("shopContact", { customerVisible: "CONTACT_OR_REGISTERED" }, { id: admin.id, role: "ADMIN" });
+    expect(await shopCustomerContact((await getPublicShopBySlug(shop.slug))!)).toEqual({ phone: REGISTRATION_PHONE, whatsapp: null, usePlatformCare: false });
+    await updateShop(shop.id, { contactPhone: "9123456780" }, owner);
+    expect((await shopCustomerContact((await getPublicShopBySlug(shop.slug))!)).phone).toBe("9123456780");
+  });
+
   it("REGISTERED_PHONE restores the original behaviour (registration phone shown)", async () => {
     const { shop } = await setup();
     const admin = await createUser({ role: "ADMIN" });

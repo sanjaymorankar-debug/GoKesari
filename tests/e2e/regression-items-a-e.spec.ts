@@ -424,9 +424,9 @@ test("C1: customers see only the shop's own contact numbers, never the registrat
   await expect(card.getByText("Saved.")).toBeVisible();
 
   await anon.goto(`/shops/${SHOP_SLUG}/contact`);
-  await expect(anon.getByTestId("shop-customer-care")).toContainText("9123456780");
-  await expect(anon.getByTestId("shop-customer-care")).toContainText("WhatsApp 9123456781");
-  await expect(anon.getByTestId("shop-customer-care")).not.toContainText(shop.phone);
+  await expect(anon.getByTestId("shop-contact-mobile")).toContainText("9123456780");
+  await expect(anon.getByTestId("shop-contact-mobile")).toContainText("WhatsApp 9123456781");
+  await expect(anon.getByTestId("shop-contact-mobile")).not.toContainText(shop.phone);
   const html = await anon.content();
   expect(html).not.toContain(shop.phone);
 });

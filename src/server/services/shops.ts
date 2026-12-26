@@ -1720,7 +1720,9 @@ export async function getPublicShopById(shopId: string): Promise<PublicShop | un
  * SHOP_CONTACT: only the contact phone / WhatsApp number the shopkeeper
  * entered for customers — never the registration phone or the owner's login
  * number; with neither entered, `usePlatformCare` asks the page to show
- * GoKesari customer care instead. REGISTERED_PHONE: the original behaviour.
+ * GoKesari customer care instead. CONTACT_OR_REGISTERED: the same, but a shop
+ * without a contact phone shows its registration mobile. REGISTERED_PHONE: the
+ * original behaviour.
  */
 export async function shopCustomerContact(
   shop: Pick<Shop, "phone" | "contactPhone" | "whatsappNumber">,
@@ -1729,7 +1731,7 @@ export async function shopCustomerContact(
   if (customerVisible === "REGISTERED_PHONE") {
     return { phone: shop.phone, whatsapp: null, usePlatformCare: false };
   }
-  const phone = shop.contactPhone || null;
+  const phone = shop.contactPhone || (customerVisible === "CONTACT_OR_REGISTERED" ? shop.phone : null) || null;
   const whatsapp = shop.whatsappNumber || null;
   return { phone, whatsapp, usePlatformCare: !phone && !whatsapp };
 }

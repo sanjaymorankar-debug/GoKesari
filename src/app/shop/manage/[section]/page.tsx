@@ -519,7 +519,11 @@ export default async function ShopManagePage({
             <ShopSettingsForm shopId={shop.id} initialHours={shop.openingHours} initialDeliveryHours={shop.deliveryHours} lang={await getBoardLang()} />
           </div>
           <div className="mb-8">
-            <ShopCustomerContactForm shopId={shop.id} initial={{ contactPhone: shop.contactPhone, whatsappNumber: shop.whatsappNumber }} />
+            <ShopCustomerContactForm
+              shopId={shop.id}
+              initial={{ contactPhone: shop.contactPhone, whatsappNumber: shop.whatsappNumber }}
+              registeredPhoneShown={(await getRule("shopContact")).customerVisible !== "SHOP_CONTACT"}
+            />
           </div>
           {/* docs/delta CF-011 (D-144): logo upload, only while the flag is on for this shop. */}
           {(await isFeatureEnabledForShop(SHOP_LOGO_FLAG, shop)) ? (
