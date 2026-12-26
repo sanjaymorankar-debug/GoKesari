@@ -190,4 +190,14 @@ describe("food pack sizes", () => {
     const cart = await getCart(user.id);
     expect(cart.groups[0].lines[0]).toMatchObject({ productName: "Cow Milk", packKey: "", packLabel: null, lineTotalPaise: 14000 });
   });
+  it("lets an admin (who may upload any shop's products) set another shop's pack prices, but not a stranger", async () => {
+    const { shop, sp } = await sweetShop();
+    const admin = await createUser({ role: "ADMIN" });
+    await setListingPacks(shop.id, sp.id, all3([12500, 25000, 50000]), admin);
+    const [row] = await db.select().from(shopProducts).where(eq(shopProducts.id, sp.id));
+    expect(row.onlinePricePaise).toBe(12500);
+    const stranger = await createUser({ role: "SHOP_OWNER" });
+    await expect(setListingPacks(shop.id, sp.id, all3([1, 2, 3]), stranger)).rejects.toThrow(/belong|own shop/);
+  });
+
 });
