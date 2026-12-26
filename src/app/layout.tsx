@@ -39,15 +39,16 @@ import { headers } from "next/headers";
 import { DualAuthBanner } from "@/components/dual-verify/dual-auth-banner";
 import { DualAuthFetchGuard } from "@/components/dual-verify/fetch-guard";
 import { dualAuthInForce, missingFactorsForBanner } from "@/server/dual-auth/policy";
+import { siteOrigin } from "@/lib/seo";
 import "./globals.css";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: {
     default: "GoKesari — Everything for Everyone, Everywhere",
     template: "%s · GoKesari",
   },
   description:
-    "Every local shop near you, in one directory. Wallet payments and flexible daily subscriptions.",
+    "Shop online from local stores near you on GoKesari: groceries, snacks, sweets, puja items and daily needs, for home delivery or pickup.",
   // Added to the iPhone home screen, the site opens full-screen like an app
   // (with src/app/manifest.ts); the status bar stays light, above the page.
   applicationName: "GoKesari",
@@ -55,6 +56,11 @@ export const metadata: Metadata = {
   // Next emits the standard mobile-web-app-capable tag; iOS before 16.4 reads only Apple's own.
   other: { "apple-mobile-web-app-capable": "yes" },
 };
+
+/** The base for every page's canonical address (docs/seo-2026-12), read per request: one build may serve either site. */
+export function generateMetadata(): Metadata {
+  return { metadataBase: new URL(siteOrigin()), ...metadata };
+}
 
 export const viewport: Viewport = {
   width: "device-width",

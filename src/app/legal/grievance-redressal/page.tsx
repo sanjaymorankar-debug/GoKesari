@@ -3,8 +3,14 @@ import Link from "next/link";
 import { CURRENT_POLICY_VERSION } from "@/lib/legal-docs";
 import { getGrievanceOfficer } from "@/server/aftercare/grievance-officer";
 import { getRule } from "@/server/services/settings";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "Grievance Redressal" };
+export const metadata = pageMeta({
+  path: "/legal/grievance-redressal",
+  title: "Grievance Redressal",
+  description:
+    "How GoKesari handles complaints: how to raise one, response timelines, and the Grievance Officer's contact details.",
+});
 // batch-2026-10 WS-C: the officer and the timelines are admin settings (rules grievanceOfficer, helpdesk).
 export const dynamic = "force-dynamic";
 

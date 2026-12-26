@@ -7,8 +7,14 @@ import { offerView } from "@/server/franchise/booking";
 import { commissionChart } from "@/server/franchise/chart";
 import { zoneFacets, zoneViews } from "@/server/franchise/zones";
 import { onboardingV2Enabled } from "@/server/onboarding-v2/roles";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "GoKesari Franchise — Pune, Mumbai (Konkan), Nashik" };
+export const metadata = pageMeta({
+  path: "/franchise",
+  title: "GoKesari Franchise — Pune, Mumbai (Konkan), Nashik",
+  description:
+    "Take a GoKesari territory franchise in Pune, Mumbai (Konkan) or Nashik: zones, fees, how you earn, your responsibilities, and the free dealer option.",
+});
 export const dynamic = "force-dynamic";
 
 const pct = (bp: number) => `${(bp / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}%`;

@@ -9,10 +9,13 @@
 import type { MetadataRoute } from "next";
 
 import { isProductionSite } from "@/lib/env";
+import { siteOrigin } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
 export default function robots(): MetadataRoute.Robots {
-  if (isProductionSite()) return { rules: { userAgent: "*", allow: "/", disallow: ["/api/", "/cart", "/search"] } };
+  if (isProductionSite()) {
+    return { rules: { userAgent: "*", allow: "/", disallow: ["/api/", "/cart", "/search"] }, sitemap: `${siteOrigin()}/sitemap.xml` };
+  }
   return { rules: { userAgent: "*", disallow: "/" } };
 }

@@ -1404,6 +1404,42 @@ export async function countStorefrontByCategory(options: StorefrontFilters): Pro
   return new Map(rows.map((r) => [r.categoryId, r.count]));
 }
 
+/**
+ * docs/seo-2026-12: the shops, products and departments with a live listing, for /sitemap.xml —
+ * exactly what the storefront shows. `updatedAt` is the latest change to a page's listings.
+ */
+export async function listStorefrontPages(limit: number) {
+  const live = and(...storefrontConditions({}));
+  const changed = sql<Date>`max(${shopProducts.updatedAt})`.mapWith(shopProducts.updatedAt);
+  const [shopRows, productRows, departmentRows] = await Promise.all([
+    db
+      .select({ slug: shops.slug, updatedAt: changed })
+      .from(shopProducts)
+      .innerJoin(products, eq(shopProducts.productId, products.id))
+      .innerJoin(shops, eq(shopProducts.shopId, shops.id))
+      .where(live)
+      .groupBy(shops.slug)
+      .orderBy(asc(shops.slug)),
+    db
+      .select({ id: products.id, updatedAt: changed })
+      .from(shopProducts)
+      .innerJoin(products, eq(shopProducts.productId, products.id))
+      .innerJoin(shops, eq(shopProducts.shopId, shops.id))
+      .where(live)
+      .groupBy(products.id)
+      .orderBy(asc(products.id))
+      .limit(limit),
+    db
+      .selectDistinct({ department: productCategories.department })
+      .from(shopProducts)
+      .innerJoin(products, eq(shopProducts.productId, products.id))
+      .innerJoin(productCategories, eq(products.categoryId, productCategories.id))
+      .innerJoin(shops, eq(shopProducts.shopId, shops.id))
+      .where(live),
+  ]);
+  return { shops: shopRows, products: productRows, departments: departmentRows.map((d) => d.department as string) };
+}
+
 /** How many live listings match the filters (the result count and pager of /grocery). */
 export async function countStorefrontProducts(options: StorefrontFilters): Promise<number> {
   if (options.shopIds && options.shopIds.length === 0) return 0;

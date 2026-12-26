@@ -5,8 +5,14 @@ import { L, tr } from "@/lib/board/i18n";
 import { getCurrentUser } from "@/server/authz/guards";
 import { getBoardLang } from "@/server/board-lang";
 import { getMyDeliveryPartnerProfile } from "@/server/services/delivery-partners";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "Become a Delivery Partner" };
+export const metadata = pageMeta({
+  path: "/delivery-partner/apply",
+  title: "Become a Delivery Partner",
+  description:
+    "Join GoKesari as an independent delivery partner and deliver orders from local shops in your area. Apply online.",
+});
 export const dynamic = "force-dynamic";
 
 const T = {

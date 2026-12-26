@@ -30,6 +30,8 @@ import { listLiveOffersForShop } from "@/server/services/shop-offers";
 import { listGalleryPhotos } from "@/server/services/shop-gallery";
 import { getPublicShopBySlug, getSuspendedShopNameBySlug, isShopOpenNow } from "@/server/services/shops";
 import { withWalletGate } from "@/server/services/serviceability";
+import { loadShopTypeRegistry } from "@/server/services/shop-types";
+import { shopMeta } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +43,12 @@ export async function generateMetadata({
 }) {
   const { slug } = await params;
   const shop = await getPublicShopBySlug(slug);
-  return { title: shop?.name ?? "Shop" };
+  if (!shop) return { title: "Shop", robots: { index: false, follow: true } };
+  await loadShopTypeRegistry();
+  // docs/seo-2026-12: a shop that sells goods but lists none yet stays out of search results.
+  const { showOutOfStock } = await uxAuditFlags();
+  const listed = categoryGroupOf(shop.shopType) !== "SHOPPING" || (await listStorefrontCategories(shop.id, { includeOutOfStock: showOutOfStock })).length > 0;
+  return shopMeta(shop, shopTypeLabel(shop.shopType), { index: listed });
 }
 
 /** Public shop profile (§16). Only APPROVED shops resolve — others 404. */

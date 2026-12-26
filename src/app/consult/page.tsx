@@ -7,10 +7,16 @@ import { consultEnabled } from "@/server/consult/access";
 import { listActiveCategories, searchConsultants } from "@/server/consult/discovery";
 import { getCustomerLocation } from "@/server/location";
 import { isFeatureEnabled } from "@/server/services/feature-flags";
+import { pageMeta } from "@/lib/seo";
 
 export async function generateMetadata() {
   // docs/service-booking-2026-12: service shops are booked here too (flag service_booking_enabled).
-  return { title: (await isFeatureEnabled("service_booking_enabled").catch(() => false)) ? "Book a consultant or service" : "Find a Consultant" };
+  const services = await isFeatureEnabled("service_booking_enabled").catch(() => false);
+  return pageMeta({
+    path: "/consult",
+    title: services ? "Book a consultant or service" : "Find a Consultant",
+    description: "Find doctors, lawyers, chartered accountants, salons and home-service experts near you on GoKesari, see free times and book an appointment.",
+  });
 }
 export const dynamic = "force-dynamic";
 
