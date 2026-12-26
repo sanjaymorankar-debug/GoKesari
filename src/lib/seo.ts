@@ -8,6 +8,7 @@
 import type { Metadata } from "next";
 
 import { getEnv, isProductionSite } from "@/lib/env";
+import { sizedImageUrl } from "@/lib/image-size";
 import { formatPaiseCompact } from "@/lib/money";
 
 const PRODUCTION_ORIGIN = "https://gokesari.com";
@@ -34,6 +35,25 @@ export function clip(text: string, max = MAX_DESCRIPTION): string {
   return `${(space > max / 2 ? cut.slice(0, space) : cut).replace(/[\s,;:.–-]+$/, "")}…`;
 }
 
+/** The picture shown when a page without a photo of its own is shared. */
+const SHARE_IMAGE = { url: "/brand/share.png", width: 1200, height: 630, alt: "GoKesari — local shops, groceries & daily needs near you" };
+
+/**
+ * What WhatsApp, Facebook and others show for a shared link: the page's own
+ * photo when it has one, else the GoKesari picture. Exported for the root
+ * layout, so pages without their own metadata share well too.
+ */
+export function shareMeta(page: { path?: string; title: string; description: string; image?: string | null }): Pick<Metadata, "openGraph" | "twitter"> {
+  // An embedded (data:) picture cannot be fetched by the app that shows the preview.
+  const own = page.image && /^(\/|https?:\/\/)/i.test(page.image) ? sizedImageUrl(page.image, "large") : null;
+  const images = [own ? { url: own, alt: page.title } : SHARE_IMAGE];
+  return {
+    openGraph: { type: "website", siteName: "GoKesari", locale: "en_IN", title: page.title, description: page.description, images, ...(page.path ? { url: page.path } : {}) },
+    // A product photo or logo is square: the small card shows it whole.
+    twitter: { card: own ? "summary" : "summary_large_image", title: page.title, description: page.description, images },
+  };
+}
+
 /** `path` is the canonical address (no filters); the root layout's metadataBase makes it absolute. */
 export function pageMeta(page: {
   path: string;
@@ -43,10 +63,14 @@ export function pageMeta(page: {
   absoluteTitle?: boolean;
   /** false = keep it out of search results (an empty category); its links are still followed. */
   index?: boolean;
+  /** The page's own photo, for the preview when it is shared. */
+  image?: string | null;
 }): Metadata {
+  const description = clip(page.description);
   return {
     title: page.absoluteTitle ? { absolute: page.title } : page.title,
-    description: clip(page.description),
+    description,
+    ...shareMeta({ ...page, description }),
     // A page kept out of search has no canonical: the two would contradict each other.
     ...(page.index === false ? { robots: { index: false, follow: true } } : { alternates: { canonical: page.path } }),
   };
@@ -61,9 +85,9 @@ export function placeName(shop: { area?: string | null; city: string }): string 
 }
 
 export function shopMeta(
-  shop: { slug: string; name: string; area?: string | null; city: string; deliveryAvailable: boolean },
+  shop: { slug: string; name: string; area?: string | null; city: string; deliveryAvailable: boolean; logoUrl?: string | null },
   typeLabel: string,
-  options: { index: boolean },
+  options: { index: boolean; image?: string | null },
 ): Metadata {
   const place = placeName(shop);
   return pageMeta({
@@ -71,6 +95,7 @@ export function shopMeta(
     title: `${shop.name} – ${typeLabel}, ${place}`,
     description: `${shop.name}, ${typeLabel} in ${place}. See products, prices and opening hours, and order on GoKesari for ${shop.deliveryAvailable ? "home delivery or pickup" : "pickup"}.`,
     index: options.index,
+    image: options.image ?? shop.logoUrl,
   });
 }
 
@@ -98,7 +123,7 @@ function commonPrice(offers: readonly ProductMetaOffer[]): string | null {
   return `${formatPaiseCompact(first.onlinePricePaise)}${per}`;
 }
 
-export function productMeta(id: string, offers: readonly ProductMetaOffer[], localNames: string | null): Metadata {
+export function productMeta(id: string, offers: readonly ProductMetaOffer[], localNames: string | null, image?: string | null): Metadata {
   const product = offers[0];
   const price = commonPrice(offers);
   const shops = new Set(offers.map((o) => o.shopId)).size;
@@ -108,6 +133,7 @@ export function productMeta(id: string, offers: readonly ProductMetaOffer[], loc
     path: `/products/${id.toLowerCase()}`,
     title: price ? `${product.productName} – ${price}` : product.productName,
     description: `${product.productName}${localNames ? ` ${localNames}` : ""}${price ? `, ${price},` : ""} from ${from} on GoKesari. ${online ? "Order online for delivery or pickup." : "Available at the shop."} ${product.categoryName}.`,
+    image,
   });
 }
 

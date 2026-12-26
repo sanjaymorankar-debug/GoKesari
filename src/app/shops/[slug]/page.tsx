@@ -32,6 +32,8 @@ import { getPublicShopBySlug, getSuspendedShopNameBySlug, isShopOpenNow } from "
 import { withWalletGate } from "@/server/services/serviceability";
 import { loadShopTypeRegistry } from "@/server/services/shop-types";
 import { shopMeta } from "@/lib/seo";
+import { JsonLd } from "@/components/json-ld";
+import { breadcrumbLd, shopLd } from "@/lib/structured-data";
 
 export const dynamic = "force-dynamic";
 
@@ -294,6 +296,12 @@ export default async function ShopPage({
 
   return (
     <>
+      <JsonLd
+        nodes={[
+          shopLd(shop, { phone: shop.contactPhone, photos: galleryPhotos.map((p) => p.url) }),
+          breadcrumbLd([{ name: "Shops", path: "/shops" }, { name: shop.name, path: `/shops/${shop.slug}` }]),
+        ]}
+      />
       {compact ? compactHeader : (
       <Card className="mb-3 overflow-hidden sm:mb-6">
         <div className="h-3 bg-gradient-to-br sm:h-20 from-kesari-100 via-cream-100 to-leaf-100" />

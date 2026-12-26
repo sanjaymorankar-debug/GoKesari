@@ -2,6 +2,8 @@ import { notFound, redirect } from "next/navigation";
 
 import { isGroceryShopType } from "@/lib/grocery/sections";
 import { categoryMeta } from "@/lib/seo";
+import { JsonLd } from "@/components/json-ld";
+import { breadcrumbLd } from "@/lib/structured-data";
 import { isFeatureEnabled } from "@/server/services/feature-flags";
 
 import { EventAdvert } from "@/components/event-management/event-advert";
@@ -63,6 +65,7 @@ export default async function CategoryPage({
 
   return (
     <>
+      <JsonLd nodes={[breadcrumbLd([{ name: "Categories", path: "/categories" }, { name: shopType.label, path: `/category/${type}` }])]} />
       <PageHeader
         title={shopType.label}
         description={shopType.standardGoods.slice(0, 8).join(", ")}
