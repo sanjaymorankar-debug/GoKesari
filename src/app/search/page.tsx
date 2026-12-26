@@ -5,6 +5,7 @@ import { ListTabs } from "@/components/board/list-tabs";
 import { ProductGrid } from "@/components/product-grid";
 import { EmptyIllustration } from "@/components/empty-illustrations";
 import { SearchBox } from "@/components/home/search-box";
+import { SearchAreaFilter } from "@/components/search-area-filter";
 import { EmptyState, LinkButton, PageHeader } from "@/components/ui";
 import { ShopGrid } from "@/components/shop-grid";
 import { getCurrentUser } from "@/server/authz/guards";
@@ -22,8 +23,11 @@ import { BBF } from "@/lib/brand-barcode-favourites-i18n";
 import { tr } from "@/lib/board/i18n";
 import { HOME } from "@/lib/home-i18n";
 import { MII } from "@/lib/made-in-india-i18n";
+import { shortLocationLabel } from "@/lib/location";
+import { parseSearchArea, SEARCH_AREA, searchAreaQuery, widerSearchRadius } from "@/lib/search-area";
 import { SHOP_TYPES, shopTypeLabel } from "@/lib/shop-types";
 import { listNearbyShops } from "@/server/services/serviceability";
+import { areaCentre, shopsInArea } from "@/server/services/shop-search-area";
 import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { expandQuery, shopTypesForQuery } from "@/server/ux-audit/search-terms";
 
@@ -33,14 +37,16 @@ export const dynamic = "force-dynamic";
 /**
  * Unified search across products, shops, area and PIN code (§6). With a
  * delivery location chosen, results are limited to shops that deliver there
- * and sorted nearest first (GS-019/020); `?all=1` shows every shop.
+ * and sorted nearest first (GS-019/020); `?all=1` shows every shop inside the
+ * area filter — 10 km by default, `?km=` / `?pin=` change it
+ * (docs/shop-search-area-2026-12) — with the Shops tab first.
  */
 export default async function SearchPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; all?: string; view?: string; page?: string; brand?: string; deliver?: string; india?: string }>;
+  searchParams: Promise<{ q?: string; all?: string; view?: string; page?: string; brand?: string; deliver?: string; india?: string; km?: string; pin?: string }>;
 }) {
-  const { q, all, view, page: pageParam, brand: brandParam, deliver, india: indiaParam } = await searchParams;
+  const { q, all, view, page: pageParam, brand: brandParam, deliver, india: indiaParam, km, pin } = await searchParams;
   const query = (q ?? "").trim();
   // docs/made-in-india-filter-2026-11: ?india=1 keeps only products made in India; with no words it lists all of them.
   const india = indiaParam === "1";
@@ -51,6 +57,9 @@ export default async function SearchPage({
   const wide = ux.searchAllShops;
   const deliverOnly = wide ? deliver === "1" : true;
   const nearOnly = Boolean(location) && all !== "1";
+  // docs/shop-search-area-2026-12: "All shops" (and a guest with no location) searches within an area.
+  const area = wide && !nearOnly ? parseSearchArea({ km, pin }) : null;
+  const areaQ = area ? searchAreaQuery(area) : "";
 
   const lang = await getBoardLang();
   // docs/search-brand-barcode-favourites-2026-11: brand names match, ?brand=<slug> filters, hearts, scan.
@@ -79,10 +88,13 @@ export default async function SearchPage({
   // Recent searches and trending (signed-in customers' only; a guest's search is not kept): the first page of a search only.
   if (query && !pageParam && !view) after(() => recordSearch(user?.id ?? null, query));
 
-  const distances = location ? await serviceableShopIds(location) : undefined;
+  const [served, centre] = await Promise.all([location ? serviceableShopIds(location) : undefined, area ? areaCentre(area, location) : null]);
+  const inArea = area && centre ? await shopsInArea(centre, area.radiusKm) : null;
+  // In the area view distances are measured from its centre, which may be a typed PIN code.
+  const distances = inArea ?? served;
   const nearbyAll = wide && location && !deliverOnly ? await listNearbyShops(location).catch(() => []) : null;
   if (nearbyAll && distances) for (const s of nearbyAll) if (!distances.has(s.id) && s.distanceKm != null) distances.set(s.id, s.distanceKm);
-  const shopIds = nearOnly && distances ? (nearbyAll ? nearbyAll.map((s) => s.id) : [...distances.keys()]) : undefined;
+  const shopIds = nearOnly && distances ? (nearbyAll ? nearbyAll.map((s) => s.id) : [...distances.keys()]) : inArea ? [...inArea.keys()] : undefined;
   const variants = !query ? [""] : wide ? expandQuery(query) : [query];
   const matchedTypes = wide && query && !india ? shopTypesForQuery(query, SHOP_TYPES) : [];
   const [activeBrand, matchingBrands]: [PublicBrand | null, PublicBrand[]] = bbf && query
@@ -107,27 +119,39 @@ export default async function SearchPage({
       ),
     ),
     // With the Made in India filter on, the results are goods only.
-    india ? [] : Promise.all(variants.map((v) => searchShops({ query: v, ids: shopIds, limit: 12 }))),
+    india ? [] : Promise.all(variants.map((v) => searchShops({ query: v, ids: shopIds, limit: area ? 100 : 12 }))),
     // A word that names a kind of shop ("milk") also finds the shops of that type.
-    Promise.all(matchedTypes.slice(0, 4).map((t) => searchShops({ shopType: t as never, ids: shopIds, limit: 12 }))),
+    Promise.all(matchedTypes.slice(0, 4).map((t) => searchShops({ shopType: t as never, ids: shopIds, limit: area ? 100 : 12 }))),
     user ? getCartLineQuantities(user.id) : null,
   ]);
   const uniqueBy = <T,>(rows: T[], key: (r: T) => string) => [...new Map(rows.map((r) => [key(r), r])).values()];
   const products = uniqueBy(productLists.flat(), (p) => p.shopProductId).slice(0, 100);
-  const foundShops = uniqueBy([...shopLists.flat(), ...typeShops.flat()], (s) => s.id).slice(0, 24);
+  const foundShops = uniqueBy([...shopLists.flat(), ...typeShops.flat()], (s) => s.id);
   const byDistance = (a: string, b: string) =>
     (distances?.get(a) ?? Number.POSITIVE_INFINITY) - (distances?.get(b) ?? Number.POSITIVE_INFINITY);
   const shops = foundShops
     .map((shop) => ({ ...shop, distanceKm: distances?.get(shop.id) ?? null }))
-    .sort((a, b) => byDistance(a.id, b.id));
-  if (nearOnly) products.sort((a, b) => byDistance(a.shopId, b.shopId));
+    .sort((a, b) => byDistance(a.id, b.id))
+    .slice(0, area ? 100 : 24);
+  if (nearOnly || inArea) products.sort((a, b) => byDistance(a.shopId, b.shopId));
   const tab = view === "shops" && shops.length > 0 ? "shops" : products.length > 0 ? "products" : "shops";
-  const base = `/search?q=${encodeURIComponent(query)}${all === "1" ? "&all=1" : ""}${wide && deliver === "1" ? "&deliver=1" : ""}${activeBrand ? `&brand=${encodeURIComponent(activeBrand.slug)}` : ""}`;
-  const unfiltered = `/search?q=${encodeURIComponent(query)}${all === "1" ? "&all=1" : ""}${iq}`;
+  const base = `/search?q=${encodeURIComponent(query)}${all === "1" ? "&all=1" : ""}${wide && deliver === "1" ? "&deliver=1" : ""}${activeBrand ? `&brand=${encodeURIComponent(activeBrand.slug)}` : ""}${areaQ}`;
+  const unfiltered = `/search?q=${encodeURIComponent(query)}${all === "1" ? "&all=1" : ""}${iq}${areaQ}`;
   const indiaToggle = india ? base : `${base}&india=1`;
   const pageBase = `${base}${iq}`;
   // "Compare N prices" on cards sold by two or more shops near the customer (F4).
-  const compareCounts = distances ? await nearbyOfferCounts(products.map((p) => p.productId), [...distances.keys()]) : undefined;
+  const compareCounts = served ? await nearbyOfferCounts(products.map((p) => p.productId), [...served.keys()]) : undefined;
+  // The search without its area, for the filter's own links; the tab being looked at stays.
+  const areaBase = `/search?q=${encodeURIComponent(query)}${all === "1" ? "&all=1" : ""}${activeBrand ? `&brand=${encodeURIComponent(activeBrand.slug)}` : ""}${iq}${view === "shops" || view === "products" ? `&view=${view}` : ""}`;
+  const areaFields = Object.fromEntries(new URLSearchParams(areaBase.slice(areaBase.indexOf("?") + 1)));
+  const tabs = [
+    ...(products.length > 0 ? [{ key: "products", label: "Products", href: `${pageBase}&view=products`, count: products.length }] : []),
+    ...(shops.length > 0 ? [{ key: "shops", label: "Shops", href: `${pageBase}&view=shops`, count: shops.length }] : []),
+  ];
+  if (all === "1") tabs.reverse(); // "All shops": the shops come first.
+  const wider = area?.radiusKm != null ? widerSearchRadius(area.radiusKm) : null;
+  // Nothing within the chosen distance: offer the next one instead of "nothing called that".
+  const areaEmpty = products.length === 0 && shops.length === 0 && inArea !== null && area?.radiusKm != null;
 
   return (
     <>
@@ -141,7 +165,7 @@ export default async function SearchPage({
           {[
             { key: "all", label: "All near me", href: `/search?q=${encodeURIComponent(query)}${iq}`, on: nearOnly && !deliverOnly },
             { key: "deliver", label: "Delivers to me", href: `/search?q=${encodeURIComponent(query)}&deliver=1${iq}`, on: nearOnly && deliverOnly },
-            { key: "everywhere", label: "All shops", href: `/search?q=${encodeURIComponent(query)}&all=1${iq}`, on: !nearOnly },
+            { key: "everywhere", label: "All shops", href: `/search?q=${encodeURIComponent(query)}&all=1${iq}&view=shops`, on: !nearOnly },
           ].map((c) => (
             <Link
               key={c.key}
@@ -164,6 +188,18 @@ export default async function SearchPage({
             {nearOnly ? "Show all shops" : "Only shops that deliver to me"}
           </Link>
         </p>
+      ) : null}
+
+      {area ? (
+        <SearchAreaFilter
+          lang={lang}
+          area={area}
+          hasCentre={centre !== null}
+          placed={centre?.point != null}
+          locationLabel={location ? shortLocationLabel(location) : null}
+          base={areaBase}
+          fields={areaFields}
+        />
       ) : null}
 
       <div className="mb-4" data-testid="search-made-in-india">
@@ -217,10 +253,7 @@ export default async function SearchPage({
           <ListTabs
             label="Results"
             active={tab}
-            tabs={[
-              ...(products.length > 0 ? [{ key: "products", label: "Products", href: `${pageBase}&view=products`, count: products.length }] : []),
-              ...(shops.length > 0 ? [{ key: "shops", label: "Shops", href: `${pageBase}&view=shops`, count: shops.length }] : []),
-            ]}
+            tabs={tabs}
           />
           {tab === "products" ? (
             <ProductGrid lang={lang} products={products} signedIn={Boolean(user)} cartLines={cartLines} distances={distances} compareCounts={compareCounts} favourites={bbf} />
@@ -230,7 +263,19 @@ export default async function SearchPage({
         </>
       ) : null}
 
-      {products.length === 0 && shops.length === 0 && wide ? (
+      {areaEmpty ? (
+        <EmptyState
+          title={tr(SEARCH_AREA.nothingHere, lang)}
+          description={tr(SEARCH_AREA.nothingHint, lang)}
+          action={
+            <LinkButton href={`${areaBase}${searchAreaQuery({ radiusKm: wider, pin: area?.pin ?? null })}`}>
+              {wider === null ? tr(SEARCH_AREA.anyDistance, lang) : `${tr(SEARCH_AREA.within, lang)} ${wider} km`}
+            </LinkButton>
+          }
+          testId="search-area-empty"
+        />
+      ) : null}
+      {products.length === 0 && shops.length === 0 && wide && !areaEmpty ? (
         <ZeroResults query={query} location={Boolean(location)} types={matchedTypes} nearby={location ? await listNearbyShops(location).catch(() => []) : []} />
       ) : null}
       {products.length === 0 && shops.length === 0 && !wide ? (

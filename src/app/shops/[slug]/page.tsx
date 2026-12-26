@@ -28,7 +28,7 @@ import { shopFeeRates } from "@/server/services/delivery-groups";
 import { browseShop } from "@/server/services/shop-browse";
 import { listLiveOffersForShop } from "@/server/services/shop-offers";
 import { listGalleryPhotos } from "@/server/services/shop-gallery";
-import { getPublicShopBySlug, getSuspendedShopNameBySlug, isShopOpenNow } from "@/server/services/shops";
+import { getPublicShopBySlug, getSuspendedShopNameBySlug, isShopOpenNow, shopCustomerContact } from "@/server/services/shops";
 import { withWalletGate } from "@/server/services/serviceability";
 
 export const dynamic = "force-dynamic";
@@ -101,6 +101,8 @@ export default async function ShopPage({
     cookies(),
   ]);
 
+  // Rule shopContact decides which mobile customers may see (the same one everywhere on this page).
+  const contact = await shopCustomerContact(shop);
   const open = isShopOpenNow(shop);
   // Owner 08-Dec-2026: delivery time, separate from shop time (null = delivers whenever open).
   const deliveryHours = shop.deliveryAvailable ? deliveryHoursSummary(shop) : null;
@@ -133,7 +135,7 @@ export default async function ShopPage({
             <p className="mt-1 whitespace-pre-line text-sm text-ink-600" data-testid="shop-description">{shop.description}</p>
           ) : null}
 
-          <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
+          <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <dt className="font-medium text-ink-700">Address</dt>
               <dd className="text-ink-500">
@@ -142,6 +144,26 @@ export default async function ShopPage({
                 <br />
                 {[shop.area, shop.city].filter(Boolean).join(", ")} —{" "}
                 {shop.pincode}
+              </dd>
+            </div>
+            <div data-testid="shop-info-contact">
+              <dt className="font-medium text-ink-700">{tr({ en: "Contact", hi: "संपर्क", mr: "संपर्क" }, lang)}</dt>
+              <dd className="break-words text-ink-500">
+                {contact.phone ? (
+                  <>
+                    <a href={`tel:+91${contact.phone}`} className="text-kesari-700 hover:underline">{contact.phone}</a>
+                    <br />
+                  </>
+                ) : null}
+                {shop.email ? (
+                  <>
+                    <a href={`mailto:${shop.email}`} className="text-kesari-700 hover:underline">{shop.email}</a>
+                    <br />
+                  </>
+                ) : null}
+                <Link prefetch={false} href={`/shops/${shop.slug}/contact`} className="text-kesari-700 underline">
+                  {tr({ en: "Seller information", hi: "विक्रेता की जानकारी", mr: "विक्रेत्याची माहिती" }, lang)}
+                </Link>
               </dd>
             </div>
             <div>
@@ -237,7 +259,7 @@ export default async function ShopPage({
           </p>
         </div>
         <a
-          href={shop.contactPhone ? `tel:${shop.contactPhone}` : `/shops/${shop.slug}/contact`}
+          href={contact.phone ? `tel:${contact.phone}` : `/shops/${shop.slug}/contact`}
           aria-label={L3("Call the shop", "दुकान को कॉल करें", "दुकानाला कॉल करा")}
           className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-cream-200 bg-white text-ink-800"
           data-testid="shop-call"
@@ -262,8 +284,8 @@ export default async function ShopPage({
           <Icon name="chevron-down" size={16} /> {L3("Shop info, hours, contact and reviews", "दुकान की जानकारी, समय, संपर्क और रिव्यू", "दुकानाची माहिती, वेळ, संपर्क आणि रिव्ह्यू")}
         </summary>
         <div className="mt-2 grid grid-cols-2 gap-2" data-testid="shop-actions">
-          {shop.whatsappNumber ? (
-            <a href={`https://wa.me/${shop.whatsappNumber.replace(/[^0-9]/g, "")}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-cream-200 bg-white text-sm font-semibold text-leaf-800" data-testid="shop-whatsapp">
+          {contact.whatsapp ? (
+            <a href={`https://wa.me/91${contact.whatsapp}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-cream-200 bg-white text-sm font-semibold text-leaf-800" data-testid="shop-whatsapp">
               <Icon name="message-circle" size={20} /> WhatsApp
             </a>
           ) : (
@@ -351,11 +373,11 @@ export default async function ShopPage({
                 </div>
               </div>
               <div className="grid grid-cols-3 gap-2">
-                <a href={shop.contactPhone ? `tel:${shop.contactPhone}` : `/shops/${shop.slug}/contact`} className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-[#F1E4D6] bg-white text-sm font-bold text-[#1C1917]" data-testid="shop-call">
+                <a href={contact.phone ? `tel:${contact.phone}` : `/shops/${shop.slug}/contact`} className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-[#F1E4D6] bg-white text-sm font-bold text-[#1C1917]" data-testid="shop-call">
                   <Icon name="phone" size={20} /> Call
                 </a>
-                {shop.whatsappNumber ? (
-                  <a href={`https://wa.me/${shop.whatsappNumber.replace(/[^0-9]/g, "")}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-[#F1E4D6] bg-white text-sm font-bold text-[#166534]" data-testid="shop-whatsapp">
+                {contact.whatsapp ? (
+                  <a href={`https://wa.me/91${contact.whatsapp}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-[#F1E4D6] bg-white text-sm font-bold text-[#166534]" data-testid="shop-whatsapp">
                     <Icon name="message-circle" size={20} /> WhatsApp
                   </a>
                 ) : (
@@ -386,7 +408,7 @@ export default async function ShopPage({
       </Card>
       )}
 
-      {booking ? <ShopBookingCard summary={booking} slug={shop.slug} phone={shop.contactPhone} whatsapp={shop.whatsappNumber} lang={lang} /> : null}
+      {booking ? <ShopBookingCard summary={booking} slug={shop.slug} phone={contact.phone} whatsapp={contact.whatsapp} lang={lang} /> : null}
 
       {galleryPhotos.length > 0 ? (
         <section className="mb-6" data-testid="shop-gallery" aria-label={tr({ en: "Photos", hi: "फ़ोटो", mr: "फोटो" }, lang)}>
