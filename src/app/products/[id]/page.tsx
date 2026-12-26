@@ -1,3 +1,4 @@
+import { cache } from "react";
 import Link from "next/link";
 import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { notFound } from "next/navigation";
@@ -10,6 +11,13 @@ import { getBoardLang } from "@/server/board-lang";
 import { favouritesOn } from "@/server/services/favourites-flag";
 import { Badge, Card, EmptyState, Money, PageHeader, Section } from "@/components/ui";
 import { formatQuantity, lineTotalPaise } from "@/lib/money";
+import { productMeta } from "@/lib/seo";
+import { JsonLd } from "@/components/json-ld";
+import { breadcrumbLd, productLd } from "@/lib/structured-data";
+import { isGroceryShopType } from "@/lib/grocery/sections";
+import { shopTypeLabel } from "@/lib/shop-types";
+import { isFeatureEnabled } from "@/server/services/feature-flags";
+import { loadShopTypeRegistry } from "@/server/services/shop-types";
 import { getCurrentUser } from "@/server/authz/guards";
 import { getCustomerLocation } from "@/server/location";
 import { getCartLineQuantities } from "@/server/services/cart";
@@ -30,6 +38,18 @@ import { priceUnitLabel } from "@/lib/board/product-look";
 import { L, tr } from "@/lib/board/i18n";
 
 export const dynamic = "force-dynamic";
+
+const PRODUCT_ID = /^[0-9a-f-]{36}$/i;
+
+/** One read for the title and the page. */
+const offersOf = cache((productId: string) => listStorefrontProducts({ productId, limit: 100 }));
+
+/** docs/seo-2026-12: the product's own title, and one address for it whichever shop (?shop=) it was opened from. */
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const offers = PRODUCT_ID.test(id) ? await offersOf(id) : [];
+  return offers.length > 0 ? productMeta(id, offers, localNamesLabel(offers[0]), (await galleryFor(id))[0]?.url ?? offers.find((o) => o.imageUrl)?.imageUrl) : { title: "Product" };
+}
 
 /** Module 6 (docs/hindi-marathi-2026-11): the product page's wording. Product and shop names stay as entered. */
 const T = {
@@ -81,13 +101,13 @@ export default async function ProductComparePage({
   searchParams: Promise<{ shop?: string }>;
 }) {
   const { id } = await params;
-  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  if (!PRODUCT_ID.test(id)) notFound();
   const { shop: shopSlug } = await searchParams;
 
-  const user = await getCurrentUser();
+  const [user] = await Promise.all([getCurrentUser(), loadShopTypeRegistry()]);
   const location = await getCustomerLocation(user?.id);
   const [offers, distances, cartLines, favourites, lang] = await Promise.all([
-    listStorefrontProducts({ productId: id, limit: 100 }),
+    offersOf(id),
     location ? serviceableShopIds(location) : Promise.resolve(undefined),
     user ? getCartLineQuantities(user.id) : null,
     // docs/search-brand-barcode-favourites-2026-11: the heart (flag brand_barcode_favourites_enabled).
@@ -113,6 +133,7 @@ export default async function ProductComparePage({
       mrpPaise: products.mrpPaise,
       verification: products.mrpVerificationStatus,
       description: products.description,
+      gtin: products.gtin,
     })
     .from(products)
     .where(eq(products.id, id));
@@ -170,8 +191,20 @@ export default async function ProductComparePage({
     .filter((r) => r.buyable && r.deliversHere !== false)
     .map((r) => r.offer);
 
+  // docs/seo-2026-12: the same photos and prices as below, for search engines.
+  const categoryPath = isGroceryShopType(product.department) && (await isFeatureEnabled("grocery_sections_enabled")) ? "/grocery" : `/category/${product.department}`;
+  const photoUrls = gallery.length > 0 ? gallery.map((image) => image.url) : [fromShop?.imageUrl ?? product.imageUrl];
+  const structured = [
+    productLd({ id, name: product.productName, description: about.longDescription, categoryName: product.categoryName, gtin: master?.gtin, images: photoUrls, offers }),
+    breadcrumbLd([
+      { name: categoryPath === "/grocery" ? "Grocery & Supermarket" : shopTypeLabel(product.department), path: categoryPath },
+      { name: product.productName, path: `/products/${id.toLowerCase()}` },
+    ]),
+  ];
+
   return (
     <>
+      <JsonLd nodes={structured} />
       <PageHeader
         title={product.productName}
         description={

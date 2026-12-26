@@ -1,7 +1,13 @@
 import { CURRENT_POLICY_VERSION } from "@/lib/legal-docs";
 import { getRule } from "@/server/services/settings";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "Refund & Cancellation Policy" };
+export const metadata = pageMeta({
+  path: "/legal/refund-policy",
+  title: "Refund & Cancellation Policy",
+  description:
+    "How to cancel a GoKesari order, when a refund is due, and how the money is returned to you.",
+});
 // Refunds to bank (docs/four-features-2026-10, O-2): the wording follows the rule, so it is read per request.
 export const dynamic = "force-dynamic";
 

@@ -1,6 +1,12 @@
 import { CURRENT_POLICY_VERSION, LEGAL_ENTITY } from "@/lib/legal-docs";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "Terms & Conditions" };
+export const metadata = pageMeta({
+  path: "/legal/terms",
+  title: "Terms & Conditions",
+  description:
+    "The terms for using GoKesari: accounts, orders and pricing, payments, subscriptions, sellers, liability and disputes.",
+});
 
 export default function TermsPage() {
   return (

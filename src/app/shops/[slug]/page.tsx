@@ -30,6 +30,10 @@ import { listLiveOffersForShop } from "@/server/services/shop-offers";
 import { listGalleryPhotos } from "@/server/services/shop-gallery";
 import { getPublicShopBySlug, getSuspendedShopNameBySlug, isShopOpenNow } from "@/server/services/shops";
 import { withWalletGate } from "@/server/services/serviceability";
+import { loadShopTypeRegistry } from "@/server/services/shop-types";
+import { shopMeta } from "@/lib/seo";
+import { JsonLd } from "@/components/json-ld";
+import { breadcrumbLd, shopLd } from "@/lib/structured-data";
 
 export const dynamic = "force-dynamic";
 
@@ -41,7 +45,12 @@ export async function generateMetadata({
 }) {
   const { slug } = await params;
   const shop = await getPublicShopBySlug(slug);
-  return { title: shop?.name ?? "Shop" };
+  if (!shop) return { title: "Shop", robots: { index: false, follow: true } };
+  await loadShopTypeRegistry();
+  // docs/seo-2026-12: a shop that sells goods but lists none yet stays out of search results.
+  const { showOutOfStock } = await uxAuditFlags();
+  const listed = categoryGroupOf(shop.shopType) !== "SHOPPING" || (await listStorefrontCategories(shop.id, { includeOutOfStock: showOutOfStock })).length > 0;
+  return shopMeta(shop, shopTypeLabel(shop.shopType), { index: listed });
 }
 
 /** Public shop profile (§16). Only APPROVED shops resolve — others 404. */
@@ -287,6 +296,12 @@ export default async function ShopPage({
 
   return (
     <>
+      <JsonLd
+        nodes={[
+          shopLd(shop, { phone: shop.contactPhone, photos: galleryPhotos.map((p) => p.url) }),
+          breadcrumbLd([{ name: "Shops", path: "/shops" }, { name: shop.name, path: `/shops/${shop.slug}` }]),
+        ]}
+      />
       {compact ? compactHeader : (
       <Card className="mb-3 overflow-hidden sm:mb-6">
         <div className="h-3 bg-gradient-to-br sm:h-20 from-kesari-100 via-cream-100 to-leaf-100" />
