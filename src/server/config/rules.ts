@@ -839,11 +839,11 @@ export const RULES = {
   },
   shopContact: {
     description:
-      "Shop phone numbers shown to customers (C1). SHOP_CONTACT: customers see only the contact phone and WhatsApp number the shopkeeper entered for the shop (My shop → details); with neither entered they see GoKesari customer care instead. The registration phone and the owner's login number are never shown. CONTACT_OR_REGISTERED: the contact phone the shopkeeper entered, and for a shop without one its registration mobile. REGISTERED_PHONE: the original behaviour — the registration phone is always shown as the shop's customer care number.",
+      "Shop phone numbers shown to customers (C1). CONTACT_OR_REGISTERED (default, owner 26-Dec-2026): the contact phone the shopkeeper entered for the shop (My shop → details), and for a shop without one the mobile it was registered with. SHOP_CONTACT: only the contact phone and WhatsApp number the shopkeeper entered; with neither entered customers see GoKesari customer care instead, and the registration phone is never shown. REGISTERED_PHONE: the original behaviour — the registration phone is always shown as the shop's customer care number.",
     schema: z.object({
       customerVisible: z.enum(["SHOP_CONTACT", "CONTACT_OR_REGISTERED", "REGISTERED_PHONE"]),
     }),
-    defaults: { customerVisible: "SHOP_CONTACT" },
+    defaults: { customerVisible: "CONTACT_OR_REGISTERED" },
   },
   societyRiders: {
     description:

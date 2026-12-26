@@ -1717,12 +1717,11 @@ export async function getPublicShopById(shopId: string): Promise<PublicShop | un
 
 /**
  * C1 (rule shopContact): the phone numbers a customer may see for a shop.
- * SHOP_CONTACT: only the contact phone / WhatsApp number the shopkeeper
- * entered for customers — never the registration phone or the owner's login
- * number; with neither entered, `usePlatformCare` asks the page to show
- * GoKesari customer care instead. CONTACT_OR_REGISTERED: the same, but a shop
- * without a contact phone shows its registration mobile. REGISTERED_PHONE: the
- * original behaviour.
+ * CONTACT_OR_REGISTERED (default): the contact phone the shopkeeper entered
+ * for customers, else the shop's registration mobile. SHOP_CONTACT: only the
+ * entered contact phone / WhatsApp number — never the registration phone; with
+ * neither entered, `usePlatformCare` asks the page to show GoKesari customer
+ * care instead. REGISTERED_PHONE: the original behaviour.
  */
 export async function shopCustomerContact(
   shop: Pick<Shop, "phone" | "contactPhone" | "whatsappNumber">,

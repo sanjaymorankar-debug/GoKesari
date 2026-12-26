@@ -35,7 +35,7 @@ export default async function ShopContactPage({
   if (!shop) notFound();
   await loadShopTypeRegistry();
   const verified = await getPublicVerifiedDocuments(shop.id);
-  // C1: only the numbers the shopkeeper entered for customers (rule shopContact).
+  // C1 (rule shopContact): the number entered for customers, else the registration mobile.
   const contact = await shopCustomerContact(shop);
 
   return (

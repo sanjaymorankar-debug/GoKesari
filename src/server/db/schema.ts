@@ -885,7 +885,7 @@ export const shops = pgTable(
     name: text("name").notNull(),
     slug: text("slug").notNull(),
     ownerName: text("owner_name").notNull(),
-    /** Registration / owner contact — operations only; never shown to customers under rule shopContact. */
+    /** Registration / owner contact. Rule shopContact: shown to customers when the shop has no contactPhone (default). */
     phone: text("phone").notNull(),
     email: text("email"),
     /** C1: the shop's own customer contact number, entered by the shopkeeper for customers to see. */

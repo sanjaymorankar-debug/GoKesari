@@ -17,9 +17,10 @@ shops first, near the customer, with a choice of distance or PIN code.
 
 - The seller page has separate **Mobile** and **Email** lines; the shop page's info panel has a **Contact** block.
 - Rule `shopContact` decides which mobile customers see:
-  - `SHOP_CONTACT` (default, unchanged): only the number the shopkeeper entered under Customer contact.
-  - `CONTACT_OR_REGISTERED` (new): that number, else the shop's registration mobile. The shopkeeper's form then
-    says so; under the default it promises that the registration number is never shown.
+  - `CONTACT_OR_REGISTERED` (new, default; owner decision 26-Dec-2026): the number the shopkeeper entered under
+    Customer contact, else the mobile given at shop registration. The shopkeeper's form says so.
+  - `SHOP_CONTACT` (the earlier default): only the entered number, else GoKesari customer care. The form then
+    promises that the registration number is never shown.
   - `REGISTERED_PHONE`: always the registration mobile.
 - WhatsApp links on the shop page now include the country code (91).
 

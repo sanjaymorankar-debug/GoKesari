@@ -6,11 +6,10 @@ import { useState } from "react";
 import { Alert, Button, Card } from "@/components/ui";
 
 /**
- * C1: the phone and WhatsApp numbers customers see for this shop. Only these
- * are shown to customers — the registration phone and the owner's login
- * number stay private. Leaving both blank shows GoKesari customer care.
- * Under rule shopContact CONTACT_OR_REGISTERED / REGISTERED_PHONE the
- * registration mobile is public, and the text here says so.
+ * C1: the phone and WhatsApp numbers customers see for this shop. By default
+ * (rule shopContact CONTACT_OR_REGISTERED) a shop without a contact phone
+ * shows its registration mobile, and the text here says so. Under SHOP_CONTACT
+ * only the numbers entered here are shown.
  */
 export function ShopCustomerContactForm({
   shopId,
