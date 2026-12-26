@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Alert, Badge, Card, LinkButton, PageHeader } from "@/components/ui";
 import { TierBadge, businessText } from "@/components/franchise/zone-bits";
 import { ZONE_BADGE_LABELS, rupees } from "@/lib/franchise";
+import { pageMeta } from "@/lib/seo";
 import { offerView } from "@/server/franchise/booking";
 import { listAreas, zoneView, type ZoneView } from "@/server/franchise/zones";
 
@@ -18,7 +19,12 @@ async function load(zoneId: string): Promise<ZoneView | null> {
 
 export async function generateMetadata({ params }: { params: Promise<{ zoneId: string }> }) {
   const z = await load((await params).zoneId);
-  return { title: z ? `${z.name} (${z.zoneId}) — GoKesari franchise zone` : "Franchise zone" };
+  if (!z) return { title: "Franchise zone" };
+  return pageMeta({
+    path: `/franchise/zones/${z.zoneId}`,
+    title: `${z.name} (${z.zoneId}) — GoKesari franchise zone`,
+    description: `GoKesari franchise zone ${z.name}: the areas it covers, its yearly fee, the business in it and the places still open.`,
+  });
 }
 
 /** One franchise zone (final brief 21-Nov-2026 §5.4): tier, fee, % vs average, business and source, areas, description, slots. */

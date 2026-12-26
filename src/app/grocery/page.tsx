@@ -6,8 +6,9 @@ import { Icon } from "@/components/board/icons";
 import { ShopBrowser } from "@/components/shop-browse/shop-browser";
 import { EmptyState } from "@/components/ui";
 import { tr, type Lang, type Text } from "@/lib/board/i18n";
-import { GROCERY_ZONES, matchSections, sectionName, type GrocerySection } from "@/lib/grocery/sections";
+import { GROCERY_SECTIONS, GROCERY_ZONES, matchSections, sectionName, type GrocerySection } from "@/lib/grocery/sections";
 import { BROWSE_CHUNK, browseQueryString, parseBrowseFilters, parseProductView, PRODUCT_VIEW_COOKIE } from "@/lib/shop-browse";
+import { pageMeta } from "@/lib/seo";
 import { getCurrentUser } from "@/server/authz/guards";
 import { getBoardLang } from "@/server/board-lang";
 import { countGroceryProducts, listGrocerySections, type GrocerySectionRow } from "@/server/grocery/storefront";
@@ -17,7 +18,25 @@ import { isFeatureEnabled } from "@/server/services/feature-flags";
 import { browseGrocery, nearbyScope } from "@/server/services/shop-browse";
 import { uxAuditFlags } from "@/server/ux-audit/flags";
 
-export const metadata = { title: "Grocery & Supermarket" };
+/** docs/seo-2026-12: each of the 33 sections is a page of its own in search; the other filters are not. */
+export async function generateMetadata({ searchParams }: { searchParams: Promise<Query> }) {
+  const { section: slug } = await searchParams;
+  const section = typeof slug === "string" ? GROCERY_SECTIONS.find((s) => s.slug === slug) : undefined;
+  if (!section) {
+    return pageMeta({
+      path: "/grocery",
+      title: "Grocery & Supermarket",
+      description: "Buy groceries online from kirana stores and supermarkets near you: atta, rice, dal, masala, snacks, dairy, cleaning and personal care.",
+    });
+  }
+  const listed = (await listGrocerySections({ shopIds: null })).some((s) => s.slug === section.slug && s.count > 0);
+  return pageMeta({
+    path: `/grocery?section=${section.slug}`,
+    title: `${section.en} – groceries near you`,
+    description: `${section.en} (${section.hi} / ${section.mr}) from grocery shops near you on GoKesari: ${section.examples.en}. Order for delivery or pickup.`,
+    index: listed,
+  });
+}
 export const dynamic = "force-dynamic";
 
 type Query = { section?: string; all?: string; [filter: string]: string | string[] | undefined };

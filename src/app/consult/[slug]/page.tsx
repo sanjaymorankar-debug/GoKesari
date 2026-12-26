@@ -14,13 +14,19 @@ import { users } from "@/server/db/schema";
 import { eq } from "drizzle-orm";
 import { categoryGroupOf } from "@/lib/shop-types";
 import { isFeatureEnabled } from "@/server/services/feature-flags";
+import { pageMeta } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const p = await publicProfileBySlug(slug).catch(() => null);
-  return { title: p ? `${p.profile.displayName} — book an appointment` : "Consultant" };
+  if (!p) return { title: "Consultant" };
+  return pageMeta({
+    path: `/consult/${slug}`,
+    title: `${p.profile.displayName} — book an appointment`,
+    description: `Book an appointment with ${p.profile.displayName} on GoKesari: services, fees and free times.`,
+  });
 }
 
 /** A consultant's page and booking (docs/consult-booking-2026-11). Drafts are visible to their own firm and staff only. */

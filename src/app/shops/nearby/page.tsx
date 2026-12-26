@@ -2,8 +2,14 @@ import Link from "next/link";
 
 import { NearbyShops } from "@/components/nearby-shops";
 import { PUJA_SHOP_TYPE_KEY } from "@/lib/puja";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "Nearby shops" };
+export const metadata = pageMeta({
+  path: "/shops/nearby",
+  title: "Nearby shops",
+  description:
+    "See the GoKesari shops closest to where you are now, with their distance and opening hours.",
+});
 
 /**
  * Nearby (docs/nearby-referral-2026-10, feature 1): shops near the user's real
