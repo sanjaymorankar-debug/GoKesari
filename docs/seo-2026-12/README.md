@@ -1,6 +1,6 @@
 # Search engine basics (26-Dec-2026)
 
-From the review of the SEO audit of 26-Dec-2026. This release covers fixes 1–3; the rest is listed below.
+From the review of the SEO audit of 26-Dec-2026. Fixes 1–3 are PR #934; structured data, sharing previews and photo access are the PR after it. The rest is listed below.
 
 | What | Where | Behaviour |
 |---|---|---|
@@ -9,11 +9,14 @@ From the review of the SEO audit of 26-Dec-2026. This release covers fixes 1–3
 | Titles and descriptions | `src/lib/seo.ts` (`pageMeta`, `productMeta`, `shopMeta`, `categoryMeta`) | Each public page has its own. A product's price is in the title only when every shop asks the same, so no shop is ranked while price comparison is off. |
 | Canonical address | `pageMeta` | One address a page, without filters: `/products/<id>?shop=…` counts as `/products/<id>`. |
 | Noindex | `pageMeta({ index: false })` | Empty categories, empty grocery sections, brands with nothing on sale, goods shops with no products, `/signin`. Lifted by itself when products appear. |
+| Structured data | `src/lib/structured-data.ts`, `<JsonLd>` | Home: Organization, WebSite. Shop: its kind of shop, address, hours, contact number, rating. Product: photos, GTIN, each shop's price and stock. Shop, product and category: breadcrumb. Only what the page shows; no lowest price (price comparison is off) and no SearchAction (Google dropped it in 2024). |
+| Sharing previews | `shareMeta` in `src/lib/seo.ts` | WhatsApp, Facebook and others show the page's title, description and picture: the product's photo, the shop's logo, else `public/brand/share.png`. |
+| Photos | `src/app/robots.ts` | Search engines may read `/api/images/` (they were kept out with the rest of `/api/`). Private pictures there still need a signed-in user. |
 
 New public page: export `metadata = pageMeta({ path, title, description })` and add its path to `PUBLIC_PATHS` in `sitemap.ts`.
 
-After the production release (owner): verify gokesari.com in Google Search Console and submit `https://gokesari.com/sitemap.xml`.
+After the production release (owner): verify gokesari.com in Google Search Console and submit `https://gokesari.com/sitemap.xml`. Check one shop and one product in Google's Rich Results Test.
 
-Not in this release: links to every product inside large shops, structured data and sharing previews, a Kharadi page, separate Hindi and Marathi addresses.
+Not in this release: links to every product inside large shops, a Kharadi page, separate Hindi and Marathi addresses.
 
-Tests: `tests/unit/seo.test.ts`, `tests/unit/robots.test.ts`, `tests/integration/sitemap.test.ts`, TC-SEC-008 (guest QA).
+Tests: `tests/unit/seo.test.ts`, `tests/unit/structured-data.test.ts`, `tests/unit/robots.test.ts`, `tests/integration/sitemap.test.ts`, TC-SEC-008 (guest QA).

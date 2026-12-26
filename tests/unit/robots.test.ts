@@ -16,8 +16,8 @@ describe("robots.txt", () => {
     expect(robots()).toEqual({ rules: { userAgent: "*", disallow: "/" } });
   });
 
-  it("lets search engines crawl gokesari.com, except the API, the cart and search results", () => {
+  it("lets search engines crawl gokesari.com, except the API (photos aside), the cart and search results", () => {
     env.production = true;
-    expect(robots()).toEqual({ rules: { userAgent: "*", allow: "/", disallow: ["/api/", "/cart", "/search"] }, sitemap: "https://gokesari.com/sitemap.xml" });
+    expect(robots()).toEqual({ rules: { userAgent: "*", allow: ["/", "/api/images/"], disallow: ["/api/", "/cart", "/search"] }, sitemap: "https://gokesari.com/sitemap.xml" });
   });
 });

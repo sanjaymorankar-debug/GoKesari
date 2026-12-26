@@ -5,6 +5,9 @@
  * "allow everything"). Decided per request from AUTH_URL's host, like the
  * other production-only switches (isProductionSite), because test.gokesari.com
  * runs a production build too.
+ *
+ * Shop and product photos are served from /api/images/, so search engines may
+ * read that one part of the API; private pictures there need a signed-in user.
  */
 import type { MetadataRoute } from "next";
 
@@ -15,7 +18,7 @@ export const dynamic = "force-dynamic";
 
 export default function robots(): MetadataRoute.Robots {
   if (isProductionSite()) {
-    return { rules: { userAgent: "*", allow: "/", disallow: ["/api/", "/cart", "/search"] }, sitemap: `${siteOrigin()}/sitemap.xml` };
+    return { rules: { userAgent: "*", allow: ["/", "/api/images/"], disallow: ["/api/", "/cart", "/search"] }, sitemap: `${siteOrigin()}/sitemap.xml` };
   }
   return { rules: { userAgent: "*", disallow: "/" } };
 }
