@@ -1,6 +1,12 @@
 import { CURRENT_POLICY_VERSION } from "@/lib/legal-docs";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "Voucher Terms" };
+export const metadata = pageMeta({
+  path: "/legal/voucher-terms",
+  title: "Voucher Terms",
+  description:
+    "The terms for GoKesari vouchers: who can use them, their limits, how redemptions are recorded, and misuse.",
+});
 
 export default function VoucherTermsPage() {
   return (

@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 
 import { isGroceryShopType } from "@/lib/grocery/sections";
+import { categoryMeta } from "@/lib/seo";
 import { isFeatureEnabled } from "@/server/services/feature-flags";
 
 import { EventAdvert } from "@/components/event-management/event-advert";
@@ -11,7 +12,7 @@ import { listShopTypes } from "@/server/services/shop-types";
 import { getCurrentUser } from "@/server/authz/guards";
 import { getCartLineQuantities } from "@/server/services/cart";
 import { getBoardLang } from "@/server/board-lang";
-import { listStorefrontProducts } from "@/server/services/catalogue";
+import { countStorefrontProducts, listStorefrontProducts } from "@/server/services/catalogue";
 import { getCustomerLocation } from "@/server/location";
 import { nearbyOfferCounts } from "@/server/services/home-discovery";
 import { serviceableShopIds } from "@/server/services/serviceability";
@@ -28,7 +29,10 @@ export async function generateMetadata({
   params: Promise<{ type: string }>;
 }) {
   const { type } = await params;
-  return { title: (await findShopType(type))?.label ?? "Category" };
+  const shopType = await findShopType(type);
+  if (!shopType) return { title: "Category" };
+  // docs/seo-2026-12: a category with nothing listed yet stays out of search results (Event Management shows its advertisement).
+  return categoryMeta(shopType, { index: type === "EVENT_MANAGEMENT" || (await countStorefrontProducts({ department: type })) > 0 });
 }
 
 /** Generic product browsing for any of the 44 shop types (requirement §6, §7). */

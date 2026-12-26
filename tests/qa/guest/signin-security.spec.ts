@@ -88,6 +88,8 @@ qa("TC-SEC-008", "robots.txt: the test site (and any non-production host) keeps 
   await guest.dispose();
   if (TARGET === "production") {
     if (res.status === 200) expect(res.text, "production must not disallow everything").not.toMatch(/^Disallow:\s*\/\s*$/im);
+    // docs/seo-2026-12: search engines are told where the sitemap is.
+    expect(res.text, "production names its sitemap").toMatch(/^Sitemap: https:\/\/gokesari\.com\/sitemap\.xml$/im);
     return `production robots.txt → ${res.status}: ${res.text.replace(/\s+/g, " ").slice(0, 80)}`;
   }
   expect(res.status, `robots.txt on ${TARGET}`).toBe(200);

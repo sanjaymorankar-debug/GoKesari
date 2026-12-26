@@ -15,8 +15,14 @@ import { listNearbyShops } from "@/server/services/serviceability";
 import { searchShops } from "@/server/services/shops";
 import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { ComingSoonShops } from "@/components/ux-audit/coming-soon-shops";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "Shops" };
+export const metadata = pageMeta({
+  path: "/shops",
+  title: "Shops near you",
+  description:
+    "Browse local shops on GoKesari: grocery stores, food shops, puja suppliers and services. See opening hours and products, then order for delivery or pickup.",
+});
 export const dynamic = "force-dynamic";
 
 type Search = {

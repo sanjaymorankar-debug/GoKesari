@@ -1,6 +1,12 @@
 import { CURRENT_POLICY_VERSION, LEGAL_ENTITY } from "@/lib/legal-docs";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "Privacy Policy" };
+export const metadata = pageMeta({
+  path: "/legal/privacy-policy",
+  title: "Privacy Policy",
+  description:
+    "What personal data GoKesari collects, why, how it is stored and secured, who it is shared with, and your choices.",
+});
 
 export default function PrivacyPolicyPage() {
   return (
