@@ -4,6 +4,7 @@
  * customer scrolls.
  */
 import { expandGroceryQuery, GROCERY_SHOP_TYPES } from "@/lib/grocery/sections";
+import { LINKS_PER_PAGE } from "@/lib/product-list-pages";
 import { discountPercent } from "@/lib/price-rules";
 import { normalisePacks, packBuyable } from "@/lib/pack-options";
 import { BROWSE_CHUNK, browseProducts, type BrowseFacets, type BrowseFilters, type BrowseIndexRow } from "@/lib/shop-browse";
@@ -56,6 +57,19 @@ export async function browseShop(shopId: string, filters: BrowseFilters, { groce
     productWordsOnly: true,
   });
   return browseIndex(index, (ids) => listStorefrontProducts({ shopId, shopProductIds: ids, limit: BROWSE_CHUNK, includeOutOfStock: ux.showOutOfStock }), filters, options, filters.q && grocery ? expandGroceryQuery(filters.q) : filters.q);
+}
+
+/** docs/seo-2026-12: one page of the names and links of everything the shop page lists, in the same order. */
+export async function listShopProductLinks(shopId: string, page: number) {
+  const { showOutOfStock } = await uxAuditFlags();
+  const index = await listStorefrontIndex({ shopId, includeOutOfStock: showOutOfStock });
+  return {
+    total: index.length,
+    pages: Math.ceil(index.length / LINKS_PER_PAGE),
+    items: index
+      .slice((page - 1) * LINKS_PER_PAGE, page * LINKS_PER_PAGE)
+      .map(({ shopProductId, productId, name, categoryName }) => ({ shopProductId, productId, name, categoryName })),
+  };
 }
 
 /** /grocery: what grocery and supermarket shops list — all of them, or only `shopIds`. */
