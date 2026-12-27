@@ -2,8 +2,14 @@ import { CategoryFinder } from "@/components/category-finder";
 import { PageHeader } from "@/components/ui";
 import { listShopTypeThumbnails } from "@/server/services/category-thumbnails";
 import { listShopTypes } from "@/server/services/shop-types";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "Categories" };
+export const metadata = pageMeta({
+  path: "/categories",
+  title: "Shop categories",
+  description:
+    "Find local shops by category on GoKesari: grocery, food, puja samagri, stationery, home needs, services and consultants near you.",
+});
 
 /** Directory of all supported shop types (requirement §6, §7). */
 export default async function CategoriesPage() {

@@ -6,17 +6,30 @@ import { SafeImage } from "@/components/safe-image";
 import { EmptyState, PageHeader, Section } from "@/components/ui";
 import { tr } from "@/lib/board/i18n";
 import { BBF } from "@/lib/brand-barcode-favourites-i18n";
+import { pageMeta } from "@/lib/seo";
 import { getCurrentUser } from "@/server/authz/guards";
 import { getBoardLang } from "@/server/board-lang";
 import { getCustomerLocation } from "@/server/location";
 import { getPublicBrandBySlug } from "@/server/services/brands";
 import { getCartLineQuantities } from "@/server/services/cart";
-import { listStorefrontProducts } from "@/server/services/catalogue";
+import { countStorefrontProducts, listStorefrontProducts } from "@/server/services/catalogue";
 import { favouritesOn } from "@/server/services/favourites-flag";
 import { nearbyOfferCounts } from "@/server/services/home-discovery";
 import { serviceableShopIds } from "@/server/services/serviceability";
 
 export const dynamic = "force-dynamic";
+
+/** docs/seo-2026-12 */
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
+  const brand = (await favouritesOn()) ? await getPublicBrandBySlug(decodeURIComponent((await params).slug)) : null;
+  if (!brand) return { title: "Brand" };
+  return pageMeta({
+    path: `/brand/${encodeURIComponent(brand.slug)}`,
+    title: `${brand.name} products`,
+    description: `${brand.name} products from local shops near you on GoKesari. See prices and order for delivery or pickup.`,
+    index: (await countStorefrontProducts({ brandId: brand.id })) > 0,
+  });
+}
 
 /**
  * A brand's products (docs/search-brand-barcode-favourites-2026-11): every Live listing of the brand,

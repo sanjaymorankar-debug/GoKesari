@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 const env = vi.hoisted(() => ({ production: false }));
-vi.mock("@/lib/env", () => ({ isProductionSite: () => env.production }));
+vi.mock("@/lib/env", () => ({ isProductionSite: () => env.production, getEnv: () => ({ KYC_PRODUCTION_HOST: "gokesari.com" }) }));
 
 import robots from "@/app/robots";
 
@@ -18,6 +18,6 @@ describe("robots.txt", () => {
 
   it("lets search engines crawl gokesari.com, except the API, the cart and search results", () => {
     env.production = true;
-    expect(robots()).toEqual({ rules: { userAgent: "*", allow: "/", disallow: ["/api/", "/cart", "/search"] } });
+    expect(robots()).toEqual({ rules: { userAgent: "*", allow: "/", disallow: ["/api/", "/cart", "/search"] }, sitemap: "https://gokesari.com/sitemap.xml" });
   });
 });

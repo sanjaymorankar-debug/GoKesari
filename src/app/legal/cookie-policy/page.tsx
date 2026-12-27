@@ -1,6 +1,12 @@
 import { CURRENT_POLICY_VERSION } from "@/lib/legal-docs";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "Cookie Policy" };
+export const metadata = pageMeta({
+  path: "/legal/cookie-policy",
+  title: "Cookie Policy",
+  description:
+    "Which cookies GoKesari uses on its website, what each is for, and how you can control them.",
+});
 
 export default function CookiePolicyPage() {
   return (

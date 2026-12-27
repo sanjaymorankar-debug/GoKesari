@@ -1,6 +1,12 @@
 import { CURRENT_POLICY_VERSION } from "@/lib/legal-docs";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "Shipping & Delivery Policy" };
+export const metadata = pageMeta({
+  path: "/legal/shipping-policy",
+  title: "Shipping & Delivery Policy",
+  description:
+    "How delivery works on GoKesari: delivery areas and fees, delivery timing, and what to do if something goes wrong.",
+});
 
 export default function ShippingPolicyPage() {
   return (

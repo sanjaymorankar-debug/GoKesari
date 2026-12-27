@@ -9,12 +9,15 @@ import { SHOP_TYPES } from "@/lib/shop-types";
 import { getCurrentUser } from "@/server/authz/guards";
 import { isReferralRequired } from "@/server/services/referral-settings";
 import { listShopsForOwner } from "@/server/services/shops";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = {
-  title: "Sell on GoKesari",
+export const metadata = pageMeta({
+  path: "/sell",
+  title: "Sell on GoKesari — bring your local shop online",
+  absoluteTitle: true,
   description:
     "Bring your local shop online. Reach customers in your neighbourhood, take daily subscriptions and wallet payments, and run it all from GoKesari Seller Central.",
-};
+});
 export const dynamic = "force-dynamic";
 
 const BENEFITS: { icon: IconName; title: string; text: string }[] = [

@@ -7,6 +7,7 @@ import { REFERRAL_COOKIE } from "@/lib/customer-referrals";
 import { tr } from "@/lib/board/i18n";
 import { DEFAULT_BANNERS, type BannerSlide } from "@/lib/home-banners";
 import { getEnv } from "@/lib/env";
+import { pageMeta } from "@/lib/seo";
 import { getCurrentUser } from "@/server/authz/guards";
 import { loadCustomerBoard } from "@/server/board-data";
 import { getBoardHeaderData } from "@/server/board-header-data";
@@ -23,6 +24,13 @@ import { getRule } from "@/server/services/settings";
 import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { searchShops } from "@/server/services/shops";
 
+export const metadata = pageMeta({
+  path: "/",
+  title: "GoKesari — Local shops, groceries & daily needs near you",
+  absoluteTitle: true,
+  description:
+    "Shop online from local stores near you: groceries, snacks, sweets, puja items and daily needs. Order on GoKesari for home delivery or pickup.",
+});
 export const dynamic = "force-dynamic";
 
 /** Shops shown on the home page; the rest are one tap away on /shops. */

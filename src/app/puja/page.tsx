@@ -13,8 +13,14 @@ import { listPujaStorefront } from "@/server/puja/storefront";
 import { getCartLineQuantities } from "@/server/services/cart";
 import { favouritesOn } from "@/server/services/favourites-flag";
 import { browsePuja, nearbyScope } from "@/server/services/shop-browse";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "Puja Samagri" };
+export const metadata = pageMeta({
+  path: "/puja",
+  title: "Puja Samagri",
+  description:
+    "Buy puja samagri online from shops near you: agarbatti, dhoop, diye, camphor, kumkum, havan samagri and puja kits, for delivery or pickup.",
+});
 export const dynamic = "force-dynamic";
 
 type Query = Partial<Record<string, string | string[]>>;

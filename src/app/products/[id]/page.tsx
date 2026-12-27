@@ -1,3 +1,4 @@
+import { cache } from "react";
 import Link from "next/link";
 import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { notFound } from "next/navigation";
@@ -10,6 +11,7 @@ import { getBoardLang } from "@/server/board-lang";
 import { favouritesOn } from "@/server/services/favourites-flag";
 import { Badge, Card, EmptyState, Money, PageHeader, Section } from "@/components/ui";
 import { formatQuantity, lineTotalPaise } from "@/lib/money";
+import { productMeta } from "@/lib/seo";
 import { getCurrentUser } from "@/server/authz/guards";
 import { getCustomerLocation } from "@/server/location";
 import { getCartLineQuantities } from "@/server/services/cart";
@@ -30,6 +32,18 @@ import { priceUnitLabel } from "@/lib/board/product-look";
 import { L, tr } from "@/lib/board/i18n";
 
 export const dynamic = "force-dynamic";
+
+const PRODUCT_ID = /^[0-9a-f-]{36}$/i;
+
+/** One read for the title and the page. */
+const offersOf = cache((productId: string) => listStorefrontProducts({ productId, limit: 100 }));
+
+/** docs/seo-2026-12: the product's own title, and one address for it whichever shop (?shop=) it was opened from. */
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const offers = PRODUCT_ID.test(id) ? await offersOf(id) : [];
+  return offers.length > 0 ? productMeta(id, offers, localNamesLabel(offers[0])) : { title: "Product" };
+}
 
 /** Module 6 (docs/hindi-marathi-2026-11): the product page's wording. Product and shop names stay as entered. */
 const T = {
@@ -81,13 +95,13 @@ export default async function ProductComparePage({
   searchParams: Promise<{ shop?: string }>;
 }) {
   const { id } = await params;
-  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  if (!PRODUCT_ID.test(id)) notFound();
   const { shop: shopSlug } = await searchParams;
 
   const user = await getCurrentUser();
   const location = await getCustomerLocation(user?.id);
   const [offers, distances, cartLines, favourites, lang] = await Promise.all([
-    listStorefrontProducts({ productId: id, limit: 100 }),
+    offersOf(id),
     location ? serviceableShopIds(location) : Promise.resolve(undefined),
     user ? getCartLineQuantities(user.id) : null,
     // docs/search-brand-barcode-favourites-2026-11: the heart (flag brand_barcode_favourites_enabled).

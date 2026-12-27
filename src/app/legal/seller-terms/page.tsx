@@ -7,8 +7,14 @@ import {
   SELLER_UNDERTAKING_TITLE,
   SELLER_UNDERTAKING_VERSION,
 } from "@/lib/legal/seller-undertaking";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "Marketplace Seller Terms" };
+export const metadata = pageMeta({
+  path: "/legal/seller-terms",
+  title: "Marketplace Seller Terms",
+  description:
+    "The terms for shops selling on GoKesari: the information they must provide, document checks, pricing, customer data and compliance.",
+});
 
 export default function SellerTermsPage() {
   return (
