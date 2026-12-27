@@ -39,7 +39,7 @@ import { headers } from "next/headers";
 import { DualAuthBanner } from "@/components/dual-verify/dual-auth-banner";
 import { DualAuthFetchGuard } from "@/components/dual-verify/fetch-guard";
 import { dualAuthInForce, missingFactorsForBanner } from "@/server/dual-auth/policy";
-import { siteOrigin } from "@/lib/seo";
+import { shareMeta, siteOrigin } from "@/lib/seo";
 import "./globals.css";
 
 const metadata: Metadata = {
@@ -59,7 +59,11 @@ const metadata: Metadata = {
 
 /** The base for every page's canonical address (docs/seo-2026-12), read per request: one build may serve either site. */
 export function generateMetadata(): Metadata {
-  return { metadataBase: new URL(siteOrigin()), ...metadata };
+  return {
+    metadataBase: new URL(siteOrigin()),
+    ...metadata,
+    ...shareMeta({ title: "GoKesari — Local shops, groceries & daily needs near you", description: String(metadata.description) }),
+  };
 }
 
 export const viewport: Viewport = {

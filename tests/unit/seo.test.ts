@@ -27,8 +27,18 @@ describe("siteOrigin", () => {
 describe("pageMeta", () => {
   it("gives an indexed page a canonical address, and a hidden one noindex instead", () => {
     const page = { path: "/shops", title: "Shops", description: "All shops" };
-    expect(pageMeta(page)).toEqual({ title: "Shops", description: "All shops", alternates: { canonical: "/shops" } });
-    expect(pageMeta({ ...page, index: false })).toEqual({ title: "Shops", description: "All shops", robots: { index: false, follow: true } });
+    expect(pageMeta(page)).toMatchObject({ title: "Shops", description: "All shops", alternates: { canonical: "/shops" } });
+    expect(pageMeta(page).robots).toBeUndefined();
+    expect(pageMeta({ ...page, index: false }).robots).toEqual({ index: false, follow: true });
+    expect(pageMeta({ ...page, index: false }).alternates).toBeUndefined();
+  });
+
+  it("shares the page's own photo, else the GoKesari picture", () => {
+    const page = { path: "/shops/a", title: "Shop A", description: "A shop" };
+    expect(pageMeta(page)).toMatchObject({ openGraph: { title: "Shop A", url: "/shops/a", siteName: "GoKesari", images: [{ url: "/brand/share.png" }] }, twitter: { card: "summary_large_image" } });
+    const photo = "/api/images/05e82f9b-23bb-4e8b-8d1e-7c65e2e96004";
+    expect(pageMeta({ ...page, image: photo })).toMatchObject({ openGraph: { images: [{ url: `${photo}?size=large` }] }, twitter: { card: "summary" } });
+    expect(pageMeta({ ...page, image: "data:image/png;base64,x" })).toMatchObject({ openGraph: { images: [{ url: "/brand/share.png" }] } });
   });
 
   it("ends a long description on a whole word", () => {
