@@ -4,6 +4,7 @@ import { FooterColumns, type FooterColumn } from "@/components/footer-columns";
 import { LANG_TAG, tr, UI, type Lang } from "@/lib/board/i18n";
 import { HOME } from "@/lib/home-i18n";
 import { LEGAL_ENTITY } from "@/lib/legal-docs";
+import { PLACES, placePath } from "@/lib/places";
 
 /**
  * Site footer (docs/homepage-uiux-2026-10, F5): four labelled columns —
@@ -20,6 +21,8 @@ export function SiteFooter({ lang = "en", hideDrafts = false }: { lang?: Lang; h
       links: [
         { href: "/about", label: tr(HOME.aboutUs, lang) },
         { href: "/contact", label: tr(HOME.contactUs, lang) },
+        // docs/seo-2026-12: the area pages, reachable from every page.
+        ...PLACES.map((p) => ({ href: placePath(p), label: tr({ en: `Shops in ${p.name.en}, ${p.city.en}`, hi: `${p.name.hi}, ${p.city.hi} की दुकानें`, mr: `${p.name.mr}, ${p.city.mr} मधील दुकाने` }, lang) })),
         ...(hideDrafts ? [] : [{ href: "/legal/social-welfare-policy", label: tr(HOME.socialWelfarePolicy, lang) }]),
       ],
     },

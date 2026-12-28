@@ -19,6 +19,7 @@ import { formatRupees } from "@/lib/board/format";
 import { tr, UI, type Lang } from "@/lib/board/i18n";
 import { priceUnitLabel } from "@/lib/board/product-look";
 import { fill, HOME } from "@/lib/home-i18n";
+import { sizedImageUrl } from "@/lib/image-size";
 
 export interface ProductTile {
   shopProductId: string;
@@ -90,7 +91,7 @@ export function ProductTiles({ lang, items, signedIn, testId }: { lang: Lang; it
                 <span className="mb-2 grid aspect-square w-full place-items-center overflow-hidden rounded-xl bg-kesari-50 text-kesari-700">
                   {item.imageUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={item.imageUrl} alt={item.name} width={160} height={160} loading="lazy" decoding="async" className="h-full w-full bg-white object-contain p-1" />
+                    <img src={sizedImageUrl(item.imageUrl, "medium")!} alt={item.name} width={160} height={160} loading="lazy" decoding="async" className="h-full w-full bg-white object-contain p-1" />
                   ) : (
                     <Icon name="package" size={32} />
                   )}

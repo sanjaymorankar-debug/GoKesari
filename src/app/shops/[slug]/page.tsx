@@ -32,6 +32,7 @@ import { getPublicShopBySlug, getSuspendedShopNameBySlug, isShopOpenNow, shopCus
 import { withWalletGate } from "@/server/services/serviceability";
 import { loadShopTypeRegistry } from "@/server/services/shop-types";
 import { productListPath } from "@/lib/product-list-pages";
+import { placeForShop, placePath } from "@/lib/places";
 import { shopMeta } from "@/lib/seo";
 import { JsonLd } from "@/components/json-ld";
 import { breadcrumbLd, shopLd } from "@/lib/structured-data";
@@ -229,6 +230,8 @@ export default async function ShopPage({
   const nextOpen = open ? null : nextOpeningAt(shop);
   const minOrder = shop.minOrderPaise > 0 ? `Min. order ₹${(shop.minOrderPaise / 100).toFixed(0)}` : null;
   const L3 = (en: string, hi: string, mr: string) => tr({ en, hi, mr }, lang);
+  // docs/seo-2026-12: the page of the area this shop is in or near.
+  const place = placeForShop(shop);
 
   const compactHeader = (
     <Card className="mb-3 p-3 sm:mb-4 sm:p-4" data-testid="shop-header-compact">
@@ -321,7 +324,7 @@ export default async function ShopPage({
     <>
       <JsonLd
         nodes={[
-          shopLd(shop, { phone: shop.contactPhone, photos: galleryPhotos.map((p) => p.url) }),
+          shopLd(shop, { phone: contact.phone, photos: galleryPhotos.map((p) => p.url) }),
           breadcrumbLd([{ name: "Shops", path: "/shops" }, { name: shop.name, path: `/shops/${shop.slug}` }]),
         ]}
       />
@@ -510,6 +513,14 @@ export default async function ShopPage({
         <p className="mb-8 text-center">
           <Link prefetch={false} href={productListPath(shop.slug)} className="inline-flex min-h-11 items-center text-sm font-medium text-kesari-700 hover:underline" data-testid="shop-all-products-link">
             {L3("All products as a simple list", "सभी उत्पाद एक सरल सूची में", "सर्व उत्पादने साध्या यादीत")} →
+          </Link>
+        </p>
+      ) : null}
+
+      {place ? (
+        <p className="mb-8 text-center">
+          <Link prefetch={false} href={placePath(place)} className="inline-flex min-h-11 items-center text-sm font-medium text-kesari-700 hover:underline" data-testid="shop-place-link">
+            {L3(`More shops in and near ${place.name.en}, ${place.city.en}`, `${place.name.hi}, ${place.city.hi} और आसपास की दुकानें`, `${place.name.mr}, ${place.city.mr} आणि जवळची दुकाने`)} →
           </Link>
         </p>
       ) : null}

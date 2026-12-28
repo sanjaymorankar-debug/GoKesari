@@ -204,6 +204,22 @@ $tls_line
 	reverse_proxy 127.0.0.1:$port
 }
 EOF
+  # http://www.<site>: one redirect to https://<site> instead of two (docs/seo-2026-12).
+  # /api only moves to https: the site keeps /api on www for webhooks given that address (next.config.ts).
+  local d
+  for d in $SITE_DOMAINS; do
+    case "$d" in www.*) ;; *) continue ;; esac
+    case " $SITE_DOMAINS " in *" ${d#www.} "*) ;; *) continue ;; esac
+    cat <<EOF
+
+http://$d {
+	header -Server
+	@pages not path /api /api/*
+	redir @pages https://${d#www.}{uri} 308
+	redir https://$d{uri} 308
+}
+EOF
+  done
 }
 
 write_caddy_block() {
