@@ -23,7 +23,7 @@ Run in this order, as root, from `/opt/gokesari-app`. Each is safe to re-run.
 | [10-install.sh](10-install.sh) | Node.js **24** from NodeSource (major pinned with an apt preference), Caddy from its official apt repository, `git` and `jq`. Writes `/etc/caddy/Caddyfile` (admin API on localhost only, logs, HTTP/1.1, 2 and 3; imports `acme.caddy` and `sites/*.caddy`). Makes `/srv/sites`, `/etc/sites` (700) and `/var/lib/gk-app`. Links the commands into `/usr/local/sbin` and installs the systemd templates. **Leaves the deploy and health timers off.** |
 | [20-web-firewall.sh](20-web-firewall.sh) | ufw: 80/tcp, 443/tcp and 443/udp from anywhere. `acme.caddy`: plain-HTTP site for `db` / `db-test.gokesari.com` that serves only `/.well-known/acme-challenge/*` from `/var/lib/gk-app/acme` (404 otherwise, no redirect). Moves certbot's `gokesari-db` certificate to that webroot (see below), runs `certbot renew --cert-name gokesari-db --dry-run`, and prints the Hostinger firewall rules to add. |
 | [github_known_hosts](github_known_hosts) | github.com's host keys from `api.github.com/meta` (17-Nov-2026), pinned for the deploy agent. Fingerprints are in the file. |
-| [templates/](templates/) | `site@.service` (one colour of one site), `gk-cron@.service` / `.timer`, `gk-deploy.service` / `.timer` (every minute), `gk-app-health.service` / `.timer` (every 5 minutes). |
+| [templates/](templates/) | `site@.service` (one colour of one site), `gk-cron@.service` / `.timer`, `gk-deploy.service` / `.timer` (every minute), `gk-app-health.service` / `.timer` and `gk-dns-check.service` / `.timer` (every 5 minutes). |
 | [test/dry-run.sh](test/dry-run.sh) | The local dry run: every tool against a temporary folder, with `systemctl`, `systemd-run`, `caddy`, `git`, `curl`, `useradd`, `runuser`, `flock`, `ufw` and `certbot` replaced by [test/stubs](test/stubs/). |
 | [test/db-socket.sh](test/db-socket.sh) | The DATABASE_URL that `env db` writes, against a throwaway PostgreSQL, through the app's own `src/server/db` and `src/server/pmd/db`. |
 
@@ -34,6 +34,7 @@ Commands installed in `/usr/local/sbin` (from [bin/](bin/)):
 | `gk-site` | Site slots: `add`, `env paste/set/unset/keys/db`, `deploy-key`, `tls internal/acme`, `cron on/off/status`, `status`, `list` |
 | `gk-deploy` | The deploy agent: `run` (timer), `now <site>`, `restart <site>`, `rollback <site>`, `status` |
 | `gk-app-health` | Each deployed site through Caddy on this machine; one healthchecks.io ping per site |
+| `gk-dns-check` | The DNS records in [dns-expected.conf](dns-expected.conf) (both sites and the e-mail records) against the domain's own nameservers, every 5 minutes; healthchecks.io check `gk-dns`. `--dry-run` prints only, `--test` sends one marked test alert. |
 | `gk-cron-call` | One cron call, run by a site's `gk-cron@<site>-<job>` timer as the site's user |
 
 ## On the server
@@ -287,7 +288,7 @@ The database kit follows:
    - `gk-deploy now gokesari-staging`, then `gk-deploy now gokesari-prod`;
    - watch `shared/build-<commit>.log`;
    - check with `gk-deploy status`.
-9. **Turn the timers on:** `systemctl enable --now gk-deploy.timer gk-app-health.timer`. Set the healthchecks.io checks:
+9. **Turn the timers on:** `systemctl enable --now gk-deploy.timer gk-app-health.timer gk-dns-check.timer`. Set the healthchecks.io checks:
    - `gk-app-<site>`: period 5 min, grace 10 min;
    - `gk-deploy-<site>`: period 30 days, grace 1 day; it matters for its fail pings.
 10. **Preview** (below):

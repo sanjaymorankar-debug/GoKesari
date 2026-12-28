@@ -150,6 +150,8 @@ Then the session:
 | `gk-backup-prod`, `gk-backup-staging` | 1 day | 2 h | Nightly pgBackRest (alerts if no success by about 04.30 IST) |
 | `gk-dump-prod`, `gk-dump-staging` | 1 day | 2 h | Nightly dump (to R2 when set, otherwise kept on this disk) |
 | `gk-cert` | 1 day | 6 h | Certificate has 14+ days left |
+| `gk-dns`: `DNS CHANGED` | The message names each wrong record and the right value. In hPanel: Domains → gokesari.com → DNS (test.gokesari.com is its own zone, under Subdomains); correct the record, or use DNS history → Restore. Then run `sudo gk-dns-check`. The nameservers can mix old and new answers for up to 90 minutes. If the change was meant, update `scripts/vps-app/dns-expected.conf` in the repository and `/opt/gokesari-app/dns-expected.conf` on the server. |
+| `gk-dns`: `No nameserver answered` | Hostinger's DNS (ns1/ns2.dns-parking.com) is not answering. Check Hostinger's status page; nothing to change on the server. |
 | `gk-drill` | 31 days | 7 days | Monthly restore drill done and passed |
 | `gk-setup` | (delete after the first ping) | | Test ping from `set-healthchecks` |
 

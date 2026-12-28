@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# DNS check. Run as root; gk-dns-check.timer runs it every 5 minutes. One
+# healthchecks.io ping, gk-dns: ok, or fail with what is wrong (e-mail to the owner).
+#
+# Compares dns-expected.conf with what the domain's own nameservers answer (NS records:
+# public resolvers), so a change shows at once instead of when caches run out.
+#   - A wrong, missing or extra value must show in two passes, 10 s apart. In each pass
+#     one wrong answer from either nameserver is enough: after a change they give old
+#     and new answers side by side for a while.
+#   - No answer at all is not a change. It alerts after 3 runs in a row (15 minutes).
+#
+#   gk-dns-check             check and ping
+#   gk-dns-check --dry-run   check and print; no ping
+#   gk-dns-check --test      send one test alert; the next timer run clears it
+. "${GK_APP_KIT:-/opt/gokesari-app}/lib.sh"
+need_root
+
+mode=${1:-}
+case "$mode" in ""|--dry-run|--test) ;; *) die "usage: gk-dns-check [--dry-run|--test]" ;; esac
+expected=${GK_DNS_EXPECTED:-$GK_APP_KIT_DIR/dns-expected.conf}
+nameservers=${GK_DNS_NAMESERVERS:-"ns1.dns-parking.com ns2.dns-parking.com"}
+resolvers=${GK_DNS_RESOLVERS:-"1.1.1.1 8.8.8.8"}
+pause=${GK_DNS_PAUSE:-10}
+misses_file=$APP_STATE/dns-no-answer.count
+[ -r "$expected" ] || die "$expected is missing."
+
+if [ "$mode" = --test ]; then
+  hc_ping gk-dns fail "TEST ALERT from gk-dns-check at $(ist). Nothing is wrong: this only proves that DNS alerts reach you. It clears itself within 5 minutes."
+  log "Test alert sent (gk-dns). The next timer run clears it."
+  exit 0
+fi
+
+# name|TYPE|value, single spaces, no comments
+records() { sed -E 's/^[[:space:]]*#.*//; /^[[:space:]]*$/d; s/[[:space:]]+$//; s/^([^[:space:]]+)[[:space:]]+([^[:space:]]+)[[:space:]]+/\1|\2|/' "$expected"; }
+
+# ask <server> <name> <type>: the values, sorted, one per line. Returns 1 when the server
+# gave no usable answer (timeout, SERVFAIL), which is not the same as "no such record".
+ask() {
+  local out qtype=$3
+  [ "$3" = SPF ] && qtype=TXT
+  out=$(dig +time=3 +tries=2 +noall +comments +answer "@$1" "$2" "$qtype" 2>/dev/null) || return 1
+  printf '%s\n' "$out" | grep -qE 'status: (NOERROR|NXDOMAIN)' || return 1
+  # Only this type's own records: an A query also returns the CNAME it went through.
+  printf '%s\n' "$out" | awk -v t="$qtype" '!/^;/ && $4 == t { $1=$2=$3=$4=""; sub(/^ +/, ""); print }' \
+    | { if [ "$3" = SPF ]; then grep -i '^"v=spf1' || true; else cat; fi; } | tr 'A-Z' 'a-z' | sort
+}
+
+# one_pass: fills wrong (messages) and silent (count of questions no server answered)
+one_pass() {
+  wrong=(); silent=0; asked=0
+  local name type want got server servers answered seen
+  while IFS='|' read -r name type; do
+    asked=$((asked + 1)); answered=no; seen=""
+    want=$(records | awk -F'|' -v n="$name" -v t="$type" '$1 == n && $2 == t { sub(/^[^|]*\|[^|]*\|/, ""); print }' | tr 'A-Z' 'a-z' | sort)
+    servers=$nameservers; [ "$type" = NS ] && servers=$resolvers
+    for server in $servers; do
+      got=$(ask "$server" "$name" "$type") || continue
+      answered=yes
+      if [ "$got" != "$want" ] && [ -z "$seen" ]; then
+        seen=yes
+        wrong+=("$name $type is $(printf '%s' "${got:-nothing}" | paste -sd, -), should be $(printf '%s' "$want" | paste -sd, -) (asked $server)")
+      fi
+    done
+    [ "$answered" = yes ] || silent=$((silent + 1))
+  done < <(records | cut -d'|' -f1,2 | sort -u)
+}
+
+one_pass
+[ "$asked" -gt 0 ] || die "$expected lists no records."
+if [ "${#wrong[@]}" -gt 0 ]; then
+  sleep "$pause"
+  one_pass
+fi
+
+misses=0
+if [ "$silent" -gt 0 ]; then
+  misses=$(( $(cat "$misses_file" 2>/dev/null || echo 0) + 1 ))
+fi
+[ "$mode" = --dry-run ] || { mkdir -p "$APP_STATE"; echo "$misses" > "$misses_file"; }
+
+if [ "${#wrong[@]}" -gt 0 ]; then
+  text="DNS CHANGED at $(ist): $(printf '%s; ' "${wrong[@]}")Fix: hPanel, Domains, gokesari.com, DNS (test.gokesari.com: its own zone, Subdomains tab). DNS history there can restore the earlier records."
+  log "PROBLEM: $text"
+  [ "$mode" = --dry-run ] || hc_ping gk-dns fail "$text"
+  exit 1
+fi
+if [ "$misses" -ge 3 ]; then
+  text="No nameserver answered for $silent of $asked DNS records, $((misses * 5)) minutes in a row, at $(ist). Visitors may not find the sites. Check Hostinger's status page."
+  log "PROBLEM: $text"
+  [ "$mode" = --dry-run ] || hc_ping gk-dns fail "$text"
+  exit 1
+fi
+if [ "$silent" -gt 0 ]; then
+  log "No answer for $silent of $asked records (run $misses; alerts at 3). No ping."
+  exit 0
+fi
+log "OK: $asked DNS records as expected."
+[ "$mode" = --dry-run ] || hc_ping gk-dns ok "$asked DNS records as expected at $(ist)"
