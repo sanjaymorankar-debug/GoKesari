@@ -7,12 +7,14 @@
 import type { MetadataRoute } from "next";
 
 import { isGroceryShopType } from "@/lib/grocery/sections";
+import { PLACES, placePath } from "@/lib/places";
 import { siteOrigin } from "@/lib/seo";
 import { consultEnabled } from "@/server/consult/access";
 import { listGrocerySections } from "@/server/grocery/storefront";
 import { healthEnabled } from "@/server/health/access";
 import { listStorefrontPages } from "@/server/services/catalogue";
 import { isFeatureEnabled } from "@/server/services/feature-flags";
+import { listPlaceShops } from "@/server/services/places";
 import { listShopTypes } from "@/server/services/shop-types";
 
 /** The sitemap standard allows 50,000 addresses a file. */
@@ -51,6 +53,8 @@ export async function buildSitemap(): Promise<MetadataRoute.Sitemap> {
     healthEnabled(),
   ]);
   const paths = [...PUBLIC_PATHS];
+  // Area pages, while the area has a listed shop (else the page is noindex).
+  for (const place of PLACES) if ((await listPlaceShops(place)).core.length > 0) paths.push(placePath(place));
   if (consult) paths.push("/consult");
   if (consult && health) paths.push("/health/doctors");
   if (grocery) {

@@ -202,6 +202,16 @@ export function shopLd(
   };
 }
 
+/** A list of shops the page shows, in its order. */
+export function shopListLd(name: string, shops: readonly { name: string; slug: string }[]): JsonLdNode {
+  return {
+    "@type": "ItemList",
+    name,
+    numberOfItems: shops.length,
+    itemListElement: shops.map((s, i) => ({ "@type": "ListItem", position: i + 1, name: s.name, url: `${siteOrigin()}/shops/${s.slug}` })),
+  };
+}
+
 /** The script's text. "<" is escaped so a shop or product name can never close the script tag. */
 export function jsonLdText(nodes: readonly JsonLdNode[]): string {
   return JSON.stringify({ "@context": "https://schema.org", "@graph": nodes }).replace(/</g, "\\u003c");
