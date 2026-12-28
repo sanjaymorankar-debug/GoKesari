@@ -94,6 +94,8 @@ C=$E/caddy/sites/gokesari-staging.caddy
 check "caddy: both names" has "$C" "test.gokesari.com, www.test.gokesari.com {"
 check "caddy: tls internal" has "$C" "tls internal"
 check "caddy: upstream blue 3201" has "$C" "reverse_proxy 127.0.0.1:3201"
+check "caddy: http://www goes to the site in one step" has "$C" "redir @pages https://test.gokesari.com{uri} 308"
+check "caddy: http://www keeps /api on www" has "$C" "redir https://www.test.gokesari.com{uri} 308"
 check "cron: hourly at :47 IST" has "$U/gk-cron@gokesari-prod-hourly.timer.d/10-schedule.conf" "OnCalendar=*-*-* *:47:00 Asia/Kolkata"
 check "cron: daily at 05:00 IST" has "$U/gk-cron@gokesari-prod-daily.timer.d/10-schedule.conf" "OnCalendar=*-*-* 05:00:00 Asia/Kolkata"
 check "cron: every minute" has "$U/gk-cron@gokesari-prod-every-minute.timer.d/10-schedule.conf" "OnCalendar=*-*-* *:*:00"
