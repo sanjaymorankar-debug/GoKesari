@@ -116,7 +116,7 @@ for f in "$GK_APP_KIT_DIR"/bin/gk-*; do
 done
 
 log "systemd templates and timers"
-for f in site@.service gk-cron@.service gk-cron@.timer gk-deploy.service gk-deploy.timer gk-app-health.service gk-app-health.timer; do
+for f in site@.service gk-cron@.service gk-cron@.timer gk-deploy.service gk-deploy.timer gk-app-health.service gk-app-health.timer gk-dns-check.service gk-dns-check.timer; do
   install -m 644 "$GK_APP_KIT_DIR/templates/$f" "$UNIT_DIR/$f"
 done
 install -d -m 755 "$R/etc/systemd/journald.conf.d"
@@ -125,4 +125,4 @@ systemctl daemon-reload
 systemctl restart systemd-journald
 
 log "Web layer installed. Next: 20-web-firewall.sh (ports 80/443, the db certificate's renewal through Caddy)."
-log "The deploy and health timers are OFF until the first deploys: systemctl enable --now gk-deploy.timer gk-app-health.timer"
+log "The deploy, health and DNS timers are OFF until the first deploys: systemctl enable --now gk-deploy.timer gk-app-health.timer gk-dns-check.timer"

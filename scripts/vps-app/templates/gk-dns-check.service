@@ -1,0 +1,11 @@
+# DNS check (scripts/vps-app/bin/gk-dns-check), every 5 minutes.
+[Unit]
+Description=GoKesari DNS check
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/gk-dns-check
+TimeoutStartSec=4min
+Nice=10
+SyslogIdentifier=gk-dns-check

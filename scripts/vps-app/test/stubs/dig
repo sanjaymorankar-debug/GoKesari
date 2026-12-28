@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Test stub: answers from $GK_TEST_STATE/dns.conf (the format of dns-expected.conf).
+# A file dns-silent makes every question time out; dns-<server>.conf overrides one server.
+server="" name="" type=""
+for a in "$@"; do case "$a" in @*) server=${a#@} ;; +*) ;; *) if [ -z "$name" ]; then name=$a; else type=$a; fi ;; esac; done
+[ ! -f "$GK_TEST_STATE/dns-silent" ] || { echo ";; no servers could be reached"; exit 9; }
+f=$GK_TEST_STATE/dns-$server.conf; [ -f "$f" ] || f=$GK_TEST_STATE/dns.conf
+echo ";; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1"
+sed -E 's/^#.*//; s/[[:space:]]+SPF[[:space:]]+/ TXT /' "$f" | awk -v n="$name" -v t="$type" '$1 == n && $2 == t { $1=$2=""; sub(/^ +/, ""); print n ".\t600\tIN\t" t "\t" $0 }'
