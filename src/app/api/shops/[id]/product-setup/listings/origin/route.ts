@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { ok, parseBody, route, type RouteContext } from "@/server/api/handler";
 import { requireUser } from "@/server/authz/guards";
+import { assertCanManageShopCategories } from "@/server/services/product-categories";
 import { ORIGIN_MAX_LENGTH, setListingOrigin } from "@/server/services/shop-listing-tools";
 
 export const dynamic = "force-dynamic";
@@ -16,6 +17,8 @@ const body = z.object({
 export const PATCH = route(async (request: NextRequest, context: RouteContext<{ id: string }>) => {
   const user = await requireUser();
   const id = z.string().uuid().parse((await context.params).id);
+  // D-183: the shop check comes before the body is read (403, not 422, for another shop's owner).
+  await assertCanManageShopCategories(id, user as never);
   const { shopProductId, countryOfOrigin } = await parseBody(request, body);
   return ok(await setListingOrigin(id, shopProductId, countryOfOrigin, user as never));
 });

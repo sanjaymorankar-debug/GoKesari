@@ -27,7 +27,7 @@ export const SIMPLE_TEMPLATE_COLUMNS = [
   "Manufacturer", "Sale Price", "Sale Start", "Sale End", "Color", "Size", "Material",
   "Highlight 1", "Highlight 2", "Highlight 3", "Highlight 4", "Highlight 5", "Keywords",
   "Image URL 2", "Image URL 3", "Image URL 4", "Image URL 5", "Weight (g)", "Length (cm)", "Width (cm)", "Height (cm)",
-  "Country of Origin", "Max Order Qty", "Action", "GoKesari Product ID",
+  "Country of Origin", "Max Order Qty", "Action", "Marathi Name", "Hindi Name", "GoKesari Product ID",
 ] as const;
 
 type TemplateColumn = (typeof SIMPLE_TEMPLATE_COLUMNS)[number];
@@ -131,6 +131,7 @@ const INSTRUCTIONS: string[][] = [
   ["Main Image URL, Image URL 2–5", "No", "http or https links to JPG, PNG or WebP files, up to 5 MB each. They are downloaded after the import.", "https://…"],
   ["Sale Price / Sale Start / Sale End", "No", "A sale price (not above the MRP) and its dates, dd/mm/yyyy.", ""],
   ["Action", "No", "Upsert (add or update — the default), Edit (update only; a row that matches nothing is skipped), Delete (hides the product from customers and sets its stock to 0).", "Upsert"],
+  ["Marathi Name / Hindi Name", "No", "The product's name in Marathi and Hindi. Shown under the product's name, and customers can search by it. Keywords are searched too.", "साखर / चीनी"],
   ["GoKesari Product ID", "No (hidden)", "Filled by 'Download my catalogue'. Leave it as it is.", ""],
   [""],
   ["How a row finds your product (so a re-upload updates, never duplicates):"],

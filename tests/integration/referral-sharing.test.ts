@@ -45,7 +45,7 @@ import { issueCode } from "@/server/dealers/codes";
 import { prefixedCode } from "@/server/franchise/prefixed-code";
 import { resetRateLimits } from "@/server/api/rate-limit";
 import { getOrCreateReferralCode } from "@/server/services/customer-referrals";
-import { claimDeferredReferral, findDeferredReferral, logShare, myReferralStats, referralReport, resolveReferralLink } from "@/server/services/referral-links";
+import { claimDeferredReferral, findDeferredReferral, logShare, myReferralStats, referralReport, resolveReferralLink, shopInviteTarget } from "@/server/services/referral-links";
 import { createReferralCode } from "@/server/services/referrals";
 import { clearRuleCache, setRule } from "@/server/services/settings";
 import { createShop, createUser, resetDatabase, uniqueMobile } from "../helpers/fixtures";
@@ -133,6 +133,22 @@ describe("/r/<code> with referral sharing on (default)", () => {
     }
     expect((await resolveReferralLink(d.lead.code)).referrerName).toBe("Ravi Jadhav (Shree Traders)");
     expect((await resolveReferralLink(d.lead.code)).referrerUserId).toBe(d.lead.user.id);
+  });
+
+  it("a dealer's friend-invite link stays a customer link; the dealer code (Invite shop) opens shop registration", async () => {
+    const d = await dealerWithCodes();
+    const own = await getOrCreateReferralCode(d.user.id);
+    // Invite friends: the dealer's customer code is still a customer link.
+    expect((await resolveReferralLink(own)).kind).toBe("CUSTOMER");
+    expect((await resolveReferralLink(own)).audience).toBe("customer");
+    // Invite shop: the dealer code opens shop registration with the code filled in.
+    const res = await open(d.main, { channel: "wa" });
+    expect(res.headers.get("location")).toBe(`/shop/register?ref=${d.main}`);
+    expect(res.cookies.get("gk_ref_link")?.value).toBe(d.main);
+    expect((await events())[0]).toMatchObject({ code: d.main, kind: "DEALER", referrerUserId: d.user.id });
+    // The menu's "Invite shop" is offered to this dealer's account.
+    expect((await shopInviteTarget(d.user.id))?.code).toBe(d.main);
+    expect(await logShare(d.user.id, own, "copy")).toBe(true);
   });
 
   it("expired and closed codes go to /invite with the reason; an unknown code keeps the original route; all logged", async () => {

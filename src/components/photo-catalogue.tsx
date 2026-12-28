@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
-import { shrinkImage } from "@/components/image-uploader";
+import { jpegName, shrinkImage } from "@/components/image-uploader";
 import { SafeImage } from "@/components/safe-image";
 import { Alert, AvailabilityBadge, Badge, Button, Card, EmptyState, Money, inputClass } from "@/components/ui";
 import { paiseToRupees } from "@/lib/money";
@@ -144,7 +144,8 @@ function CatalogueTile({ tile, shopId }: { tile: ShopCatalogueTile; shopId: stri
       // Module 1: the shop-photo pipeline (EXIF removed, WebP sizes). A listing
       // with its own main photo has it swapped; otherwise this becomes its first.
       const form = new FormData();
-      form.append("file", await shrinkImage(file), file.name);
+      const photo = await shrinkImage(file);
+      form.append("file", photo, photo === file ? file.name : jpegName(file.name));
       if (own) form.append("replaceImageId", own.id);
       const res = await fetch(`/api/shops/${shopId}/listings/${tile.shopProductId}/media/photos`, {
         method: "POST",
@@ -321,7 +322,7 @@ function CatalogueTile({ tile, shopId }: { tile: ShopCatalogueTile; shopId: stri
           <input
             ref={fileInput}
             type="file"
-            accept="image/jpeg,image/png,image/webp"
+            accept="image/*"
             hidden
             onChange={(e) => void uploadPhoto(e.target.files)}
           />

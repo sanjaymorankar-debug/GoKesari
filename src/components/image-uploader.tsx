@@ -15,35 +15,113 @@ export type ImageUploadPurpose = "PRODUCT" | "RETURN_EVIDENCE" | "DISPUTE_EVIDEN
 const MAX_SIDE = 1600;
 const QUALITY = 0.82;
 
-/**
- * Shrinks a picture in the browser (longest side ≤ 1600px, JPEG 82%) so phone
- * photos upload quickly and stay well inside the server's limits. If the
- * browser cannot decode the file the original is sent and the server decides.
- */
-export async function shrinkImage(file: File): Promise<Blob> {
-  if (!file.type.startsWith("image/") || file.type === "image/gif") return file;
+/** Shown when a phone photo is in a format the browser cannot read and the server does not take (HEIC / HEIF). */
+export const HEIC_NOT_SUPPORTED =
+  "This photo is in HEIC format, which this browser cannot read. In your camera settings choose 'Most compatible' (JPEG), or take the photo again with the Take photo button.";
+
+const SERVER_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+/** HEIC / HEIF by declared type, file name or the `ftyp` box in the first bytes (phones often send no type). */
+async function looksLikeHeic(file: Blob & { name?: string }): Promise<boolean> {
+  if (/^image\/hei[cf]/i.test(file.type) || /\.hei[cf]$/i.test(file.name ?? "")) return true;
   try {
-    const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return file;
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", QUALITY));
-    return blob && blob.size < file.size ? blob : file;
+    const head = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+    const box = String.fromCharCode(...head.subarray(4, 12));
+    return /^ftyp(hei[cxms]|hev[cxms]|mif1|msf1)/.test(box);
   } catch {
+    return false;
+  }
+}
+
+type Drawable = { source: CanvasImageSource; width: number; height: number; release: () => void };
+
+/** Decodes a photo: createImageBitmap first (EXIF orientation applied), then an <img> element, which some phone browsers decode when createImageBitmap refuses. */
+async function decode(file: Blob): Promise<Drawable | null> {
+  if (typeof createImageBitmap === "function") {
+    try {
+      const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+      return { source: bitmap, width: bitmap.width, height: bitmap.height, release: () => bitmap.close() };
+    } catch {
+      /* try the <img> route */
+    }
+  }
+  if (typeof document === "undefined" || typeof URL.createObjectURL !== "function") return null;
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.decoding = "async";
+    img.src = url;
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = () => reject(new Error("decode"));
+    });
+    if (!img.naturalWidth || !img.naturalHeight) {
+      URL.revokeObjectURL(url);
+      return null;
+    }
+    return { source: img, width: img.naturalWidth, height: img.naturalHeight, release: () => URL.revokeObjectURL(url) };
+  } catch {
+    URL.revokeObjectURL(url);
+    return null;
+  }
+}
+
+/**
+ * Prepares a phone photo for upload: any picture the browser can read (including an iPhone HEIC photo on
+ * Safari, or a file the phone sends with no type) is scaled to at most `maxSide` px and re-encoded as JPEG,
+ * so camera photos of 4–12 MB upload quickly and stay inside the server's limits (JPEG / PNG / WebP only).
+ * A file the browser cannot read is sent as it is and the server decides — except HEIC, which the server
+ * never takes, so the shop owner gets a clear message instead of "Upload a JPEG, PNG or WebP image".
+ */
+export async function prepareImage(file: File, opts: { maxSide?: number; quality?: number } = {}): Promise<Blob> {
+  const maxSide = opts.maxSide ?? MAX_SIDE;
+  if (file.type === "image/gif") return file;
+  const drawable = await decode(file);
+  if (!drawable) {
+    if (await looksLikeHeic(file)) throw new Error(HEIC_NOT_SUPPORTED);
     return file;
   }
+  try {
+    const scale = Math.min(1, maxSide / Math.max(drawable.width, drawable.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(drawable.width * scale));
+    canvas.height = Math.max(1, Math.round(drawable.height * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    // JPEG has no transparency: a transparent PNG (a logo) gets a white background, not a black one.
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(drawable.source, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", opts.quality ?? QUALITY));
+    if (!blob || blob.size === 0) return file;
+    // Keep the original only when it is already a type the server takes, no bigger and needs no resizing.
+    if (scale === 1 && SERVER_TYPES.has(file.type) && file.size <= blob.size) return file;
+    return blob;
+  } catch {
+    return file;
+  } finally {
+    drawable.release();
+  }
+}
+
+/** The JPEG file name for a prepared photo ("IMG_0012.HEIC" → "IMG_0012.jpg"). */
+export function jpegName(name: string): string {
+  return (name.replace(/\.\w+$/, "") || "photo") + ".jpg";
+}
+
+/**
+ * Shrinks a picture in the browser (longest side ≤ 1600px, JPEG 82%) so phone
+ * photos upload quickly and stay well inside the server's limits. See prepareImage.
+ */
+export async function shrinkImage(file: File): Promise<Blob> {
+  return prepareImage(file);
 }
 
 /** Uploads one file to /api/images and returns its id and URL. */
 export async function uploadImage(file: File, purpose: ImageUploadPurpose): Promise<UploadedImage> {
   const blob = await shrinkImage(file);
   const form = new FormData();
-  form.append("file", blob, file.name.replace(/\.\w+$/, "") + ".jpg");
+  form.append("file", blob, blob === file ? file.name : jpegName(file.name));
   form.append("purpose", purpose);
   const res = await fetch("/api/images", { method: "POST", body: form });
   const payload = await res.json().catch(() => null);
@@ -111,7 +189,7 @@ export function ImageUploader({
       <input
         ref={input}
         type="file"
-        accept="image/jpeg,image/png,image/webp"
+        accept="image/*"
         multiple
         hidden
         onChange={(e) => void pick(e.target.files)}

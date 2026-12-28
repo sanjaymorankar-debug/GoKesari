@@ -1,23 +1,35 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 
-import { Pager, paginate } from "@/components/board/list-tabs";
 import { ProductGrid } from "@/components/product-grid";
 import { SafeImage } from "@/components/safe-image";
 import { EmptyState, PageHeader, Section } from "@/components/ui";
 import { tr } from "@/lib/board/i18n";
 import { BBF } from "@/lib/brand-barcode-favourites-i18n";
+import { pageMeta } from "@/lib/seo";
 import { getCurrentUser } from "@/server/authz/guards";
 import { getBoardLang } from "@/server/board-lang";
 import { getCustomerLocation } from "@/server/location";
 import { getPublicBrandBySlug } from "@/server/services/brands";
 import { getCartLineQuantities } from "@/server/services/cart";
-import { listStorefrontProducts } from "@/server/services/catalogue";
+import { countStorefrontProducts, listStorefrontProducts } from "@/server/services/catalogue";
 import { favouritesOn } from "@/server/services/favourites-flag";
 import { nearbyOfferCounts } from "@/server/services/home-discovery";
 import { serviceableShopIds } from "@/server/services/serviceability";
 
 export const dynamic = "force-dynamic";
+
+/** docs/seo-2026-12 */
+export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
+  const brand = (await favouritesOn()) ? await getPublicBrandBySlug(decodeURIComponent((await params).slug)) : null;
+  if (!brand) return { title: "Brand" };
+  return pageMeta({
+    path: `/brand/${encodeURIComponent(brand.slug)}`,
+    title: `${brand.name} products`,
+    description: `${brand.name} products from local shops near you on GoKesari. See prices and order for delivery or pickup.`,
+    index: (await countStorefrontProducts({ brandId: brand.id })) > 0,
+  });
+}
 
 /**
  * A brand's products (docs/search-brand-barcode-favourites-2026-11): every Live listing of the brand,
@@ -29,10 +41,10 @@ export default async function BrandPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ all?: string; page?: string }>;
+  searchParams: Promise<{ all?: string }>;
 }) {
   if (!(await favouritesOn())) notFound();
-  const [{ slug }, { all, page: pageParam }, lang, user] = await Promise.all([params, searchParams, getBoardLang(), getCurrentUser()]);
+  const [{ slug }, { all }, lang, user] = await Promise.all([params, searchParams, getBoardLang(), getCurrentUser()]);
   const brand = await getPublicBrandBySlug(decodeURIComponent(slug));
   if (!brand) notFound();
 
@@ -48,9 +60,7 @@ export default async function BrandPage({
     const km = (id: string) => distances.get(id) ?? Number.POSITIVE_INFINITY;
     products.sort((a, b) => km(a.shopId) - km(b.shopId));
   }
-  const page = paginate(products, pageParam, 12);
-  const base = `/brand/${encodeURIComponent(brand.slug)}${all === "1" ? "?all=1" : ""}`;
-  const compareCounts = distances ? await nearbyOfferCounts(page.rows.map((p) => p.productId), [...distances.keys()]) : undefined;
+  const compareCounts = distances ? await nearbyOfferCounts(products.map((p) => p.productId), [...distances.keys()]) : undefined;
 
   return (
     <>
@@ -71,9 +81,8 @@ export default async function BrandPage({
         {products.length > 0 ? (
           <>
             <div data-testid="brand-products">
-              <ProductGrid products={page.rows} signedIn={Boolean(user)} cartLines={cartLines} distances={distances} compareCounts={compareCounts} favourites />
+              <ProductGrid products={products} signedIn={Boolean(user)} cartLines={cartLines} distances={distances} compareCounts={compareCounts} favourites />
             </div>
-            <Pager lang={lang} page={page.page} pageCount={page.pageCount} hrefFor={(n) => `${base}${base.includes("?") ? "&" : "?"}page=${n}`} />
           </>
         ) : (
           <EmptyState title={tr(BBF.brandEmpty, lang)} testId="brand-empty" />

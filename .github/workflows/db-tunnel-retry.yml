@@ -1,0 +1,54 @@
+# Re-runs a database job that failed only because its GitHub runner got no WireGuard handshake with
+# GoKesari's database server (gk-db-1).
+#
+# Why (23-Dec-2026): three "Production database" runs that day and others before (26-Nov test-db, #624)
+# stopped at "Connect to the database server (WireGuard)": no handshake after three tunnel restarts over
+# ~2 minutes, nothing blocked on the server (ufw allows 51820/udp, no kernel drops logged). Every re-run —
+# a fresh runner machine — connected at once, including runs started seconds after the failure. So the
+# fault follows the runner machine (its network path to the server), not the keys or the server, and
+# retrying inside the same machine does not help (the action already restarts the tunnel 3 times).
+# GitHub cannot retry one job on a new machine, so this watcher does it: when a run of "Production
+# database" or "Test database" fails AT THAT STEP, it waits a minute and re-runs the failed jobs, at most
+# twice (run attempts 1 and 2). Any other failure (gate, migration, guard) is left alone, as before.
+#
+# Safe to re-run: the connect step stops "before any change" (vps-db-tunnel action / test-db.yml), so no
+# migration has started when it fails; the re-run goes through every guard again.
+name: Database tunnel retry
+
+on:
+  workflow_run:
+    workflows: ["Production database", "Test database"]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Re-run when the only failure was the WireGuard handshake
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          WORKFLOW: ${{ github.event.workflow_run.name }}
+        run: |
+          set -euo pipefail
+          step="Connect to the database server (WireGuard)"
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" --paginate)
+          # Failed steps of every failed job in this attempt.
+          failed=$(printf '%s' "$jobs" | jq -r '.jobs[] | select(.conclusion=="failure") | .steps[] | select(.conclusion=="failure") | .name' | sort -u)
+          echo "Failed steps in $WORKFLOW run $RUN_ID attempt $ATTEMPT:"; printf '%s\n' "$failed" | sed 's/^/  /'
+          if [ "$failed" != "$step" ]; then
+            echo "Not only the WireGuard handshake failed: nothing to do." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # Give the server a moment; a new attempt runs on a new runner machine.
+          sleep 60
+          gh run rerun "$RUN_ID" --repo "$REPO" --failed
+          echo "$WORKFLOW run $RUN_ID: no WireGuard handshake on attempt $ATTEMPT; failed jobs re-run on a new runner (attempt $((ATTEMPT + 1)))." | tee -a "$GITHUB_STEP_SUMMARY"

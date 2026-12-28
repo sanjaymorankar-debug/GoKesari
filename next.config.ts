@@ -70,7 +70,22 @@ const securityHeaders = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   // Only takes effect once the app is actually served over HTTPS (Hostinger)
   // — harmless on a plain HTTP dev server, which ignores it.
-  { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
+  // `preload` (PageSpeed "Use a strong HSTS policy", 24-Dec-2026) only states the site is fit for
+  // browsers' built-in HTTPS-only list; nothing changes until someone submits gokesari.com at
+  // hstspreload.org, which is the owner's call (hard to undo, covers every subdomain).
+  { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
+  // PageSpeed "Ensure proper origin isolation with COOP" (24-Dec-2026). same-origin-allow-popups,
+  // not same-origin: a popup the site opens (Cashfree checkout, Google sign-in) keeps its link back,
+  // while a page that opens GoKesari from another site no longer gets a handle on our window.
+  { key: "Cross-Origin-Opener-Policy", value: "same-origin-allow-popups" },
+  // The device features the site uses, for its own pages only: camera (barcode / QR scanning and
+  // document photos), microphone (voice search), location (delivery location, riders). Frames from
+  // other sites (Cashfree, Google Maps) get none of them, and the rest are switched off. `payment` is
+  // left at the browser default so Cashfree's checkout frame keeps working.
+  {
+    key: "Permissions-Policy",
+    value: "camera=(self), microphone=(self), geolocation=(self), usb=(), serial=(), hid=(), bluetooth=(), midi=(), browsing-topics=()",
+  },
 ];
 
 /**

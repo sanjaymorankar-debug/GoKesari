@@ -225,6 +225,12 @@ export async function assignNearestPartner(orderId: string, actor: DispatchActor
     : null;
 
   const offered = await db.transaction(async (tx) => {
+    // D-185: re-read the order under its lock. A cancel that committed after the READY check above would
+    // otherwise get a fresh OFFERED row that nothing ends (cancelOrder locks the same order row).
+    const [lockedOrder] = await tx.select({ status: orders.status }).from(orders).where(eq(orders.id, orderId)).for("update");
+    if (!lockedOrder || lockedOrder.status !== "READY") {
+      throw conflict("Only an order marked READY can be assigned to a delivery partner.");
+    }
     const [existing] = await tx
       .select()
       .from(deliveryOrders)

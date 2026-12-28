@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { Icon } from "@/components/board/icons";
 import type { MapPickerResult } from "@/components/map-picker";
 import { Alert, Button, inputClass } from "@/components/ui";
 import { tr } from "@/lib/board/i18n";
@@ -42,24 +43,14 @@ export function DeliverToPill({
       data-testid="location-pill"
       className="tap-target flex min-w-0 max-w-[11rem] shrink items-center gap-2 rounded-xl border border-kesari-300 bg-kesari-50 px-2.5 py-1.5 text-left hover:bg-kesari-100 sm:max-w-[13rem] [--tap-h:44px]"
     >
-      <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden className="shrink-0 text-kesari-600">
-        <path
-          d="M10 18s6-5.2 6-9.6A6 6 0 0 0 4 8.4C4 12.8 10 18 10 18Z"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinejoin="round"
-        />
-        <circle cx="10" cy="8.4" r="2.1" stroke="currentColor" strokeWidth="1.6" />
-      </svg>
+      <Icon name="map-pin" size="xs" className="shrink-0 text-kesari-600" />
       <span className="flex min-w-0 flex-col leading-tight">
         <span className="text-[11px] font-medium text-kesari-700">Deliver to</span>
         <span className="truncate text-sm font-semibold text-ink-900" data-testid="location-label">
           {label ?? "Choose location"}
         </span>
       </span>
-      <svg width="16" height="16" viewBox="0 0 12 12" aria-hidden className={`shrink-0 text-kesari-700 transition-transform ${open ? "rotate-180" : ""}`}>
-        <path d="M2 4l4 4 4-4" stroke="currentColor" strokeWidth="1.5" fill="none" strokeLinecap="round" />
-      </svg>
+      <Icon name="chevron-down" size="xs" className={`shrink-0 text-kesari-700 transition-transform ${open ? "rotate-180" : ""}`} />
     </button>
   );
 }
@@ -133,7 +124,7 @@ export function LocationPanel({
   }
 
   return (
-    <div id="location-panel" className="border-t border-cream-200 bg-white" data-testid="location-picker">
+    <div id="location-panel" role="dialog" aria-label="Choose a delivery location" className="border-t border-cream-200 bg-white" data-testid="location-picker">
       <div className="mx-auto w-full max-w-6xl space-y-3 px-4 py-3 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-ink-700">

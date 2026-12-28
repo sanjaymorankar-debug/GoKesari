@@ -37,6 +37,8 @@ function party(p: QuoteRequest["pickup"]) {
     name: p.name,
     phone: p.phone,
     phone10: phone10(p.phone),
+    /** 91 + the 10-digit number ("919876543210"): country code without "+", as Borzo wants it. */
+    phone91: phone10(p.phone).length === 10 ? `91${phone10(p.phone)}` : phone10(p.phone),
     address: p.address,
     /** The address cut to 255 characters, for partners with that limit (Shadowfax Hyperlocal). */
     address255: p.address.slice(0, 255),
@@ -46,6 +48,9 @@ function party(p: QuoteRequest["pickup"]) {
     email: p.email ?? "",
     lat: p.point.lat,
     lng: p.point.lng,
+    /** The coordinates as text, for partners that take them as JSON strings (Borzo). */
+    latText: String(p.point.lat),
+    lngText: String(p.point.lng),
   };
 }
 
@@ -71,6 +76,8 @@ export function buildContext(
       valueRupees: Math.round(s.orderValuePaise) / 100,
       codPaise: s.codPaise,
       codRupees: Math.round(s.codPaise) / 100,
+      /** Cash to collect as text with two decimals ("270.00"), for partners that take money as strings (Borzo). */
+      codRupeesText: (Math.round(s.codPaise) / 100).toFixed(2),
       isCod: s.codPaise > 0,
       cod: s.codPaise > 0 ? 1 : 0,
       paymentMethod: s.codPaise > 0 ? "COD" : "Prepaid",
@@ -80,6 +87,8 @@ export function buildContext(
       paidText: s.codPaise > 0 ? "false" : "true",
       weightGrams: s.weightGrams,
       weightKg: Math.round(weightKg * 1000) / 1000,
+      /** Weight rounded up to whole kilograms (at least 1), for partners that take an integer (Borzo). */
+      weightKgWhole: Math.max(1, Math.ceil(weightKg)),
       itemCount: s.itemCount,
       /** Parcel kind (Electronics, Clothes, Medicines, Food, Documents, Groceries, Others). */
       category: s.parcelCategory || "Others",
@@ -396,7 +405,7 @@ async function undoPartialBooking(rt: ConnectorRuntime, vars: Record<string, unk
 }
 
 function bookingCtx(rt: ConnectorRuntime, ref: string, data: Record<string, unknown> | null | undefined, extra: Context = {}): Context {
-  return buildContext(rt.config, rt.credentials, null, { booking: { ...(data ?? {}), ref }, vars: data ?? {}, ...extra });
+  return buildContext(rt.config, rt.credentials, null, { booking: { ...(data ?? {}), ref, refNumber: /^\d{1,15}$/.test(ref) ? Number(ref) : ref }, vars: data ?? {}, ...extra });
 }
 
 export async function connectorTrack(rt: ConnectorRuntime, ref: string, data?: Record<string, unknown> | null): Promise<TrackResult> {

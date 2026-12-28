@@ -187,7 +187,7 @@ async function profilesFreeOn(profileIds: string[], dateKey: string, now: Date):
 
 export interface PublicProfile {
   profile: ConsultProfile;
-  shop: { id: string; slug: string; name: string; address: string; latitude: number | null; longitude: number | null; phone: string | null; whatsapp: string | null; status: string };
+  shop: { id: string; slug: string; name: string; shopType: string; address: string; latitude: number | null; longitude: number | null; phone: string | null; whatsapp: string | null; status: string };
   members: (Pick<ConsultMember, "id" | "name" | "title" | "photoUrl" | "qualifications" | "experienceYears" | "languages" | "bio" | "docStatus" | "color" | "registrationBody"> & { categories: string[]; days: number[] })[];
   services: ConsultService[];
   categories: ConsultCategory[];
@@ -221,6 +221,7 @@ export async function publicProfileBySlug(slug: string, options: { allowDraft?: 
       id: s.id,
       slug: s.slug,
       name: s.name,
+      shopType: s.shopType,
       address: row.profile.addressLine || [s.addressLine1, s.addressLine2, s.area, s.city, s.pincode].filter(Boolean).join(", "),
       latitude: row.profile.latitude ?? (s.latitude && new RegExp(NUMBER).test(s.latitude) ? Number(s.latitude) : null),
       longitude: row.profile.longitude ?? (s.longitude && new RegExp(NUMBER).test(s.longitude) ? Number(s.longitude) : null),

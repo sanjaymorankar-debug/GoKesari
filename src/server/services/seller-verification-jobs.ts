@@ -82,7 +82,9 @@ export async function runSellerVerificationSweep(now: Date = new Date()): Promis
     }
   };
 
-  // 1. Vendor was down (or misconfigured, now fixed) — try again.
+  const fssaiOnHold = rule.fssaiProvider === "off";
+  // 1. Vendor was down (or misconfigured, now fixed) — try again. With FSSAI on hold this asks no vendor:
+  // a licence stuck in PENDING, which an admin can't approve, moves to their review queue.
   const pending = await db
     .select({ id: sellerVerifications.id })
     .from(sellerVerifications)
@@ -126,7 +128,7 @@ export async function runSellerVerificationSweep(now: Date = new Date()): Promis
       ),
     )
     .limit(MAX_VENDOR_CALLS_PER_STEP);
-  await recheckAll(fssai.map((r) => r.id), "fssaiRechecked");
+  if (!fssaiOnHold) await recheckAll(fssai.map((r) => r.id), "fssaiRechecked");
 
   // 3. Expiry warnings.
   const warnUntil = isoDay(new Date(now.getTime() + rule.expiryWarningDays * DAY_MS));

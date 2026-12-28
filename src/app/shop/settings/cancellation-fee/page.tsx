@@ -5,7 +5,8 @@ import { Alert, Card, PageHeader } from "@/components/ui";
 import { formatPaise } from "@/lib/money";
 import { activeShop } from "@/server/active-shop";
 import { getCurrentUser } from "@/server/authz/guards";
-import { can, PERMISSIONS } from "@/server/authz/permissions";
+import { PERMISSIONS } from "@/server/authz/permissions";
+import { requireSellerPagePermission } from "@/server/authz/seller-page";
 import { describeFeePolicy, getShopCancellationFeeSettings } from "@/server/aftercare/cancellation-fee";
 import { listShopsForOwner } from "@/server/services/shops";
 
@@ -19,7 +20,8 @@ export const dynamic = "force-dynamic";
 export default async function ShopCancellationFeePage() {
   const user = await getCurrentUser();
   if (!user) redirect("/signin");
-  if (!can(user.role, PERMISSIONS.SHOP_CANCELLATION_FEE_MANAGE_OWN)) redirect("/shop");
+  // D-130: an owner acting in another role is told why and offered the switch, not sent home.
+  await requireSellerPagePermission(user, PERMISSIONS.SHOP_CANCELLATION_FEE_MANAGE_OWN, "/shop/settings/cancellation-fee", "/shop");
   const shops = await listShopsForOwner(user.id);
   if (shops.length === 0) redirect("/shop");
   const shop = await activeShop(shops);

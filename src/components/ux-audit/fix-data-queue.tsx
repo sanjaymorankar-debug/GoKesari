@@ -11,7 +11,7 @@ const KIND_LABEL: Record<string, string> = {
   SHOP_NAME_SPELLING: "Shop name — spelling",
   SHOP_NAME_ADDRESS: "Shop name — address inside",
   SHOP_CITY: "City from PIN code",
-  SHOP_TYPE: "Shop type",
+  SHOP_TYPE: "Shop category",
   PRODUCT_PACK_SIZE: "Pack size",
   PRODUCT_DUPLICATE: "Duplicate product",
   PRODUCT_PLACEHOLDER: "Placeholder item",

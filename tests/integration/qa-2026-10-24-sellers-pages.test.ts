@@ -3,7 +3,7 @@
  * component runs against the real database and its output is rendered to HTML.
  *
  * TC-CAT-050 — a shop with more than 100 products shows every category, and a
- *   later category's products on ?cat=…, paged from the database.
+ *   later category's products on ?cat=…; the rest arrives as the customer scrolls.
  * TC-FLD-055 — the shop description keeps its line breaks (text still escaped).
  * TC-CAT-008 — a card shows the MRP struck through and "x% off".
  */
@@ -12,7 +12,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: () => {}, push: () => {} }),
+  useRouter: () => ({ refresh: () => {}, push: () => {}, replace: () => {} }),
   usePathname: () => "/",
   useSearchParams: () => new URLSearchParams(),
   notFound: () => {
@@ -41,13 +41,19 @@ vi.mock("@/server/authz/guards", async (importOriginal) => ({
   getCurrentUser: async () => null,
 }));
 
+import { GET as browseRoute } from "@/app/api/shops/[id]/browse/route";
 import ShopPage from "@/app/shops/[slug]/page";
 import { db } from "@/server/db";
 import { productCategories, products, shopProducts, shops } from "@/server/db/schema";
 import { createCategory, createShop, createUser, linkShopCategory, resetDatabase } from "../helpers/fixtures";
 
-const render = async (slug: string, query: { cat?: string; page?: string } = {}) =>
+const render = async (slug: string, query: Record<string, string> = {}) =>
   renderToStaticMarkup(await ShopPage({ params: Promise.resolve({ slug }), searchParams: Promise.resolve(query) }));
+
+const call = (id: string, query: string) =>
+  browseRoute(new Request(`http://localhost/api/shops/${id}/browse?${query}`) as never, { params: Promise.resolve({ id }) });
+const browse = async (id: string, query: string) =>
+  (await (await call(id, query)).json()) as { items: { productName: string; onlineStock: number }[]; total: number };
 
 beforeEach(resetDatabase);
 
@@ -85,10 +91,41 @@ describe("TC-CAT-050: every category of a big shop is reachable", () => {
     expect(late).toContain("Late Only Product");
     expect(late).not.toContain("Bulk 000");
 
-    // The big category pages on through all 110: page 19 holds the last five.
-    const lastPage = await render(shop.slug, { cat: "Bulk Goods", page: "19" });
-    expect(lastPage).toContain("Bulk 109");
-    expect(lastPage).not.toContain("Bulk 000");
+    // The big category scrolls on through all 110 (docs/shop-one-page-2026-12): the third request holds the last.
+    const lastChunk = await browse(shop.id, "cat=Bulk+Goods&offset=96");
+    expect(lastChunk.total).toBe(110);
+    expect(lastChunk.items.map((p) => p.productName)).toContain("Bulk 109");
+    expect(lastChunk.items).toHaveLength(14);
+  });
+
+  it("every product of the shop arrives once while scrolling, and no stock count is sent", async () => {
+    const shop = await bigShop();
+    const seen: string[] = [];
+    for (let offset = 0; offset < 111; offset += 48) {
+      const { items } = await browse(shop.id, `offset=${offset}`);
+      seen.push(...items.map((p) => p.productName));
+    }
+    expect(seen).toHaveLength(111);
+    expect(new Set(seen).size).toBe(111);
+    await db.update(shopProducts).set({ onlineStock: 5000 }).where(eq(shopProducts.shopId, shop.id));
+    expect(Math.max(...(await browse(shop.id, "")).items.map((p) => p.onlineStock))).toBe(99);
+  });
+
+  it("searches this shop's products only, never by the shop's own name", async () => {
+    const shop = await bigShop();
+    await db.update(shops).set({ name: "Sarvottam Late Agarbatti" }).where(eq(shops.id, shop.id));
+    const found = await browse(shop.id, "q=late");
+    expect(found.items.map((p) => p.productName)).toEqual(["Late Only Product"]);
+    expect((await browse(shop.id, "q=sarvottam")).total).toBe(0);
+    const html = await render(shop.slug, { q: "nothinglikethis" });
+    expect(html).toContain('data-testid="shop-no-match"');
+  });
+
+  it("a shop that is not live, or a bad id, is a 404", async () => {
+    const shop = await bigShop();
+    await db.update(shops).set({ status: "SUSPENDED" }).where(eq(shops.id, shop.id));
+    expect((await call(shop.id, "")).status).toBe(404);
+    expect((await call("nope", "")).status).toBe(404);
   });
 
   it("TC-CAT-008: a card shows the MRP struck through and the discount", async () => {

@@ -24,7 +24,8 @@ import { setGuestCartQuantity, type GuestCart } from "@/lib/guest-cart";
 import { HOME } from "@/lib/home-i18n";
 import { formatQuantity } from "@/lib/money";
 import { RETURN_TO_COOKIE, RETURN_TO_MAX_AGE_S } from "@/lib/return-to";
-import { roundStock, quantityToMilli } from "@/lib/stock-quantity";
+import { looseLabel, quantityToMilli, stepCartQuantity } from "@/lib/stock-quantity";
+import { priceUnitLabel } from "@/lib/board/product-look";
 import type { GuestCartPreview } from "@/server/services/guest-cart";
 
 function linesKey(cart: GuestCart): string {
@@ -142,16 +143,17 @@ export function GuestCartView({
             <ul className="mt-3 divide-y divide-cream-200">
               {group.lines.map((line) => {
                 const loose = line.kind === "LOOSE";
-                const shown = (q: number) => (loose ? formatQuantity(quantityToMilli(q, line.unitSizeMilli), line.unit) : String(q));
+                const shown = (q: number) => (loose ? (looseLabel(q, line) ?? formatQuantity(quantityToMilli(q, line.unitSizeMilli), line.unit)) : String(q));
                 const quantity = cart.lines.find((l) => l.shopProductId === line.shopProductId && (l.packKey ?? "") === line.packKey)?.quantity ?? line.quantity;
                 return (
                   <li key={line.cartItemId} className="flex items-center gap-3 py-3" data-testid="guest-cart-line">
                     <SafeImage src={line.imageUrl} alt="" className="h-14 w-14 shrink-0 rounded-lg object-cover" />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-ink-900">{line.productName}</p>
+                      {line.localNames ? <p className="truncate text-xs text-ink-700" lang="mr">{line.localNames}</p> : null}
                       {line.purchasable ? (
                         <p className="text-xs text-ink-600">
-                          <Money paise={line.unitPricePaise} /> each{line.offerTitle ? ` · ${line.offerTitle}` : ""}
+                          <Money paise={line.unitPricePaise} /> {loose ? priceUnitLabel(line.unit) : "each"}{line.offerTitle ? ` · ${line.offerTitle}` : ""}
                         </p>
                       ) : (
                         <p className="text-xs text-red-700">{line.unavailableReason ?? "Not available now."}</p>
@@ -162,7 +164,7 @@ export function GuestCartView({
                           variant="secondary"
                           className="tap-target [--tap-h:44px] [--tap-w:44px]"
                           aria-label={`Decrease quantity of ${line.productName}`}
-                          onClick={() => setGuestCartQuantity(line.shopProductId, Math.max(0, roundStock(quantity - line.quantityStep)), line.packKey)}
+                          onClick={() => setGuestCartQuantity(line.shopProductId, stepCartQuantity(quantity, -1, line), line.packKey)}
                         >
                           −
                         </Button>
@@ -174,8 +176,8 @@ export function GuestCartView({
                           variant="secondary"
                           className="tap-target [--tap-h:44px] [--tap-w:44px]"
                           aria-label={`Increase quantity of ${line.productName}`}
-                          disabled={roundStock(quantity + line.quantityStep) > 99}
-                          onClick={() => setGuestCartQuantity(line.shopProductId, roundStock(quantity + line.quantityStep), line.packKey)}
+                          disabled={stepCartQuantity(quantity, 1, line) > 99}
+                          onClick={() => setGuestCartQuantity(line.shopProductId, stepCartQuantity(quantity, 1, line), line.packKey)}
                         >
                           +
                         </Button>
@@ -198,8 +200,17 @@ export function GuestCartView({
               </div>
               <div className="flex justify-between">
                 <dt className="text-ink-600">Delivery</dt>
-                <dd>{group.deliveryFeePaise > 0 ? <Money paise={group.deliveryFeePaise} /> : "Free"}</dd>
+                <dd>{group.deliveryFeePaise > 0 ? <Money paise={group.deliveryFeePaise} /> : group.deliveryFeePending ? "Actual cost, shown once you give your address" : "Free"}</dd>
               </div>
+              {group.deliveryRefundIfShopDelivers && (group.deliveryFeePaise > 0 || group.deliveryFeePending) ? (
+                <p className="text-xs text-leaf-700" data-testid="own-delivery-refund-note">If the shop delivers your order itself, these delivery charges are refunded to you (only the delivery charges you paid).</p>
+              ) : null}
+              {group.platformFeePaise > 0 ? (
+                <div className="flex justify-between">
+                  <dt className="text-ink-600">Platform fee</dt>
+                  <dd><Money paise={group.platformFeePaise} /></dd>
+                </div>
+              ) : null}
             </dl>
           </Card>
         ))
@@ -207,7 +218,7 @@ export function GuestCartView({
 
       <Card className="sticky bottom-20 p-4 sm:bottom-4" data-testid="guest-cart-summary">
         <div className="flex items-center justify-between text-base font-bold">
-          <span>Total</span>
+          <span>{data?.groups.some((g) => g.deliveryFeePending) ? "Total before delivery" : "Total"}</span>
           {data ? <Money paise={data.grandTotalPaise} className={stale ? "opacity-60" : undefined} /> : <span>…</span>}
         </div>
         {data?.hasUnavailableItems ? (

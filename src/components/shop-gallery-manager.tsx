@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
-import { shrinkImage } from "@/components/image-uploader";
+import { jpegName, shrinkImage } from "@/components/image-uploader";
 import { Alert, Button } from "@/components/ui";
 
 export interface GalleryItem {
@@ -23,15 +23,20 @@ export function ShopGalleryManager({ shopId, photos }: { shopId: string; photos:
     if (!files || files.length === 0) return;
     setBusy(true);
     setError(null);
-    for (const file of Array.from(files)) {
-      const body = new FormData();
-      body.set("file", await shrinkImage(file), file.name);
-      const res = await fetch(`/api/shops/${shopId}/gallery`, { method: "POST", body });
-      if (!res.ok) {
-        const j = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
-        setError(j?.error?.message ?? "Could not upload that photo.");
-        break;
+    try {
+      for (const file of Array.from(files)) {
+        const body = new FormData();
+        const photo = await shrinkImage(file);
+        body.set("file", photo, photo === file ? file.name : jpegName(file.name));
+        const res = await fetch(`/api/shops/${shopId}/gallery`, { method: "POST", body });
+        if (!res.ok) {
+          const j = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+          setError(j?.error?.message ?? "Could not upload that photo.");
+          break;
+        }
       }
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not upload that photo.");
     }
     if (input.current) input.current.value = "";
     setBusy(false);
@@ -51,7 +56,7 @@ export function ShopGalleryManager({ shopId, photos }: { shopId: string; photos:
     <div className="space-y-4" data-testid="shop-gallery-manager">
       {error ? <Alert tone="danger">{error}</Alert> : null}
       <div>
-        <input ref={input} type="file" accept="image/jpeg,image/png,image/webp" multiple className="hidden" onChange={(e) => upload(e.target.files)} />
+        <input ref={input} type="file" accept="image/*" multiple className="hidden" onChange={(e) => upload(e.target.files)} />
         <Button type="button" disabled={busy} onClick={() => input.current?.click()}>
           {busy ? "Working…" : "Add photos"}
         </Button>

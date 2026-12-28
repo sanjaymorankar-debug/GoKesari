@@ -1,7 +1,13 @@
 import { Card, PageHeader } from "@/components/ui";
 import { LEGAL_ENTITY } from "@/lib/legal-docs";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "About Us" };
+export const metadata = pageMeta({
+  path: "/about",
+  title: "About Us",
+  description:
+    "GoKesari brings your neighbourhood shops online. Read what we do, what we do not do, and the details of the company behind GoKesari.",
+});
 
 export default function AboutPage() {
   return (

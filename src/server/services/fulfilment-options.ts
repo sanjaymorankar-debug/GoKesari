@@ -686,6 +686,15 @@ async function planFulfilmentCore(
   const current = await db.query.orders.findFirst({ where: eq(orders.id, orderId) });
   if (!current) throw notFound("Order");
 
+  // docs/delivery-groups-2026-12: GoKesari delivery needs the wallet to cover the shop's share of the trip.
+  if (input.option === "GOKESARI_PARTNER") {
+    const { getShopDeliveryChoices } = await import("./delivery-fee-choices");
+    const choices = await getShopDeliveryChoices(orderId).catch(() => null);
+    if (choices?.walletShort) {
+      throw conflict(choices.choices.find((c) => c.option === "GOKESARI_DELIVERY")?.disabledReason ?? "Your wallet cannot cover the delivery share. Top up, use your own delivery, or choose pickup.");
+    }
+  }
+
   // A repeated "mark ready" (double tap, or a retried request) after the first
   // one went through answers with what it did, instead of an error.
   if (input.markReady && current.status !== "PREPARING") {

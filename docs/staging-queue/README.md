@@ -25,9 +25,9 @@ cherry-picks (#846). Now:
 |---|---|
 | CI | The PR is opened **into `main`**. CI runs on it as before. |
 | Staging | Label it **`ready-for-staging`**. The queue merges the PR's head into `staging` itself (a merge commit it pushes; **no second PR**), waits for the deploy of test.gokesari.com, runs the post-deploy check and the guest QA tier, then labels the PR **`staging-verified`** — or `staging-blocked` / `staging-failed` with a comment. **The PR stays open.** |
-| Production database | `staging-verified` starts the "Production database" check (`prod-db`). It applies the PR's migrations to production, only if the PR is staging-verified on its current head commit and not labelled `not-for-production`. Until then the check is red and production is untouched. |
+| Production database | `staging-verified` starts the "Production database" check (`prod-db`). It applies the PR's migrations to production, only if the PR is staging-verified on its current head commit and not labelled `not-for-production`. Until then the check waits: the job "Waiting for staging?" runs, `prod-db` itself is missing ("Expected — waiting for status to be reported"), which blocks the merge, and nothing fails, so no "Run failed" e-mail (since 18-Dec-2026; before, it was red on every push). It is red only when a commit that already had a green `prod-db` loses its approval. |
 | Production | In the release window, the **same PR is merged into `main`**. The server deploys gokesari.com; the Post-deploy check runs and **comments the live time on the PR** (label `live-on-production`). |
-| Not for production | Label **`not-for-production`** and say in a PR comment that it is for testing only. It can still go through staging; it must **never** be merged into `main` (its `prod-db` check stays red). Remove the label once the owner approves it for production. |
+| Not for production | Label **`not-for-production`** and say in a PR comment that it is for testing only. It can still go through staging; it must **never** be merged into `main` (its `prod-db` check stays missing). Remove the label once the owner approves it for production. |
 
 Why the PR targets `main`: GitHub closes a PR when it is merged, so the one
 PR that lives from CI to production has to be the one into `main`; staging
@@ -63,7 +63,7 @@ branches pass the gate as before.
    - `staging-blocked` → fix on the same branch, push, add `ready-for-staging`
      again;
    - `staging-failed` → fix it **on the same branch** (the PR is still open;
-     no `Fix #<n>` PR), push, and add **`staging-fix`**. The queue merges the
+     no separate fix PR), push, and add **`staging-fix`**. The queue merges the
      new commits into `staging` and tests them before anything else. The
      failure comment lists the failing checks and links the run.
 5. **Production**: once it is `staging-verified` and the "Production
@@ -81,7 +81,7 @@ A PR that is still being worked on simply has no label; the queue ignores it.
 ### Old flow (PRs into `staging`, until none is left)
 
 PRs already open into `staging` are still merged and tested as before; a
-`staging-failed` one is fixed by a new PR into `staging` titled `Fix #<n>: …`
+`staging-failed` one is fixed by a new PR into `staging` titled `Repair for #<n>: …` (never `Fix #<n>`: GitHub reads "Fix #890" as "close #890" and closed PR #890 when #892 was merged, 18-Dec-2026)
 labelled `staging-fix`, and it reaches production through a release PR
 (staging → main or a `release/*` branch). Don't open new PRs into `staging`
 once the one-PR flow is live.
@@ -108,8 +108,8 @@ Oldest PR first (lowest number; `staging-fix` PRs go before everything):
 | 2. Staging idle | no other push-triggered workflow is still running on `staging`. |
 | 3. Merge | merge commit into `staging`; the PR gets `staging-testing`. A PR into `main`: the queue merges its head in a scratch clone and pushes the merge commit to `staging` (the PR stays open, no update of its branch: CI on the PR has tested it against `main`, and staging's push CI in step 4 tests it with `staging`). A PR whose head is already on `staging` is tested again without a new merge. |
 | 4. Staging runs | every **push run of the merge commit** (CI on staging, "Test database" migration, app builds) passes. Runs on the same commit that the push did not start — the CI of an open `staging` → `main` release PR, or a hand-run tool such as "Sandbox payment" — are not counted, so an open release PR no longer holds the queue (it did on 7 Nov 2026, #363). |
-| 5. Deploy | test.gokesari.com serves a build made after the merge (the build version in `/sw.js` changes). Since 17-Nov-2026 the server's `gk-deploy` agent builds it, about 5 minutes after the merge (Hostinger's auto-deploy before that). If no new build shows within 30 minutes, look at `sudo gk-deploy status` and `journalctl -u gk-deploy` on the server. |
-| 6. Site answers | `scripts/release/post-deploy-check.sh` — 3 healthy rounds, 45 s apart. |
+| 5. Deploy | test.gokesari.com serves the merge commit, or a newer `staging` that contains it (`/sw.js` names the build by its commit; `post-deploy-check.sh --version`). A PR tested again without a new merge needs this too. Since 17-Nov-2026 the server's `gk-deploy` agent builds it, about 5 minutes after the merge (Hostinger's auto-deploy before that). If it is not served within 30 minutes, look at `sudo gk-deploy status` and `journalctl -u gk-deploy` on the server. |
+| 6. Site answers | `scripts/release/post-deploy-check.sh` — 3 healthy rounds, 45 s apart. If nothing answers for 5 minutes the comment says so: the site is down, or the GitHub runner could not reach it; if the site opens elsewhere, queue the PR again. |
 | 7. Guest QA | `tests/qa/guest` (production-safe tier) against test.gokesari.com, one retry per check. Results: the run's `staging-queue-qa-*` artifact. |
 
 Then:
@@ -195,6 +195,11 @@ With one PR per change, a PR verified on staging can wait (not approved, or
 approved later, its migration is older than production's newest and would
 be skipped there. The "Production database" check catches this
 (`scripts/prod-db/newer-than-prod.sh`) and stops before touching production.
+A migration production **already ran**, the same file byte for byte, is not
+late and passes: the labels start the check more than once per PR, and the
+second run finds what the first applied (on 15-Dec-2026 that run stopped #871
+and, with it, every merge into `main`). Edited after production ran it, it
+still stops: put the file back and make the change in a new migration.
 The way out, on the same PR:
 
 1. keep the old migration as it is (staging has applied it);
@@ -341,7 +346,7 @@ was about 30 hours. So the queue now tests **up to 4 PRs together**:
    GitHub has not shown as merged is closed with a pointer to the batch).
    **Fails:** they all get `staging-failed` and the queue pauses as for one PR.
    The failing checks in the comments name the culprit; its session opens the
-   `Fix #<n>: …` PR with `staging-fix`.
+   `Repair for #<n>: …` PR with `staging-fix`.
 
 About 50 minutes per batch of 4 instead of about 90 minutes per PR.
 
@@ -399,7 +404,10 @@ therefore uses a personal token:
      **read and write** (since 12-Dec-2026: the `staging-queue/verified`
      status on a verified PR; until it has write, the run warns and the
      production gate reads the mark at the end of the queue's comment
-     instead) (Metadata read is added automatically).
+     instead), **Workflows** **read and write** (since 17-Dec-2026: GitHub
+     refuses any push that changes a file in `.github/workflows/` from a token
+     without it, so such a PR, e.g. #883, could not be merged into staging)
+     (Metadata read is added automatically).
    - Expiry: up to 1 year; note the date.
 2. Repository → Settings → Secrets and variables → Actions → New repository
    secret: name **`STAGING_QUEUE_TOKEN`**, value the token.
@@ -408,6 +416,13 @@ Without the secret every run stops with a warning and changes nothing. With a
 token that cannot write (expired, or read-only permissions) every run fails at
 its first step with "STAGING_QUEUE_TOKEN cannot write to …" or "… has no write
 access …": renew the token with the permissions above and update the secret.
+A token without **Workflows** read and write leaves every PR that changes
+`.github/workflows/` queued, with "#N left queued: could not push it to staging —
+the PR changes a file in .github/workflows/ and STAGING_QUEUE_TOKEN lacks the
+Workflows (read and write) permission" in the run's summary. To fix it, edit the
+token (GitHub → Settings → Developer settings → Fine-grained tokens → the token →
+Edit → Repository permissions → Workflows: Read and write). The token's value stays
+the same, so the secret needs no change.
 
 ## Tests
 

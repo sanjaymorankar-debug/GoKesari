@@ -60,6 +60,18 @@ export function shopReferralDiscount(basePaise: number, rule: { referredMode: st
   return Math.max(0, Math.min(basePaise, Math.floor((basePaise * rule.referredDiscountBp) / 10_000)));
 }
 
+/**
+ * The fee discount a referral code gives before the shop exists (onboarding v2 takes the fee on the draft, so the
+ * quote must carry it): null when it is not a usable shop code, the rule is off, or the rule gives no discount.
+ */
+export async function shopReferralFeeDiscount(code: string | null | undefined): Promise<{ code: string; percentBp: number; of: (paise: number) => number } | null> {
+  if (!looksLikeShopCode(code)) return null;
+  const rule = await shopReferralRule();
+  if (!rule.enabled || rule.referredMode !== "DISCOUNT" || rule.referredDiscountBp === 0) return null;
+  const resolved = await resolveShopReferralCode(code!).catch(() => null);
+  return resolved ? { code: resolved.code, percentBp: rule.referredDiscountBp, of: (paise) => shopReferralDiscount(paise, rule) } : null;
+}
+
 /** The shop's own code, created on first use. Only for an approved shop, while the rule is on. */
 export async function getOrCreateShopReferralCode(shopId: string): Promise<string | null> {
   if (!(await shopReferralRule()).enabled) return null;

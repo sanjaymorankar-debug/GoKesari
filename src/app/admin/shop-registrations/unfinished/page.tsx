@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 const STEP: Record<string, string> = {
   REFERRAL: "Referral code",
   IDENTITY: "Verify GST / PAN",
-  TYPE: "Shop type",
+  TYPE: "Shop category",
   LICENCES: "Licences",
   EMAIL: "Shop e-mail",
   OWNER: "Owner name",

@@ -10,8 +10,14 @@ import { consultEnabled } from "@/server/consult/access";
 import { healthEnabled } from "@/server/health/access";
 import { doctorCategories, searchDoctors } from "@/server/health/find-doctor";
 import { getCustomerLocation } from "@/server/location";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "Find a doctor" };
+export const metadata = pageMeta({
+  path: "/health/doctors",
+  title: "Find a doctor",
+  description:
+    "Find verified doctors near you on GoKesari and book a clinic visit or a video consultation, for yourself or your family.",
+});
 export const dynamic = "force-dynamic";
 
 type Search = { q?: string; specialty?: string; group?: string; symptom?: string; area?: string; mode?: string; available?: string; prime?: string; patient?: string; suggestion?: string; date?: string };

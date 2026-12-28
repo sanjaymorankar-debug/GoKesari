@@ -86,6 +86,8 @@ export function HomeHeader(props: HomeHeaderProps) {
           type="button"
           onClick={() => setLocationOpen(true)}
           aria-haspopup="dialog"
+          // D-186: the name keeps "Deliver to" on phones, where the small caption is hidden.
+          aria-label={`${tr(HOME.deliverTo, lang)}: ${locationLabel ?? tr(HOME.setLocation, lang)}`}
           data-testid="deliver-to"
           className="flex min-h-11 min-w-0 shrink items-center gap-1.5 rounded-xl px-1 py-1 text-left hover:bg-kesari-50 lg:max-w-[16rem] lg:border lg:border-[#f2c9a5] lg:bg-kesari-50 lg:px-3"
         >

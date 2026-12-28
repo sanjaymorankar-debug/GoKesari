@@ -1,5 +1,5 @@
 -- Petpooja POS connector (10-Dec-2026; docs/petpooja-2026-12/README.md). Safe to re-run.
--- Released to main as 0254 (14-Dec-2026): test.gokesari.com already ran it as 0250 before 0251-0253, and
+-- Released to main as 0266 (28-Dec-2026; was 0254): test.gokesari.com already ran it as 0250 before 0251-0265, and
 -- the migrator skips a migration older than the newest one a database has recorded. Every statement is
 -- IF NOT EXISTS / ON CONFLICT, so running it again on test.gokesari.com changes nothing.
 -- The provider is a text enum (shop_integrations.provider), so "PETPOOJA" needs no column change.

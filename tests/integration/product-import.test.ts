@@ -55,11 +55,12 @@ import {
   productImages,
   productImportJobs,
   productImportRows,
+  productLocalNames,
   products,
   shopListingDetails,
   shopProducts,
 } from "@/server/db/schema";
-import { consumeOnlineStock, createProductForShop } from "@/server/services/catalogue";
+import { consumeOnlineStock, createProductForShop, listStorefrontProducts } from "@/server/services/catalogue";
 import { addCategoryToShop } from "@/server/services/product-categories";
 import {
   buildReport,
@@ -509,6 +510,91 @@ describe("listing actions (§3)", () => {
     // Create or Replace puts it back.
     await importFile(shop.id, actorOf(owner), await fullSheet(["SKU", "Quantity"], [["ACT-1", 2]]), { name: "back.xlsx" });
     expect((await listingBySku(shop.id, "ACT-1")).sp.isActive).toBe(true);
+  });
+});
+
+describe("rows sold in packs (docs/food-pack-sizes-2026-12)", () => {
+  it("sets each pack's price and MRP, keeps prices off the shared product, and a second shop links to it", async () => {
+    const make = async () => {
+      const owner = await createUser({ role: "SHOP_OWNER" });
+      return { owner, shop: await createShop(owner.id, { shopType: "SUPERMARKET" as never }) };
+    };
+    const headers = ["SKU", "Product Name", "Category", "Pack Size", "Quantity"];
+    const row = (packs: string) => [["PK-1", "Sugar Madhur", "General", packs, 100]];
+    const a = await make();
+    await importFile(a.shop.id, actorOf(a.owner), await simpleSheet(headers, row("5 kg @ 375 MRP 445, 1 kg @ 75 MRP 90, 500 g")));
+    const first = await listingBySku(a.shop.id, "PK-1");
+    expect(first.p.variant).toBe("500 g, 1 kg, 5 kg");
+    expect(first.sp.packOptions?.map((p) => [p.key, p.pricePaise, p.mrpPaise ?? null])).toEqual([
+      ["500g", null, null],
+      ["1kg", 7500, 9000],
+      ["5kg", 37500, 44500],
+    ]);
+    expect(first.sp.onlinePricePaise).toBe(7500);
+
+    // A re-upload changes only the packs it prices.
+    await importFile(a.shop.id, actorOf(a.owner), await simpleSheet(headers, row("5 kg, 1 kg @ 80 MRP 90, 500 g")), { name: "again.xlsx" });
+    expect((await listingBySku(a.shop.id, "PK-1")).sp.packOptions?.map((p) => p.pricePaise)).toEqual([null, 8000, 37500]);
+
+    const b = await make();
+    await importFile(b.shop.id, actorOf(b.owner), await simpleSheet(headers, row("5 kg @ 380, 1 kg @ 76, 500 g")), { name: "b.xlsx" });
+    expect((await listingBySku(b.shop.id, "PK-1")).p.id).toBe(first.p.id);
+  });
+
+  it("sells packs in a shop that is not a food shop, and an Options column makes one product of same-price fragrances (owner 24-Dec-2026)", async () => {
+    const owner = await createUser({ role: "SHOP_OWNER" });
+    const shop = await createShop(owner.id, { shopType: "GENERAL_TRADING" as never });
+    await importFile(
+      shop.id,
+      actorOf(owner),
+      await simpleSheet(
+        ["SKU", "Product Name", "Category", "Pack Size", "Fragrance", "Quantity"],
+        [
+          ["CMP-1", "Bappa Morya Camphor", "General", "100 g @ 50 MRP 50, 500 g @ 1300 MRP 1300", "", 100],
+          ["DU-500", "Daily Use Agarbatti 500g", "General", "", "Gulab @ 150 MRP 150, Fruti Garden @ 150 MRP 150, Fantsia @ 150 MRP 150", 100],
+        ],
+      ),
+    );
+    const camphor = await listingBySku(shop.id, "CMP-1");
+    expect(camphor.sp.packOptions?.map((p) => [p.key, p.pricePaise])).toEqual([["100g", 5000], ["500g", 130000]]);
+    const sticks = await listingBySku(shop.id, "DU-500");
+    expect(sticks.sp.packOptions?.map((p) => [p.key, p.label, p.pricePaise, p.mrpPaise])).toEqual([
+      ["opt-gulab", "Gulab", 15000, 15000],
+      ["opt-fruti-garden", "Fruti Garden", 15000, 15000],
+      ["opt-fantsia", "Fantsia", 15000, 15000],
+    ]);
+    expect(sticks.sp.onlinePricePaise).toBe(15000);
+  });
+});
+
+describe("Marathi and Hindi names (owner, 24 Dec 2026)", () => {
+  const HEAD = ["SKU", "Product Name", "Category", "MRP", "Selling Price", "Stock Qty", "Marathi Name", "Hindi Name", "Keywords"];
+  const namesOf = async (productId: string) => (await db.select().from(productLocalNames).where(eq(productLocalNames.productId, productId)))[0];
+
+  it("are saved with the product, shown on its card and found by the shop's search; a blank cell keeps them", async () => {
+    const { owner, shop } = await ownerWithShop();
+    await importFile(shop.id, actorOf(owner), await simpleSheet(HEAD, [["S-1", "TOOR DAL 1 KG", "General", 150, 140, 10, "तूर डाळ", "अरहर दाल", "pulses, arhar"]]));
+    const { sp } = await listingBySku(shop.id, "S-1");
+    expect(await namesOf(sp.productId)).toMatchObject({ nameMr: "तूर डाळ", nameHi: "अरहर दाल", synonyms: ["pulses", "arhar"] });
+    for (const q of ["तूर", "अरहर", "arhar", "toor"]) {
+      const [card] = await listStorefrontProducts({ shopId: shop.id, query: q, includeOutOfStock: true });
+      expect(card, q).toMatchObject({ productName: "TOOR DAL 1 KG", nameMr: "तूर डाळ", nameHi: "अरहर दाल" });
+    }
+    await importFile(shop.id, actorOf(owner), await simpleSheet(HEAD, [["S-1", "TOOR DAL 1 KG", "General", 150, 140, 12, "", "", ""]]));
+    expect((await namesOf(sp.productId)).nameMr).toBe("तूर डाळ");
+  });
+
+  it("of a product another shop added are changed by GoKesari only", async () => {
+    const a = await ownerWithShop();
+    const b = await ownerWithShop();
+    await importFile(a.shop.id, actorOf(a.owner), await simpleSheet(HEAD, [["S-1", "SUGAR", "General", 50, 48, 10, "साखर", "चीनी", ""]]));
+    const file = await simpleSheet(HEAD, [["S-9", "SUGAR", "General", 50, 48, 10, "मीठ", "नमक", ""]]);
+    await importFile(b.shop.id, actorOf(b.owner), file);
+    const { sp } = await listingBySku(b.shop.id, "S-9");
+    expect(await namesOf(sp.productId)).toMatchObject({ nameMr: "साखर", nameHi: "चीनी" });
+    const admin = await createUser({ role: "ADMIN" });
+    await importFile(b.shop.id, actorOf(admin), await simpleSheet(HEAD, [["S-9", "SUGAR", "General", 50, 48, 10, "पांढरी साखर", "", ""]]));
+    expect(await namesOf(sp.productId)).toMatchObject({ nameMr: "पांढरी साखर", nameHi: "चीनी" });
   });
 });
 

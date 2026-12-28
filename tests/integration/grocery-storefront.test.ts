@@ -5,10 +5,11 @@
  */
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { expandGroceryQuery } from "@/lib/grocery/sections";
+import { parseBrowseFilters } from "@/lib/shop-browse";
 import { db } from "@/server/db";
 import { productLocalNames, shopAddedTypes } from "@/server/db/schema";
-import { listGroceryProducts, listGrocerySections } from "@/server/grocery/storefront";
+import { countGroceryProducts, listGrocerySections } from "@/server/grocery/storefront";
+import { browseGrocery } from "@/server/services/shop-browse";
 import { createCategory, createProduct, createShop, createShopProduct, createUser, resetDatabase } from "../helpers/fixtures";
 
 beforeEach(async () => {
@@ -47,15 +48,34 @@ describe("grocery storefront", () => {
   });
 
   it("lists a section and finds items by Marathi name and by Roman-letter word", async () => {
-    const { fruits } = await world();
-    const section = await listGroceryProducts({ shopIds: null, categoryId: fruits.id, limit: 24, offset: 0 });
+    const { fruits, kirana } = await world();
+    const browse = (raw: Record<string, string>, shopIds: string[] | null = null) => browseGrocery(shopIds, parseBrowseFilters(raw));
+    const section = await browse({ cat: fruits.name });
     expect(section.total).toBe(2);
     expect(section.items.map((i) => i.shopName).sort()).toEqual(["Kirana One", "Medi Mart"]);
+    expect((await browse({}, [kirana.id])).items.map((i) => i.shopName)).toEqual(["Kirana One"]);
+    expect(await countGroceryProducts({ shopIds: null })).toBe(2);
 
-    const marathi = await listGroceryProducts({ shopIds: null, query: "केळी", limit: 24, offset: 0 });
-    expect(marathi.total).toBe(2);
-    const roman = await listGroceryProducts({ shopIds: null, query: expandGroceryQuery("kela"), limit: 24, offset: 0 });
-    expect(roman.items.map((i) => i.productName)).toEqual(["Banana", "Banana"]);
-    expect((await listGroceryProducts({ shopIds: null, query: "atta", limit: 24, offset: 0 })).total).toBe(0);
+    expect((await browse({ q: "केळी" })).total).toBe(2);
+    expect((await browse({ q: "kela" })).items.map((i) => i.productName)).toEqual(["Banana", "Banana"]);
+    expect((await browse({ q: "atta" })).total).toBe(0);
+  });
+
+  it("lists everything in one run of screenfuls, each product once, sections in order", async () => {
+    const { kirana } = await world();
+    const rice = await createCategory({ name: "Rice" });
+    for (let i = 0; i < 60; i++) {
+      const p = await createProduct(rice.id, { name: `Rice ${String(i).padStart(2, "0")} ${i % 2 ? "1kg" : "5 kg"}` });
+      await createShopProduct(kirana.id, p.id);
+    }
+    const none = parseBrowseFilters({});
+    const first = await browseGrocery(null, none);
+    const next = await browseGrocery(null, none, { offset: first.items.length });
+    expect([first.total, first.searched, first.items.length, next.items.length]).toEqual([62, 62, 48, 14]);
+    const all = [...first.items, ...next.items];
+    expect(new Set(all.map((i) => i.shopProductId)).size).toBe(62);
+    expect(new Set(all.map((i, n) => (all[n - 1]?.categoryName === i.categoryName ? "" : i.categoryName)).filter(Boolean)).size).toBe(2);
+    expect(first.facets.categories.map((c) => [c.value, c.count]).sort()).toEqual([["Fruits", 2], ["Rice", 60]]);
+    expect((await browseGrocery(null, { ...none, size: "5kg" })).total).toBe(30);
   });
 });

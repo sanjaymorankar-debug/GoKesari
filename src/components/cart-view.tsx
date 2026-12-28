@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { PICKUP_ASAP, pickupSlotGroups } from "@/lib/pickup-slots";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   Alert,
@@ -24,10 +24,10 @@ import { L, tr, type Lang, type Text } from "@/lib/board/i18n";
 import { payButtonLabel } from "@/lib/checkout-payment";
 import { HOME } from "@/lib/home-i18n";
 import { formatQuantity } from "@/lib/money";
-import { quantityToMilli, roundStock } from "@/lib/stock-quantity";
-import { formatShopTime, isDeliveryOpenNow, isShopOpenNow, nextOpeningAt } from "@/lib/shop-hours";
+import { looseLabel, quantityToMilli, stepCartQuantity } from "@/lib/stock-quantity";
+import { deliveryHoursSummary, formatShopTime, isDeliveryOpenNow, isShopOpenNow, nextDeliveryAt, nextOpeningAt } from "@/lib/shop-hours";
 import type { CartSummary } from "@/server/services/cart";
-import type { CartIssue, ShopCartCheck } from "@/server/services/cart-validation";
+import type { CartFees, CartIssue, ShopCartCheck } from "@/server/services/cart-validation";
 import { ConfirmButton } from "@/components/confirm-button";
 import { CheckoutOtpStep, isCheckoutStepUp, type CheckoutStepUpDetails } from "@/components/checkout-otp-step";
 import { useLoginSheet } from "@/components/onboarding-v2/login-sheet-context";
@@ -69,9 +69,26 @@ const T = {
   increase: L("Increase {name}", "{name} बढ़ाएँ", "{name} वाढवा"),
   subtotal: L("Subtotal", "उप-योग", "उप-एकूण"),
   delivery: L("Delivery", "डिलीवरी", "डिलिव्हरी"),
+  platformFee: L("Platform fee", "प्लेटफ़ॉर्म शुल्क", "प्लॅटफॉर्म शुल्क"),
   taxes: L("Taxes", "टैक्स", "कर"),
   free: L("Free", "मुफ़्त", "मोफत"),
+  deliveryPending: L("Set by your address", "पते के अनुसार तय होगा", "पत्त्यानुसार ठरेल"),
+  ownDeliveryRefundNote: L(
+    "If the shop delivers your order itself, these delivery charges are refunded to you (only the delivery charges you paid).",
+    "अगर दुकान खुद आपका ऑर्डर पहुँचाती है, तो यह डिलीवरी शुल्क आपको लौटा दिया जाएगा (केवल आपके द्वारा दिया गया डिलीवरी शुल्क)।",
+    "दुकानाने स्वतः तुमची ऑर्डर पोहोचवली तर हे डिलिव्हरी शुल्क तुम्हाला परत केले जाईल (फक्त तुम्ही दिलेले डिलिव्हरी शुल्क).",
+  ),
+  actualCostNote: L(
+    "Delivery is priced by distance to your address. On orders of ₹200 or more the shop pays part of it.",
+    "डिलीवरी शुल्क आपके पते की दूरी से तय होता है। ₹200 या उससे बड़े ऑर्डर पर दुकान इसका कुछ हिस्सा देती है।",
+    "डिलिव्हरी शुल्क तुमच्या पत्त्याच्या अंतरावरून ठरते. ₹200 किंवा त्याहून मोठ्या ऑर्डरवर दुकान त्याचा काही भाग देते.",
+  ),
   deliveryTime: L("Delivery time", "डिलीवरी का समय", "डिलिव्हरीची वेळ"),
+  deliveryClosedBook: L(
+    "{shop} is not delivering right now (delivery {hours}, next {next}). You can still order: choose a delivery day and time below, and the shop will get your order on that day.",
+    "{shop} अभी डिलीवरी नहीं कर रही (डिलीवरी {hours}, अगली {next})। फिर भी ऑर्डर कर सकते हैं: नीचे डिलीवरी का दिन और समय चुनें, दुकान को उसी दिन आपका ऑर्डर मिलेगा।",
+    "{shop} आत्ता डिलिव्हरी करत नाही (डिलिव्हरी {hours}, पुढची {next}). तरीही ऑर्डर करता येतो: खाली डिलिव्हरीचा दिवस आणि वेळ निवडा, दुकानाला त्या दिवशी तुमची ऑर्डर मिळेल.",
+  ),
   full: L("Full", "भर गया", "भरले"),
   orderSummary: L("Order summary", "ऑर्डर सारांश", "ऑर्डर सारांश"),
   coupon: L("Coupon", "कूपन", "कूपन"),
@@ -188,6 +205,40 @@ const T = {
     "ऑर्डर {n} रद्द झाली. परतावा तुमच्या वॉलेटमध्ये जाईल.",
   ),
   placing: L("Placing order…", "ऑर्डर हो रहा है…", "ऑर्डर देत आहे…"),
+  // docs/shop-order-choice-2026-12 (flag shop_order_choice_enabled)
+  whenTitle: L("When do you want it?", "आपको कब चाहिए?", "तुम्हाला केव्हा हवे?"),
+  now: L("Now", "अभी", "आता"),
+  nowSub: L("Delivered within 1 hour", "1 घंटे के अंदर डिलीवरी", "1 तासाच्या आत डिलिव्हरी"),
+  schedule: L("Schedule", "समय तय करें", "वेळ ठरवा"),
+  scheduleSub: L("Pick up or delivery, at a time you choose", "पिकअप या डिलीवरी, आपके चुने समय पर", "पिकअप किंवा डिलिव्हरी, तुम्ही निवडलेल्या वेळी"),
+  nowNote: L(
+    "The shop delivers within 1 hour of accepting your order.",
+    "ऑर्डर स्वीकार होने के 1 घंटे के अंदर दुकान डिलीवरी करती है।",
+    "ऑर्डर स्वीकारल्यानंतर 1 तासाच्या आत दुकान डिलिव्हरी करते.",
+  ),
+  nowUnavailable: L(
+    "Delivery within 1 hour isn't available right now. Schedule it for later, or pick it up.",
+    "अभी 1 घंटे में डिलीवरी उपलब्ध नहीं है। बाद का समय चुनें या पिकअप करें।",
+    "आता 1 तासात डिलिव्हरी उपलब्ध नाही. नंतरची वेळ निवडा किंवा पिकअप करा.",
+  ),
+  nextDeliveryFrom: L("Delivery starts at {time}.", "डिलीवरी {time} से शुरू होगी।", "डिलिव्हरी {time} पासून सुरू होईल."),
+  howTitle: L("How do you want to get it?", "आप इसे कैसे लेंगे?", "तुम्ही ते कसे घ्याल?"),
+  shopDelivers: L("Shop delivers", "दुकान डिलीवर करे", "दुकान डिलिव्हर करेल"),
+  shopDeliversSub: L("To your address, at your time", "आपके पते पर, आपके समय पर", "तुमच्या पत्त्यावर, तुमच्या वेळी"),
+  selfPickup: L("I'll pick up", "मैं खुद लूँगा", "मी स्वतः घेईन"),
+  selfPickupSub: L("From the shop, no delivery charge", "दुकान से, कोई डिलीवरी शुल्क नहीं", "दुकानातून, डिलिव्हरी शुल्क नाही"),
+  noBookedDelivery: L(
+    "This shop doesn't take booked deliveries — pick it up instead.",
+    "यह दुकान तय समय की डिलीवरी नहीं लेती — पिकअप चुनें।",
+    "हे दुकान ठरलेल्या वेळी डिलिव्हरी घेत नाही — पिकअप निवडा.",
+  ),
+  deliveryTimeFor: L("Delivery time — {shop}", "डिलीवरी का समय — {shop}", "डिलिव्हरीची वेळ — {shop}"),
+  pickupNoCharge: L("Pickup — no delivery charge", "पिकअप — कोई डिलीवरी शुल्क नहीं", "पिकअप — डिलिव्हरी शुल्क नाही"),
+  pickupPayHint: L(
+    "Pick-up orders are paid online or in cash at the shop.",
+    "पिकअप ऑर्डर का भुगतान ऑनलाइन या दुकान पर नकद होता है।",
+    "पिकअप ऑर्डरचे पैसे ऑनलाइन किंवा दुकानात रोख दिले जातात.",
+  ),
 } as const;
 
 /** The pay button's words (lib/checkout-payment.ts) in each language. */
@@ -228,7 +279,7 @@ export interface CheckoutAddress {
  * retry after a network blip reuses the same id and cannot place two orders.
  */
 export function CartView({
-  cart,
+  cart: pageCart,
   walletBalancePaise,
   addresses,
   buyerShops = [],
@@ -242,6 +293,7 @@ export function CartView({
   lang = "en",
   onboardingV2 = null,
   explicitPayment = false,
+  orderChoice = false,
   ux = null,
   pickupShops = {},
 }: {
@@ -278,6 +330,11 @@ export function CartView({
   onboardingV2?: { sheetPending: boolean } | null;
   /** docs/flows-v3/wave2.md (flag flow_f2): online or cash on delivery is chosen explicitly (nothing preselected). */
   explicitPayment?: boolean;
+  /**
+   * docs/shop-order-choice-2026-12 (flag shop_order_choice_enabled; the page passes true only when every shop in the
+   * cart sells goods and delivers): Now (within 1 hour) or Schedule → shop delivers / pick up → time.
+   */
+  orderChoice?: boolean;
 }) {
   const router = useRouter();
   const openLoginSheet = useLoginSheet();
@@ -309,7 +366,19 @@ export function CartView({
   // TC-CART-017: an optional note for the shop (gate code, "ring twice"); the checkout API takes up to 500 characters.
   const [notes, setNotes] = useState("");
   const [pickupTime, setPickupTime] = useState(PICKUP_ASAP);
+  // docs/shop-order-choice-2026-12: null until the customer picks (then the default follows what is possible).
+  const [orderWhen, setOrderWhen] = useState<"NOW" | "LATER" | null>(null);
+  const [orderHow, setOrderHow] = useState<"DELIVER" | "PICKUP">("DELIVER");
+  // Schedule → Shop delivers where the site's delivery time slots are off: the time chosen goes to the shop as a note.
+  const [laterDeliveryTime, setLaterDeliveryTime] = useState("");
 
+  // docs/delivery-groups-2026-12: the amounts for the address chosen here (a small order pays its actual delivery
+  // cost); until they arrive, or once the cart itself changes, the page's own amounts.
+  const [placeFees, setPlaceFees] = useState<{ cart: CartSummary; addressId: string; fees: CartFees } | null>(null);
+  const cart = useMemo(
+    () => (placeFees && placeFees.cart === pageCart && placeFees.addressId === addressId ? withFees(pageCart, placeFees.fees) : pageCart),
+    [pageCart, placeFees, addressId],
+  );
   const [checks, setChecks] = useState<ShopCartCheck[]>(initialChecks);
   // Adopt fresh server data when the prop changes (render-time sync, not an effect).
   const [prevInitialChecks, setPrevInitialChecks] = useState(initialChecks);
@@ -323,14 +392,16 @@ export function CartView({
     let cancelled = false;
     fetch(`/api/cart/validate?addressId=${addressId}`)
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { shops: ShopCartCheck[] } | null) => {
-        if (!cancelled && data) setChecks(data.shops);
+      .then((data: { shops: ShopCartCheck[]; fees?: CartFees } | null) => {
+        if (cancelled || !data) return;
+        setChecks(data.shops);
+        if (data.fees) setPlaceFees({ cart: pageCart, addressId, fees: data.fees });
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [addressId, cart]);
+  }, [addressId, pageCart]);
   const checkFor = (shopId: string) => checks.find((c) => c.shopId === shopId);
   // Shops that look closed right now: the customer must confirm before ordering from them.
   const closedGroups = cart.groups.filter(
@@ -346,8 +417,6 @@ export function CartView({
   const hasBlockingIssue = checks.some((c) => c.issues.some((i) => i.blocking));
   // Checkout enforces both server-side; shown here so the customer can fix them first.
   // v2: the mobile comes from the login sheet and the delivery address may follow payment.
-  const needsAddress = !v2 && !buyerShopId && !addressId && cart.groups.some((g) => g.shop.deliveryAvailable);
-  const missingDetails = (!v2 && !hasMobile) || needsAddress;
 
   async function removeShop(shopId: string) {
     setBusy(true);
@@ -369,6 +438,9 @@ export function CartView({
   }
 
   const shopIds = cart.groups.map((g) => g.shop.id).join(",");
+  // Owner 14-Dec-2026: shops that deliver, but not right now. They still take the order — for a booked delivery
+  // time (Scheduled) — and the shop is reminded on the day.
+  const deliveryClosedIds = cart.groups.filter((g) => g.shop.deliveryAvailable && !isDeliveryOpenNow(g.shop)).map((g) => g.shop.id);
   useEffect(() => {
     let cancelled = false;
     for (const shopId of shopIds ? shopIds.split(",") : []) {
@@ -379,6 +451,8 @@ export function CartView({
           setFeasibility((prev) => ({ ...prev, [shopId]: data }));
           setDeliveryWindows((prev) => {
             if (prev[shopId]) return prev;
+            // Owner 14-Dec-2026: a shop outside its delivery hours takes orders for a booked delivery time.
+            if (deliveryClosedIds.includes(shopId) && data.SCHEDULED) return { ...prev, [shopId]: "SCHEDULED" };
             if (data.EXPRESS_30) return { ...prev, [shopId]: "EXPRESS_30" };
             if (data.STANDARD_60) return { ...prev, [shopId]: "STANDARD_60" };
             if (data.SCHEDULED) return { ...prev, [shopId]: "SCHEDULED" };
@@ -392,8 +466,37 @@ export function CartView({
     };
   }, [shopIds]);
 
+  // docs/shop-order-choice-2026-12: one choice for the whole order — Now (the 60- or 30-minute window), or
+  // Schedule: the shop delivers at a booked time (SCHEDULED + a slot) or the customer picks it up at a chosen time.
+  const choiceOn = orderChoice && !buyerShopId && cart.groups.length > 0 && cart.groups.every((g) => g.shop.deliveryAvailable);
+  const choiceLoaded = cart.groups.every((g) => feasibility[g.shop.id]);
+  const nowPossible = cart.groups.every((g) => {
+    const f = feasibility[g.shop.id];
+    return f != null && !deliveryClosedIds.includes(g.shop.id) && (f.STANDARD_60 || f.EXPRESS_30);
+  });
+  const bookedDeliveryPossible = cart.groups.every((g) => feasibility[g.shop.id]?.SCHEDULED);
+  const orderWhenShown: "NOW" | "LATER" = orderWhen ?? (choiceLoaded && !nowPossible ? "LATER" : "NOW");
+  const orderHowShown: "DELIVER" | "PICKUP" = orderHow === "DELIVER" && choiceLoaded && !bookedDeliveryPossible ? "PICKUP" : orderHow;
+  const choosingPickup = choiceOn && orderWhenShown === "LATER" && orderHowShown === "PICKUP";
+  const deliverLater = choiceOn && orderWhenShown === "LATER" && orderHowShown === "DELIVER";
+  const effectiveWindows: Record<string, DeliveryWindowKey> = choiceOn
+    ? Object.fromEntries(
+        cart.groups.flatMap((g): [string, DeliveryWindowKey][] => {
+          const f = feasibility[g.shop.id];
+          if (!f || choosingPickup) return [];
+          if (orderWhenShown === "NOW") {
+            const key = f.STANDARD_60 ? "STANDARD_60" : f.EXPRESS_30 ? "EXPRESS_30" : null;
+            return key ? [[g.shop.id, key]] : [];
+          }
+          return f.SCHEDULED ? [[g.shop.id, "SCHEDULED"]] : [];
+        }),
+      )
+    : deliveryWindows;
+  const needsAddress = !v2 && !buyerShopId && !addressId && !choosingPickup && cart.groups.some((g) => g.shop.deliveryAvailable);
+  const missingDetails = (!v2 && !hasMobile) || needsAddress;
+
   // GS-027: load the delivery times of a shop the first time "Scheduled" is picked for it.
-  const scheduledShops = Object.entries(deliveryWindows)
+  const scheduledShops = Object.entries(effectiveWindows)
     .filter(([, w]) => w === "SCHEDULED")
     .map(([id]) => id)
     .join(",");
@@ -413,28 +516,39 @@ export function CartView({
     };
   }, [scheduledShops]);
   // A shop on "Scheduled" with delivery times on must have one chosen before paying.
-  const missingSlot = Object.entries(deliveryWindows).some(
-    ([shopId, w]) => w === "SCHEDULED" && Array.isArray(slotOptions[shopId]) && !scheduledSlots[shopId],
-  );
+  // Schedule → Shop delivers with the slot setting off (the slots API answered "not enabled"): a time from the chips.
+  const needsDeliveryTimeNote = deliverLater && cart.groups.some((g) => slotOptions[g.shop.id] === null);
+  const missingSlot =
+    Object.entries(effectiveWindows).some(
+      ([shopId, w]) => w === "SCHEDULED" && Array.isArray(slotOptions[shopId]) && !scheduledSlots[shopId],
+    ) ||
+    (needsDeliveryTimeNote && !laterDeliveryTime);
 
   // Cash on delivery (owner 27-Nov-2026): personal orders to a saved address, or picked up from the shop by the
   // customer; never "address later".
   const codPossible = codUnavailableReason == null && !buyerShopId;
   const payingCod = paymentMethod === "COD" && codPossible;
   // docs/ux-audit-2026-11 (A3): every shop in the cart is pickup-only — no address, no delivery note, a pickup time.
-  // Owner 08-Dec-2026: a shop outside its delivery hours counts as pickup-only until delivery starts again.
-  const pickupOnly = Boolean(ux?.checkoutPayments) && !buyerShopId && cart.groups.length > 0 && cart.groups.every((g) => !g.shop.deliveryAvailable || !isDeliveryOpenNow(g.shop));
+  // Owner 14-Dec-2026: only a shop that does not deliver at all is pickup-only. A shop outside its delivery hours
+  // still takes delivery orders, for a booked time (see deliveryClosedIds).
+  const pickupOnlyShops = Boolean(ux?.checkoutPayments) && !buyerShopId && cart.groups.length > 0 && cart.groups.every((g) => !g.shop.deliveryAvailable);
+  // docs/shop-order-choice-2026-12: "Schedule → I'll pick up" is a pickup order too (no address, a pickup time).
+  const pickupOnly = pickupOnlyShops || choosingPickup;
   const codPickupChosen = payingCod && (pickupOnly || (!addressId && codPickup));
   const codNeedsAddress = payingCod && !pickupOnly && !addressId && !codPickup;
-  // batch-2026-10 WS-A: personal orders only, like cash on delivery.
-  const payingOnline = paymentMethod === "ONLINE" && onlinePaymentsEnabled && !buyerShopId;
+  // batch-2026-10 WS-A: personal orders only, like cash on delivery. A chosen pickup is paid online only where
+  // checkout accepts online pickup (rule uxAudit2026.checkoutPayments).
+  const payingOnline = paymentMethod === "ONLINE" && onlinePaymentsEnabled && !buyerShopId && (!choosingPickup || Boolean(ux?.checkoutPayments));
   // A coupon priced for a different cart is dropped (the customer re-applies it).
   const couponDiscountPaise = coupon && coupon.forTotal === cart.subtotalPaise ? coupon.discountPaise : 0;
-  const payablePaise = cart.grandTotalPaise - couponDiscountPaise;
+  // A chosen pickup pays no delivery charge (checkout prices it without one).
+  const pickupSavingPaise = choosingPickup ? cart.deliveryFeePaise : 0;
+  const payablePaise = cart.grandTotalPaise - couponDiscountPaise - pickupSavingPaise;
   // DEFAULT – confirm with Sanjay: v2 offers online and cash on delivery, plus the wallet only when it covers the total.
   const walletOffered = !explicitPay || walletBalancePaise >= payablePaise || Boolean(buyerShopId);
-  const payingWallet = explicitPay ? paymentMethod === "WALLET" || Boolean(buyerShopId) : !payingCod && !payingOnline;
-  const choiceMissing = explicitPay && !payingCod && !payingOnline && !payingWallet;
+  // Checkout takes a pickup only with cash at the shop or online, so the wallet is not offered for one.
+  const payingWallet = !choosingPickup && (explicitPay ? paymentMethod === "WALLET" || Boolean(buyerShopId) : !payingCod && !payingOnline);
+  const choiceMissing = (explicitPay || choosingPickup) && !payingCod && !payingOnline && !payingWallet;
   const affordable = payingCod || payingOnline || choiceMissing || walletBalancePaise >= payablePaise;
   const shortfall = Math.max(0, payablePaise - walletBalancePaise);
 
@@ -518,20 +632,23 @@ export function CartView({
       body: JSON.stringify({
         requestId,
         addressId: pickupOnly ? null : addressId,
-        deliveryWindows,
+        deliveryWindows: effectiveWindows,
         // GS-027: only for shops still on "Scheduled".
         scheduledSlots: Object.fromEntries(
-          Object.entries(scheduledSlots).filter(([shopId]) => deliveryWindows[shopId] === "SCHEDULED"),
+          Object.entries(scheduledSlots).filter(([shopId]) => effectiveWindows[shopId] === "SCHEDULED"),
         ),
         paymentMethod: payingCod ? "COD" : payingOnline ? "ONLINE" : payingWallet ? "WALLET" : undefined,
         ...(codPickupChosen || (pickupOnly && payingOnline) ? { pickupAtShop: true } : {}),
         acknowledgeClosedShopIds,
+        expectedCartTotalPaise: cart.grandTotalPaise,
         ...(couponDiscountPaise > 0 && coupon ? { couponCode: coupon.code } : {}),
         ...(pickupOnly
           ? { notes: [`Pickup: ${pickupTime}`, notes.trim()].filter(Boolean).join(" · ").slice(0, 500) }
-          : notes.trim()
-            ? { notes: notes.trim() }
-            : {}),
+          : needsDeliveryTimeNote && laterDeliveryTime
+            ? { notes: [`Deliver: ${laterDeliveryTime}`, notes.trim()].filter(Boolean).join(" · ").slice(0, 500) }
+            : notes.trim()
+              ? { notes: notes.trim() }
+              : {}),
         ...(buyerShopId ? { orderType: "B2B", buyerShopId } : { orderType: "PERSONAL" }),
       }),
     });
@@ -554,6 +671,11 @@ export function CartView({
       if (typeof verifyUrl === "string" && verifyUrl.startsWith("/")) {
         router.push(verifyUrl);
         return;
+      }
+      // docs/delivery-groups-2026-12: the delivery charge moved — show the new total, the customer places it again.
+      if (payload?.error?.details?.priceChanged) {
+        setPlaceFees(null);
+        router.refresh();
       }
       setError(errorText(payload?.error?.message ?? "Checkout failed. Please try again.", lang, payload?.error?.code));
       return;
@@ -621,7 +743,7 @@ export function CartView({
                 {ux?.hideInternalLabels ? null : <ClassificationBadge value={group.shop.classification} lang={lang} />}
               </div>
               <span className="text-sm text-ink-500">
-                <Money paise={group.totalPaise} />
+                <Money paise={choosingPickup ? group.totalPaise - group.deliveryFeePaise : group.totalPaise} />
               </span>
             </div>
 
@@ -663,6 +785,7 @@ export function CartView({
                     <p className="font-medium text-ink-900">
                       {line.productName}
                     </p>
+                    {line.localNames ? <p className="text-xs text-ink-700" lang="mr">{line.localNames}</p> : null}
                     <p className="text-xs text-ink-500">
                       {line.categoryName} ·{" "}
                       {formatQuantity(line.unitSizeMilli, line.unit)} {tr(T.perUnit, lang)}
@@ -705,7 +828,7 @@ export function CartView({
                         disabled={busy}
                         aria-label={tr(T.decrease, lang).replace("{name}", line.productName)}
                         onClick={() =>
-                          updateQuantity(line.cartItemId, Math.max(0, roundStock(line.quantity - line.quantityStep)))
+                          updateQuantity(line.cartItemId, stepCartQuantity(line.quantity, -1, line))
                         }
                       >
                         −
@@ -719,7 +842,7 @@ export function CartView({
                         disabled={busy}
                         aria-label={tr(T.increase, lang).replace("{name}", line.productName)}
                         onClick={() =>
-                          updateQuantity(line.cartItemId, roundStock(line.quantity + line.quantityStep))
+                          updateQuantity(line.cartItemId, stepCartQuantity(line.quantity, 1, line))
                         }
                       >
                         +
@@ -738,19 +861,37 @@ export function CartView({
                   <span>No delivery charge</span>
                 </div>
               ) : (
-                <Row label={tr(T.delivery, lang)} paise={group.deliveryFeePaise} free={tr(T.free, lang)} />
+                <Row label={tr(T.delivery, lang)} paise={group.deliveryFeePaise} free={tr(group.deliveryFeePending ? T.deliveryPending : T.free, lang)} />
               )}
+              {!pickupOnly && group.deliveryRefundIfShopDelivers && (group.deliveryFeePaise > 0 || group.deliveryFeePending) ? (
+                <p className="text-xs text-leaf-700" data-testid="own-delivery-refund-note">{tr(T.ownDeliveryRefundNote, lang)}</p>
+              ) : null}
+              {group.platformFeePaise > 0 ? (
+                <Row label={tr(T.platformFee, lang)} paise={group.platformFeePaise} free={tr(T.free, lang)} />
+              ) : null}
               {group.taxPaise > 0 ? (
                 <Row label={tr(T.taxes, lang)} paise={group.taxPaise} free={tr(T.free, lang)} />
               ) : null}
             </div>
 
-            {feasibility[group.shop.id] ? (
+            {feasibility[group.shop.id] && !choiceOn ? (
               <div className="border-t border-cream-200 px-4 py-3">
                 <p className="mb-2 text-xs font-medium text-ink-500">{tr(T.deliveryTime, lang)}</p>
+                {deliveryClosedIds.includes(group.shop.id) ? (
+                  <p className="mb-2 rounded-lg bg-kesari-50 px-3 py-2 text-xs text-kesari-800" data-testid="delivery-closed-note">
+                    {tr(T.deliveryClosedBook, lang)
+                      .replace("{shop}", group.shop.name)
+                      .replace("{hours}", deliveryHoursSummary(group.shop) ?? "")
+                      .replace("{next}", (() => {
+                        const next = nextDeliveryAt(group.shop);
+                        return next ? formatShopTime(next) : "";
+                      })())}
+                  </p>
+                ) : null}
                 <div className="flex flex-wrap gap-2">
                   {(["EXPRESS_30", "STANDARD_60", "SCHEDULED"] as const)
                     .filter((key) => feasibility[group.shop.id][key] || feasibility[group.shop.id].full?.[key])
+                    .filter((key) => key === "SCHEDULED" || !deliveryClosedIds.includes(group.shop.id))
                     .map((key) =>
                       feasibility[group.shop.id].full?.[key] ? (
                         <span
@@ -801,7 +942,21 @@ export function CartView({
 
           <div className="mt-3 space-y-1 text-sm">
             <Row label={tr(T.subtotal, lang)} paise={cart.subtotalPaise} free={tr(T.free, lang)} />
-            {pickupOnly ? null : <Row label={tr(T.delivery, lang)} paise={cart.deliveryFeePaise} free={tr(T.free, lang)} />}
+            {choosingPickup ? (
+              <div className="flex justify-between text-ink-600" data-testid="pickup-summary-row">
+                <span>{tr(T.pickupNoCharge, lang)}</span>
+                <span>₹0</span>
+              </div>
+            ) : pickupOnly ? null : (
+              <Row label={tr(T.delivery, lang)} paise={cart.deliveryFeePaise} free={tr(cart.groups.some((g) => g.deliveryFeePending) ? T.deliveryPending : T.free, lang)} />
+            )}
+            {!pickupOnly && cart.groups.some((g) => g.deliveryRefundIfShopDelivers && (g.deliveryFeePaise > 0 || g.deliveryFeePending)) ? (
+              <p className="text-xs text-leaf-700" data-testid="own-delivery-refund-note-summary">{tr(T.ownDeliveryRefundNote, lang)}</p>
+            ) : null}
+            {cart.groups.some((g) => g.deliveryAtActualCost) ? (
+              <p className="text-xs text-ink-600" data-testid="actual-cost-note">{tr(T.actualCostNote, lang)}</p>
+            ) : null}
+            {cart.platformFeePaise > 0 ? <Row label={tr(T.platformFee, lang)} paise={cart.platformFeePaise} free={tr(T.free, lang)} /> : null}
             {cart.taxPaise > 0 ? <Row label={tr(T.taxes, lang)} paise={cart.taxPaise} free={tr(T.free, lang)} /> : null}
             {couponDiscountPaise > 0 && coupon ? (
               <div className="flex justify-between text-leaf-700" data-testid="coupon-discount">
@@ -847,6 +1002,116 @@ export function CartView({
               <Money paise={walletBalancePaise} className="font-medium" />
             </div>
           </div>
+
+          {choiceOn ? (
+            <div className="mt-4 space-y-3" data-testid="order-choice">
+              <fieldset>
+                <legend className="mb-2 text-sm font-semibold text-ink-900">{tr(T.whenTitle, lang)}</legend>
+                <div className="grid grid-cols-2 gap-2">
+                  <ChoiceButton
+                    pressed={orderWhenShown === "NOW" && (choiceLoaded || orderWhen === "NOW")}
+                    unavailable={choiceLoaded && !nowPossible}
+                    onClick={() => setOrderWhen("NOW")}
+                    title={tr(T.now, lang)}
+                    sub={tr(T.nowSub, lang)}
+                    testId="choice-now"
+                  />
+                  <ChoiceButton
+                    pressed={orderWhenShown === "LATER"}
+                    onClick={() => setOrderWhen("LATER")}
+                    title={tr(T.schedule, lang)}
+                    sub={tr(T.scheduleSub, lang)}
+                    testId="choice-schedule"
+                  />
+                </div>
+                {choiceLoaded && !nowPossible ? (
+                  <p className="mt-2 text-xs text-kesari-800" data-testid="choice-now-unavailable">
+                    {tr(T.nowUnavailable, lang)}
+                    {(() => {
+                      const next = cart.groups.map((g) => (deliveryClosedIds.includes(g.shop.id) ? nextDeliveryAt(g.shop) : null)).find(Boolean);
+                      return next ? ` ${tr(T.nextDeliveryFrom, lang).replace("{time}", formatShopTime(next))}` : "";
+                    })()}
+                  </p>
+                ) : orderWhenShown === "NOW" && choiceLoaded ? (
+                  <p className="mt-2 text-xs text-leaf-700" data-testid="choice-now-note">{tr(T.nowNote, lang)}</p>
+                ) : null}
+              </fieldset>
+              {orderWhenShown === "LATER" ? (
+                <fieldset>
+                  <legend className="mb-2 text-sm font-semibold text-ink-900">{tr(T.howTitle, lang)}</legend>
+                  <div className="grid grid-cols-2 gap-2">
+                    <ChoiceButton
+                      pressed={orderHowShown === "DELIVER"}
+                      unavailable={choiceLoaded && !bookedDeliveryPossible}
+                      onClick={() => setOrderHow("DELIVER")}
+                      title={tr(T.shopDelivers, lang)}
+                      sub={tr(T.shopDeliversSub, lang)}
+                      testId="choice-deliver"
+                    />
+                    <ChoiceButton
+                      pressed={orderHowShown === "PICKUP"}
+                      onClick={() => {
+                        setOrderHow("PICKUP");
+                        if (paymentMethod === "WALLET") setPaymentMethod(null);
+                      }}
+                      title={tr(T.selfPickup, lang)}
+                      sub={tr(T.selfPickupSub, lang)}
+                      testId="choice-pickup"
+                    />
+                  </div>
+                  {choiceLoaded && !bookedDeliveryPossible ? (
+                    <p className="mt-2 text-xs text-kesari-800">{tr(T.noBookedDelivery, lang)}</p>
+                  ) : null}
+                </fieldset>
+              ) : null}
+              {deliverLater
+                ? cart.groups.map((g) =>
+                    Array.isArray(slotOptions[g.shop.id]) ? (
+                      <div key={g.shop.id} data-testid="choice-delivery-time">
+                        {cart.groups.length > 1 ? (
+                          <p className="text-sm font-medium text-ink-700">{tr(T.deliveryTimeFor, lang).replace("{shop}", g.shop.name)}</p>
+                        ) : null}
+                        <SlotPicker
+                          slots={slotOptions[g.shop.id]!}
+                          day={slotDay[g.shop.id]}
+                          chosen={scheduledSlots[g.shop.id]}
+                          onDay={(d) => setSlotDay((prev) => ({ ...prev, [g.shop.id]: d }))}
+                          onChoose={(key) => setScheduledSlots((prev) => ({ ...prev, [g.shop.id]: key }))}
+                          lang={lang}
+                        />
+                      </div>
+                    ) : null,
+                  )
+                : null}
+              {needsDeliveryTimeNote ? (
+                <fieldset data-testid="choice-delivery-time-note">
+                  <legend className="mb-1 text-sm font-medium text-ink-700">{tr(T.chooseTime, lang)}</legend>
+                  {pickupSlotGroups().map((group) => {
+                    const slots = group.slots.filter((slot) => slot !== PICKUP_ASAP);
+                    return slots.length === 0 ? null : (
+                      <div key={group.day} className="mt-1">
+                        <p className="text-xs font-semibold text-ink-600">{group.day}</p>
+                        <div className="flex gap-2 overflow-x-auto pb-1">
+                          {slots.map((slot) => (
+                            <button
+                              key={slot}
+                              type="button"
+                              aria-pressed={laterDeliveryTime === slot}
+                              onClick={() => setLaterDeliveryTime(slot)}
+                              className={`inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 text-sm font-semibold ${laterDeliveryTime === slot ? "border-kesari-600 bg-kesari-600 text-white" : "border-cream-200 bg-white text-ink-900"}`}
+                            >
+                              {group.day === "Today" ? slot : slot.slice(group.day.length + 2).replace(/^a/, "A")}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {!laterDeliveryTime ? <p className="mt-1 text-xs text-ink-500">{tr(T.pickTime, lang)}</p> : null}
+                </fieldset>
+              ) : null}
+            </div>
+          ) : null}
 
           {pickupOnly ? (
             <div className="mt-4 space-y-3" data-testid="pickup-panel">
@@ -945,7 +1210,9 @@ export function CartView({
           <fieldset className="mt-3" data-testid="payment-method">
             <legend className="mb-1 block text-sm font-medium text-ink-700">{tr(T.payWith, lang)}</legend>
             <div className="space-y-1 text-sm">
-              {walletOffered ? (
+              {choosingPickup ? (
+                <p className="text-xs text-ink-500" data-testid="pickup-pay-hint">{tr(T.pickupPayHint, lang)}</p>
+              ) : walletOffered ? (
                 <label className="flex items-center gap-2">
                   <input
                     type="radio"
@@ -988,7 +1255,7 @@ export function CartView({
                 </label>
               ) : null}
               {codNeedsAddress ? <p className="ml-6 text-xs text-ink-500">{tr(T.codNeedsAddressOrPickup, lang)}</p> : null}
-              {onlinePaymentsEnabled && !buyerShopId ? (
+              {onlinePaymentsEnabled && !buyerShopId && (!choosingPickup || ux?.checkoutPayments) ? (
                 <label className="flex items-center gap-2" data-testid="pay-online-option">
                   <input
                     type="radio"
@@ -1202,6 +1469,21 @@ export function CartView({
   );
 }
 
+/** The cart with the amounts for one delivery address. Lines and prices are the same. */
+function withFees(cart: CartSummary, fees: CartFees): CartSummary {
+  const byShop = new Map(fees.groups.map((g) => [g.shopId, g]));
+  return {
+    ...cart,
+    groups: cart.groups.map((g) => {
+      const f = byShop.get(g.shop.id);
+      return f ? { ...g, deliveryFeePaise: f.deliveryFeePaise, deliveryFeePending: f.deliveryFeePending, platformFeePaise: f.platformFeePaise, totalPaise: f.totalPaise } : g;
+    }),
+    deliveryFeePaise: fees.deliveryFeePaise,
+    platformFeePaise: fees.platformFeePaise,
+    grandTotalPaise: fees.grandTotalPaise,
+  };
+}
+
 function Row({ label, paise, free = "Free" }: { label: string; paise: number; free?: string }) {
   return (
     <div className="flex justify-between text-ink-600">
@@ -1215,6 +1497,43 @@ function Row({ label, paise, free = "Free" }: { label: string; paise: number; fr
  * GS-027: choose a day, then a delivery time on that day. Only times with a
  * place left are listed (the server re-checks when the order is placed).
  */
+/** docs/shop-order-choice-2026-12: one big option of the Now / Schedule and Deliver / Pick up choices. */
+function ChoiceButton({
+  pressed,
+  unavailable = false,
+  onClick,
+  title,
+  sub,
+  testId,
+}: {
+  pressed: boolean;
+  unavailable?: boolean;
+  onClick: () => void;
+  title: string;
+  sub: string;
+  testId: string;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      aria-disabled={unavailable || undefined}
+      onClick={unavailable ? undefined : onClick}
+      data-testid={testId}
+      className={`min-h-16 rounded-xl border px-3 py-2 text-left ${
+        unavailable
+          ? "cursor-not-allowed border-cream-200 bg-cream-50 text-ink-500"
+          : pressed
+            ? "border-kesari-600 bg-kesari-50 text-kesari-900 ring-1 ring-kesari-600"
+            : "border-cream-200 bg-white text-ink-900 hover:border-kesari-300"
+      }`}
+    >
+      <span className="block text-sm font-semibold">{title}</span>
+      <span className="block text-xs leading-snug text-ink-600">{sub}</span>
+    </button>
+  );
+}
+
 function SlotPicker({
   slots,
   day,
@@ -1277,6 +1596,6 @@ function SlotPicker({
 
 /** A cart line's quantity as the customer reads it: "2", or "250 g" / "1.5 kg" of a loose good (D-95). */
 function lineQuantity(line: CartSummary["groups"][number]["lines"][number]): string | number {
-  return line.kind === "LOOSE" ? formatQuantity(quantityToMilli(line.quantity, line.unitSizeMilli), line.unit) : line.quantity;
+  return line.kind === "LOOSE" ? looseLabel(line.quantity, line) ?? formatQuantity(quantityToMilli(line.quantity, line.unitSizeMilli), line.unit) : line.quantity;
 }
 

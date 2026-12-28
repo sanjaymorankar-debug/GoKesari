@@ -110,19 +110,26 @@ release at a time" and "After every production deploy".
     two outages that day came from code going live without its
     migrations) — since 12-Dec-2026 only for a PR that is
     `staging-verified` on its current head commit and not
-    `not-for-production`; until then it is red on purpose and production is
-    untouched. Never merge while it is red, pending or missing; read its
-    summary. A push to `main` runs it again as a safety net. By hand, if
+    `not-for-production`; until then it is missing on purpose ("Expected —
+    waiting for status"; since 18-Dec-2026 it waits instead of failing, so
+    no "Run failed" e-mails) and production is untouched. Never merge while it is red, pending or missing; read its
+    summary. It is the only required check: a `staging-queue` status that
+    stays pending does not block the merge once `prod-db` is green and
+    GitHub shows the PR mergeable (24-Dec-2026). A push to `main` runs it again as a safety net. By hand, if
     needed: Actions → "Production database" → `migrate` (source `main`).
 - **After the merge:**
-  - the server builds and switches gokesari.com about 5–6 minutes later
-    (`/sw.js` then shows the new commit);
-  - wait for the **Post-deploy check** workflow to pass (it comments the live
-    time on the PR and labels it `live-on-production`), or run
-    `scripts/release/post-deploy-check.sh https://gokesari.com` once `/sw.js`
-    shows the new commit;
+  - the server builds and switches gokesari.com 5–10 minutes later, or more
+    when staging's build is ahead of it (`/sw.js` then shows the new commit);
+  - wait for the **Post-deploy check** workflow to pass (it waits for the
+    merged commit to be served, comments on the PR and labels it
+    `live-on-production`), or run `scripts/release/post-deploy-check.sh
+    https://gokesari.com --version "$(git rev-parse origin/main)"`;
   - only then report the release as done or merge the next one;
-  - if the check fails: `sudo gk-deploy restart gokesari-prod` on the server
+  - if the check says the version is not live: the old release still serves;
+    look at `sudo gk-deploy status` (a restart does not help);
+  - if the check says "Could not check" (no answer): open the site from
+    another network first. If it opens, only re-run the check;
+  - if the site does not answer: `sudo gk-deploy restart gokesari-prod` on the server
     (the same release on the other colour, no build), re-run the check, and
     tell the owner. To go back to the previous release:
     `sudo gk-deploy rollback gokesari-prod`. A failed build changes nothing:
@@ -141,7 +148,9 @@ to production".
   into `main`); the queue does not take PRs into `main` before that. Old-flow
   PRs already open into `staging` finish the old way.
 - **Open the PR into `main`** (branch from `origin/main`), never into
-  `staging`, and add the label **`ready-for-staging`**. Do **not** merge it
+  `staging`, and add the label **`ready-for-staging`** once the PR's own CI
+  checks are green (labelled while they still run, the queue answers
+  `staging-blocked`; 24-Dec-2026). Do **not** merge it
   yourself. The "Staging queue" workflow merges the PR's head into `staging`
   by a push (no second PR), tests it on test.gokesari.com (CI, migration, the
   server's deploy, post-deploy check, guest QA) one at a time, and labels the
@@ -149,7 +158,7 @@ to production".
 - **Not approved for production:** add the label **`not-for-production`**
   and a PR comment saying it is only for testing, not for production. It may
   still go through staging; it must never be merged into `main` (its
-  "Production database" check stays red). The owner removes the label to
+  "Production database" check stays missing). The owner removes the label to
   approve it later.
 - **Never merge `staging` into a PR branch** (not even for a conflict): it
   holds unreleased and not-for-production work. On a conflict with staging,
@@ -170,10 +179,10 @@ and act on the queue's comments yourself, without asking the owner:
 - **`staging-failed`** (merged into staging, then failed on test.gokesari.com;
   the queue pauses or continues per its settings): reproduce from the comment
   and the run's `staging-queue-qa-*` artifact, fix **on the same branch** (no
-  new `Fix #<n>` PR), test locally, push, and add **`staging-fix`**. Stay on
+  new fix PR), test locally, push, and add **`staging-fix`**. Stay on
   it the same way until it is verified; the queue then resumes.
 - **New commits after `staging-verified`** go through staging again: add
-  `ready-for-staging` (the `prod-db` check is red until then).
+  `ready-for-staging` (the `prod-db` check is missing until then).
 - Any session may pick up a failure whose owning session has ended (the
   "Staging queue paused" issue names the PR).
 

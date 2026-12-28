@@ -22,16 +22,8 @@ export const dynamic = "force-dynamic";
 export default async function AdminHealthPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const user = await getCurrentUser();
   if (!user) redirect("/signin");
-  if (!can(user.role, PERMISSIONS.HEALTH_MANAGE)) {
-    return (
-      <div className="mx-auto max-w-xl py-10" data-testid="health-admin-forbidden">
-        <PageHeader title="Not allowed (403)" description="GoKesari Health administration is for GoKesari administrators and operators." />
-        <Link href="/" className="inline-flex min-h-11 items-center font-semibold text-kesari-800 hover:underline">
-          ← Home
-        </Link>
-      </div>
-    );
-  }
+  // D-171: refused like every other admin page (a redirect), not a 200 page saying "Not allowed".
+  if (!can(user.role, PERMISSIONS.HEALTH_MANAGE)) redirect("/");
   const tabs = healthAdminTabs(user);
   const [rule, consultOn] = await Promise.all([getRule("health"), consultEnabled()]);
   const wanted = (await searchParams).tab;

@@ -153,7 +153,7 @@ export const CUSTOMER_MENUS: readonly BoardMenu[] = [
       { key: "past", label: L("Past", "पुराने", "जुन्या"), icon: "history", href: "/orders?tab=past", count: "pastOrders", auth: true },
       { key: "returns", label: L("Returns", "वापसी", "परतावा"), icon: "undo-2", href: "/returns", count: "openReturns", auth: true },
       // docs/purchase-lists-2026-10: weekly / monthly shopping and medicine lists, reordered in a few taps.
-      { key: "lists", label: L("My lists", "मेरी सूचियाँ", "माझ्या याद्या"), short: { en: "Lists" }, icon: "clipboard-check", href: "/lists", auth: true },
+      { key: "lists", label: L("My wishlist", "मेरी विशलिस्ट", "माझी विशलिस्ट"), short: { en: "Wishlist" }, icon: "clipboard-check", href: "/lists", auth: true },
       // docs/search-brand-barcode-favourites-2026-11: products saved with the heart (guests' stay in the browser). Only while its flag is on.
       { key: "favourites", label: L("Favourites", "पसंदीदा", "आवडती"), icon: "heart", href: "/favourites", feature: "brand_barcode_favourites_enabled" },
       // docs/consult-booking-2026-11: the customer's consultant appointments.
@@ -275,13 +275,13 @@ export const SHOP_MENUS: readonly BoardMenu[] = [
     items: [
       { key: "mine", label: L("Mine", "मेरी", "माझे"), icon: "list-tree", href: "/shop/product-categories" },
       { key: "all", label: L("All", "सभी", "सर्व"), icon: "search", href: "/product-categories", permission: PERMISSIONS.CATALOGUE_BROWSE },
-      // Owner, 12-Dec-2026: Puja Samagri is one of the shop categories to tick (Shop types I sell), not a menu
+      // Owner, 12-Dec-2026: Puja Samagri is one of the shop categories to tick (Shop category and description), not a menu
       // item of its own. The shop's puja catalogue page (/shop/puja) opens from the shop-types page.
       // docs/subscription-plans-2026-11: make any product a subscription plan (meals, milk, newspapers…).
       { key: "subscriptionPlans", label: L("Subscription plans", "सब्सक्रिप्शन प्लान", "सदस्यता योजना"), short: L("Plans", "प्लान", "योजना"), icon: "calendar-clock", href: "/shop/manage/subscription-plans" },
     ],
     more: [
-      { key: "shopTypes", label: L("Shop types I sell", "मेरी दुकान के प्रकार", "माझ्या दुकानाचे प्रकार"), icon: "store", href: "/shop/manage/shop-types" },
+      { key: "shopTypes", label: L("Shop category and description", "दुकान की श्रेणी और विवरण", "दुकानाचा वर्ग आणि वर्णन"), icon: "store", href: "/shop/manage/shop-types" },
       { key: "gallery", label: L("Shop photos", "दुकान की फ़ोटो", "दुकानाचे फोटो"), icon: "images", href: "/shop/manage/gallery" },
     ],
   },
@@ -616,6 +616,8 @@ export const ADMIN_MENUS: readonly BoardMenu[] = [
       { key: "signInSecurity", label: L("Sign-in security", "साइन-इन सुरक्षा", "साइन-इन सुरक्षा"), icon: "lock", href: "/admin/sign-in-security", permission: ADMIN_ONLY },
     ],
     more: [
+      // docs/delivery-groups-2026-12: the customer delivery fee per shop group.
+      { key: "delivery-groups", label: L("Delivery groups", "डिलीवरी समूह", "डिलिव्हरी गट"), icon: "truck", href: "/admin/delivery-groups", permission: ADMIN_ONLY },
       // docs/policy-reconsent-2026-11: policy versions and acceptance counts.
       { key: "policyVersions", label: L("Policy versions", "नीति संस्करण", "धोरण आवृत्त्या"), icon: "file-text", href: "/admin/policy-versions", permission: PERMISSIONS.CONSENT_VIEW },
       { key: "vouchers", label: L("Vouchers", "वाउचर", "व्हाउचर"), icon: "ticket", href: "/admin/console/vouchers", count: "activeVouchers", permission: PERMISSIONS.VOUCHER_VIEW },
@@ -776,7 +778,7 @@ export const OPERATOR_MENUS: readonly BoardMenu[] = [
     ],
     more: [
       { key: "priceApprovals", label: L("Price approvals", "दाम मंज़ूरी", "दर मंजुरी"), icon: "badge-check", href: "/admin/console/price-approvals", permission: PERMISSIONS.PRICE_REQUEST_DECIDE_ANY },
-      { key: "shopTypes", label: L("Shop types", "दुकान के प्रकार", "दुकानाचे प्रकार"), icon: "store", href: "/admin/shop-types", permission: PERMISSIONS.CATEGORY_MANAGE },
+      // Owner 17-Dec-2026: "Shop types" is gone — type and category are one list (Shop categories).
       { key: "productBrowser", label: L("Product browser", "प्रोडक्ट ब्राउज़र", "उत्पादन ब्राउझर"), icon: "search", href: "/admin/product-browser", permission: PERMISSIONS.PMD_VIEW }, // batch-2026-10 WS-D
     ],
   },

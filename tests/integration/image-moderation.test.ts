@@ -16,6 +16,7 @@ import {
   moderateImage,
   replaceImage,
 } from "@/server/services/product-images";
+import { listStorefrontProducts } from "@/server/services/catalogue";
 import { clearRuleCache, setRule } from "@/server/services/settings";
 import { createCategory, createProduct, createShop, createShopProduct, createUser, resetDatabase } from "../helpers/fixtures";
 
@@ -80,6 +81,24 @@ describe("image moderation", () => {
     expect(await listingUrl(s.sp.id)).toBe(img.url);
     expect(await galleryFor(s.product.id, s.sp.id)).toHaveLength(1);
     expect(await isHiddenProductFile(fileId)).toBe(false);
+  });
+
+  it("a product card counts the photos its page shows: approved, the listing's own before the product's", async () => {
+    const s = await scene();
+    const shown = async () => {
+      const [card] = await listStorefrontProducts({ productId: s.product.id });
+      expect(card.photoCount).toBe((await galleryFor(s.product.id, s.sp.id)).length);
+      return card.photoCount;
+    };
+    const photo = (n: number, own: boolean, moderationStatus: "APPROVED" | "PENDING" = "APPROVED") =>
+      db.insert(productImages).values({ productId: s.product.id, shopProductId: own ? s.sp.id : null, url: `https://img.test/${n}.jpg`, moderationStatus });
+    expect(await shown()).toBe(0);
+    for (const n of [1, 2, 3]) await photo(n, false);
+    expect(await shown()).toBe(3);
+    await photo(4, true, "PENDING");
+    expect(await shown()).toBe(3);
+    for (const n of [5, 6]) await photo(n, true);
+    expect(await shown()).toBe(2);
   });
 
   it("rejects with a reason and never shows the photo; a reason is required", async () => {

@@ -163,8 +163,8 @@ export function ProductImagesManager({
         ))}
       </ul>
 
-      <input ref={addInput} type="file" accept="image/jpeg,image/png,image/webp" multiple hidden onChange={(e) => void addFiles(e.target.files)} />
-      <input ref={replaceInput} type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => void replaceFile(e.target.files)} />
+      <input ref={addInput} type="file" accept="image/*" multiple hidden onChange={(e) => void addFiles(e.target.files)} />
+      <input ref={replaceInput} type="file" accept="image/*" hidden onChange={(e) => void replaceFile(e.target.files)} />
       <Button disabled={busy || images.length >= max} onClick={() => addInput.current?.click()}>
         {busy ? "Working…" : images.length >= max ? `Limit of ${max} reached` : "Add photos"}
       </Button>

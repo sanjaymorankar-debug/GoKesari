@@ -16,6 +16,7 @@ import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 
 import { db, type DbClient } from "@/server/db";
 import { brands, productAttributes, products, shopListingDetails, shopProducts } from "@/server/db/schema";
+import { packSizeText } from "@/lib/pack-options";
 import type { ImportFields } from "./fields";
 import { gtinDigits, matchKey } from "./normalise";
 
@@ -188,7 +189,7 @@ export class CatalogueMatcher {
   private byNameAndBrand(f: ImportFields): ProductRef | null {
     if (!matchKey(f.name)) return null;
     const candidates = this.byName.get(nameKey(f.name, f.brand)) ?? [];
-    const wanted = [f.size ?? f.packSize, f.color].filter((v): v is string => Boolean(v)).map(matchKey);
+    const wanted = [f.size ?? packSizeText(f.packSize), f.color].filter((v): v is string => Boolean(v)).map(matchKey);
     const fits = candidates.filter((p) => {
       if (wanted.length === 0) return true;
       const variant = matchKey(p.variant);

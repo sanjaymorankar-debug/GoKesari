@@ -169,6 +169,22 @@ export function SellerShell({ lang, user, roles, unreadCount, shop, shops, group
               <BrandTagline tone="dark" className="hidden text-[11px] leading-tight lg:block" />
             </span>
           </Link>
+          {/*
+            Owner, 24-Dec-2026: "from any place I should be able to go to home screen". The logo above is
+            Seller Central's own home; the GoKesari home page was only inside the account menu (and not
+            there at all when signed out, e.g. /shop/register). Now one tap from every Seller Central page.
+          */}
+          <Link
+            href="/"
+            prefetch={false}
+            data-testid="seller-gokesari-home"
+            aria-label={tr(SELLER_TEXT.shopOnGoKesari, lang)}
+            title={tr(SELLER_TEXT.shopOnGoKesari, lang)}
+            className="flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2 text-sm font-semibold hover:bg-white/10"
+          >
+            <Icon name="house" size={24} className="shrink-0" />
+            <span className="hidden xl:inline">{tr(SELLER_TEXT.shopOnGoKesari, lang)}</span>
+          </Link>
 
           {shop && pill ? (
             <div className="ml-1 hidden min-w-0 items-center gap-2 border-l border-white/20 pl-3 md:flex" data-testid="seller-shop">

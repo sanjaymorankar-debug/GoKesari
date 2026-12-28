@@ -16,6 +16,7 @@ import { db } from "@/server/db";
 import { brands, dataFixProposals, products, shopProducts, shops, type DataFixKind, type DataFixProposal, type UserRole } from "@/server/db/schema";
 import { AUDIT_ACTIONS, recordAudit } from "@/server/services/audit";
 import { areaForPincode } from "@/server/services/geo-areas";
+import { ensureShopTypeCategory } from "@/server/services/shop-categories";
 import { brandCase, cityFromDistrict, fixSpelling, impossiblePack, isPlaceholderName, shopTypeFromName, stripAddressFromName, titleCaseName } from "./data-fix-rules";
 
 export interface FixActor {
@@ -192,6 +193,8 @@ export async function applyFix(id: string, actor: FixActor, value?: unknown): Pr
         if (!SHOP_TYPES.some((t) => t.key === text)) throw validationFailed("Choose a known shop type.");
         oldValue = shop.shopType;
         await tx.update(shops).set({ shopType: text as never, updatedAt: new Date() }).where(eq(shops.id, p.entityId));
+        // 0256: the type is shown as a category — swap the old type's category for the new one's.
+        if (text !== shop.shopType) await ensureShopTypeCategory(tx, p.entityId, text, shop.shopType);
       } else throw validationFailed("Unknown field.");
       await recordAudit({ actorId: actor.id, actorRole: actor.role, action: AUDIT_ACTIONS.SHOP_UPDATED, entityType: "shop", entityId: p.entityId, previousValue: { [p.field]: oldValue }, newValue: { [p.field]: text, source: "fix_data", fixId: p.id } }, tx);
     } else if (p.entityType === "brand") {

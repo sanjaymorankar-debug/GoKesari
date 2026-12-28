@@ -6,16 +6,20 @@ import { useState } from "react";
 import { Alert, Button, Card } from "@/components/ui";
 
 /**
- * C1: the phone and WhatsApp numbers customers see for this shop. Only these
- * are shown to customers — the registration phone and the owner's login
- * number stay private. Leaving both blank shows GoKesari customer care.
+ * C1: the phone and WhatsApp numbers customers see for this shop. By default
+ * (rule shopContact CONTACT_OR_REGISTERED) a shop without a contact phone
+ * shows its registration mobile, and the text here says so. Under SHOP_CONTACT
+ * only the numbers entered here are shown.
  */
 export function ShopCustomerContactForm({
   shopId,
   initial,
+  registeredPhoneShown = false,
 }: {
   shopId: string;
   initial: { contactPhone: string | null; whatsappNumber: string | null };
+  /** Rule shopContact lets customers see the registration mobile. */
+  registeredPhoneShown?: boolean;
 }) {
   const router = useRouter();
   const [contactPhone, setContactPhone] = useState(initial.contactPhone ?? "");
@@ -49,8 +53,9 @@ export function ShopCustomerContactForm({
     <Card className="p-4" data-testid="shop-customer-contact">
       <h2 className="mb-1 text-lg font-semibold text-ink-900">Customer contact</h2>
       <p className="mb-3 text-sm text-ink-500">
-        The numbers customers see on your shop page. Your registration and login numbers are never shown to
-        customers. Leave both blank to send customers to GoKesari customer care.
+        {registeredPhoneShown
+          ? "The numbers customers see on your shop page. Without a shop contact phone, customers see the mobile number the shop is registered with."
+          : "The numbers customers see on your shop page. Your registration and login numbers are never shown to customers. Leave both blank to send customers to GoKesari customer care."}
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-sm">

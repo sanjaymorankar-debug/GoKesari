@@ -74,7 +74,7 @@ const T = {
   active: L("Active", "चालू", "चालू"),
   past: L("Past", "पुराने", "मागील"),
   returns: L("Returns", "रिटर्न", "परतावे"),
-  lists: L("My lists", "मेरी सूचियाँ", "माझ्या याद्या"),
+  lists: L("My wishlist", "मेरी विशलिस्ट", "माझी विशलिस्ट"),
   noActiveTitle: L("No order on the way right now", "अभी कोई ऑर्डर रास्ते में नहीं है", "सध्या कोणतीही ऑर्डर वाटेत नाही"),
   noPastTitle: L("No past orders yet", "अभी कोई पुराना ऑर्डर नहीं", "अजून मागील ऑर्डर नाहीत"),
   noActiveText: L("Orders you place appear here until they are delivered.", "आपके ऑर्डर डिलीवर होने तक यहाँ दिखते हैं।", "तुमच्या ऑर्डर पोहोचेपर्यंत इथे दिसतात."),

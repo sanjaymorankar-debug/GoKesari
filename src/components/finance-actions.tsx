@@ -179,12 +179,12 @@ export function CommissionRateForm({
           }}
         >
           <option value="DEFAULT">Platform default</option>
-          <option value="SHOP_TYPE">A shop type</option>
+          <option value="SHOP_TYPE">A shop category</option>
           <option value="SHOP">One shop</option>
         </select>
       </Field>
       {scope !== "DEFAULT" ? (
-        <Field label={scope === "SHOP_TYPE" ? "Shop type" : "Shop"}>
+        <Field label={scope === "SHOP_TYPE" ? "Shop category" : "Shop"}>
           <select className={inputClass} value={target} onChange={(e) => setTarget(e.target.value)}>
             <option value="">Choose…</option>
             {(scope === "SHOP_TYPE"

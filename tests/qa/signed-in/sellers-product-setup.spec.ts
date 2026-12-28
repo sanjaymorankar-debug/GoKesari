@@ -176,14 +176,9 @@ qa("TC-CAT-073", "customers see only Live listings: shop page, search, Compare p
     const { context, page } = await pageAs(browser, "customer");
     try {
       const onShopPage = async (item: ThrowAway) => {
-        const names = new Set<string>();
-        for (let p = 1; p <= 6; p++) {
-          await page.goto(`/shops/${shop.slug}?cat=${encodeURIComponent(item.categoryName)}&page=${p}`);
-          const before = names.size;
-          for (const text of await page.getByTestId("product-card").allInnerTexts()) names.add(text);
-          if (names.size === before) break;
-        }
-        return [...names].some((t) => t.includes(item.name));
+        // docs/shop-one-page-2026-12: the shop page is one list with its own search.
+        await page.goto(`/shops/${shop.slug}?q=${encodeURIComponent(item.name)}`);
+        return (await page.getByTestId("product-card").allInnerTexts()).some((t) => t.includes(item.name));
       };
       expect(await onShopPage(by.LIVE), "the Live listing is on shop A's page").toBe(true);
       for (const s of hidden) expect(await onShopPage(by[s]), `the ${STATUS_LABEL[s]} listing is on shop A's page`).toBe(false);

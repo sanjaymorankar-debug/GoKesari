@@ -1277,12 +1277,14 @@ export async function memberShops(dealerId: string, memberId: string | null): Pr
 }
 
 /** The team member behind a signed-in user (an agent or lead using the dealer portal), with their dealer. */
-export async function getMemberForUser(userId: string): Promise<{ member: DealerSalesperson; dealer: Dealer } | null> {
+export async function getMemberForUser(userId: string, opts: { includeInactive?: boolean } = {}): Promise<{ member: DealerSalesperson; dealer: Dealer } | null> {
   const [row] = await db
     .select({ member: dealerSalespeople, dealer: dealers })
     .from(dealerSalespeople)
     .innerJoin(dealers, eq(dealers.id, dealerSalespeople.dealerId))
-    .where(and(eq(dealerSalespeople.userId, userId), eq(dealerSalespeople.status, "ACTIVE")))
+    .where(and(eq(dealerSalespeople.userId, userId), opts.includeInactive ? sql`true` : eq(dealerSalespeople.status, "ACTIVE")))
+    // An active place wins over an old inactive one (D-154).
+    .orderBy(sql`case when ${dealerSalespeople.status} = 'ACTIVE' then 0 else 1 end`)
     .limit(1);
   return row ?? null;
 }
@@ -1555,7 +1557,8 @@ export async function requestSubAgent(actor: Actor, input: { employeeId: string;
  * nothing is paid for recruiting.
  */
 export async function leadAddsAgent(actor: Actor, input: { employeeId: string; name: string; mobile?: string | null }): Promise<{ id: string; name: string; employeeId: string }> {
-  const me = await getMemberForUser(actor.id);
+  // D-154: find an inactive place too, so its holder hears why he is refused.
+  const me = await getMemberForUser(actor.id, { includeInactive: true });
   if (!me) throw forbidden("Only a member of a dealer team can add an agent.");
   if (me.member.teamRole !== "TEAM_LEAD") throw forbidden("Only a team lead adds agents; an agent asks for a sub-agent instead.");
   if (me.member.status !== "ACTIVE") throw forbidden("Your place in the team is not active.");

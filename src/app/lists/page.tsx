@@ -7,7 +7,7 @@ import { FREQUENCY_LABEL, KIND_EMOJI, KIND_LABEL, formatListDate, type ListKind 
 import { getCurrentUser } from "@/server/authz/guards";
 import { listPurchaseLists, type PurchaseListSummary } from "@/server/services/purchase-lists";
 
-export const metadata = { title: "My lists" };
+export const metadata = { title: "My wishlist" };
 export const dynamic = "force-dynamic";
 
 const SECTIONS: { kind: ListKind; title: string; empty: string }[] = [
@@ -38,7 +38,7 @@ export default async function ListsPage({ searchParams }: { searchParams: Promis
   return (
     <>
       <PageHeader
-        title="My lists"
+        title="My wishlist"
         description="Keep a weekly or monthly list of what you buy — groceries or medicines. Each time, just update the quantities, check the total and order."
       />
       <div className="grid gap-6 lg:grid-cols-[1fr_22rem]">

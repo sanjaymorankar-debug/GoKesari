@@ -57,6 +57,7 @@ import {
   registrationLicenceEntries,
   registrationLicenceFiles,
   shopPayments,
+  shopReferrals,
   shopRegistrationDrafts,
   shops,
   userConsents,
@@ -104,7 +105,8 @@ import {
   saveDraftShopType,
 } from "@/server/services/shop-registration-wizard";
 import { autoApproveShopIfReady } from "@/server/services/shops";
-import { createUser, resetDatabase } from "../helpers/fixtures";
+import { getOrCreateShopReferralCode } from "@/server/services/shop-referrals";
+import { createShop, createUser, resetDatabase } from "../helpers/fixtures";
 
 const gstinFor = (pan: string) => {
   const first14 = `27${pan}1Z`;
@@ -157,9 +159,9 @@ const draftRow = async (who: Owner = owner) =>
   (await db.select().from(shopRegistrationDrafts).where(eq(shopRegistrationDrafts.ownerId, who.id)).orderBy(desc(shopRegistrationDrafts.createdAt)).limit(1))[0];
 
 /** Identity (skipped) → referral → GSTIN → owner name: the fee screen. */
-async function walkToFee(who: Owner = owner) {
+async function walkToFee(who: Owner = owner, referralCode: string | null = null) {
   await startV2Draft(who);
-  await answerDraftReferral({ actor: who, referralCode: null });
+  await answerDraftReferral({ actor: who, referralCode });
   await submitDraftGstin({ gstin: gstinFor(COMPANY_PAN), consentGiven: true, actor: who });
   return saveDraftOwner({ actor: who, ownerName: "Test Seller" });
 }
@@ -317,6 +319,40 @@ describe("step 4: the fee, paid on the draft (owner 27-Nov-2026: the original tu
     expect(shop).toMatchObject({ registrationFeePaise: quote.totalPaise, registrationFeeDiscountPaise: 49_950, registrationFeeCouponCode: "V2HALF" });
     expect(shop.registrationFeeCouponId).toBeTruthy();
     expect(shop.annualTurnoverRupees).toBe(quote.turnoverRupees);
+  });
+
+  it("another shop's referral code takes 10% off the fee shown, quoted, paid and recorded (after any coupon)", async () => {
+    await setRule("shopReferrals", { enabled: true }, admin);
+    await saveRegistrationFeeCoupon({ code: "V2HALF", discountType: "PERCENT", percent: 50 }, admin);
+    const referrerOwner = await createUser({ role: "SHOP_OWNER" });
+    const referrer = await createShop(referrerOwner.id, { status: "APPROVED" });
+    const code = (await getOrCreateShopReferralCode(referrer.id))!;
+
+    const v = await walkToFee(owner, code);
+    const quote = await v2FeeQuote({ ownerId: owner.id, slab: 1, referralCode: code });
+    expect(quote).toMatchObject({ basePaise: 99_900, discountPaise: 9_990, referralDiscountPaise: 9_990 });
+    expect(quote.totalPaise).toBe(89_910 + Math.round((89_910 * quote.gstRateBp) / 10_000));
+    // The screen shows what is charged.
+    expect(v.v2?.fee.shopReferral).toEqual({ code, percent: 10 });
+    expect(v.v2?.fee.slabs[0]).toMatchObject({ basePaise: 99_900, discountPaise: 9_990, totalPaise: quote.totalPaise });
+    // With a coupon: 10% of what the coupon leaves.
+    expect(await v2FeeQuote({ ownerId: owner.id, slab: 1, couponCode: "V2HALF", referralCode: code })).toMatchObject({ discountPaise: 49_950 + 4_995, referralDiscountPaise: 4_995 });
+
+    expect((await payFee(1)).amountPaise).toBe(quote.totalPaise);
+    await saveDraftShopType({ actor: owner, shopType: "GENERAL_TRADING" });
+    await saveLicenceEntry(owner, { licenceKey: "SHOP_ACT", option: "LATER", promise: true });
+    await addressAndPin();
+    const done = await prepareV2Agreement(owner);
+    const [shop] = await db.select().from(shops).where(eq(shops.id, done.shop!.id));
+    expect(shop).toMatchObject({ registrationFeePaise: quote.totalPaise, registrationFeeDiscountPaise: 9_990 });
+    const [referral] = await db.select().from(shopReferrals).where(eq(shopReferrals.referredShopId, shop.id));
+    expect(referral).toMatchObject({ referrerShopId: referrer.id, status: "PENDING", referredMode: "DISCOUNT", discountPaise: 9_990 });
+
+    // No discount with the rule off, for a dealer-style code, or an unknown shop code.
+    expect((await v2FeeQuote({ ownerId: owner.id, slab: 1, referralCode: "GKD-9JNYZZ" })).discountPaise).toBe(0);
+    expect((await v2FeeQuote({ ownerId: owner.id, slab: 1, referralCode: "SHOPZZZZZ" })).discountPaise).toBe(0);
+    await setRule("shopReferrals", { enabled: false }, admin);
+    expect((await v2FeeQuote({ ownerId: owner.id, slab: 1, referralCode: code })).discountPaise).toBe(0);
   });
 
   it("wholesale pays the same slab and picks Wholesale store at the normal type step", async () => {

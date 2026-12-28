@@ -1,5 +1,5 @@
 /**
- * The shop owner's phone home (docs/ux-mobile-2026-11): today's sales and the
+ * The shop owner's home (docs/seller-dashboard-2026-12): sales by day and the
  * newest orders waiting for Accept / Reject. Read-only.
  */
 import { sql } from "drizzle-orm";
@@ -11,23 +11,26 @@ import { listOrdersForShop } from "@/server/services/orders";
 /** Orders that never became a sale (unpaid, cancelled, refunded, failed or sent back). */
 const NOT_A_SALE = ["PENDING", "CANCELLED", "PAYMENT_FAILED", "WALLET_INSUFFICIENT", "REFUND_PENDING", "REFUNDED", "FAILED", "RETURNED"] as const;
 
-export interface ShopToday {
-  /** Sum of today's order totals (shop's local calendar day, APP_TIMEZONE). */
+export interface SalesDay {
+  /** "2026-12-16" in the shop's local calendar. */
+  date: string;
   salesPaise: number;
   orders: number;
 }
 
-export async function getShopToday(shopId: string): Promise<ShopToday> {
+/** Sales of each of the last `days` days, today last; a day without orders is there with 0. */
+export async function getShopSalesByDay(shopId: string, days = 14): Promise<SalesDay[]> {
   const tz = getEnv().APP_TIMEZONE;
   const notSale = sql.join(NOT_A_SALE.map((s) => sql`${s}`), sql`, `);
-  const result = await db.execute<{ sales: string | null; n: string }>(sql`
-    SELECT COALESCE(SUM(total_paise), 0) AS sales, COUNT(*) AS n
-    FROM orders
-    WHERE shop_id = ${shopId}
-      AND (created_at AT TIME ZONE ${tz})::date = (now() AT TIME ZONE ${tz})::date
-      AND status::text NOT IN (${notSale})`);
-  const row = result[0] ?? { sales: "0", n: "0" };
-  return { salesPaise: Number(row.sales ?? 0), orders: Number(row.n ?? 0) };
+  const rows = await db.execute<{ day: string; sales: string; n: string }>(sql`
+    WITH today AS (SELECT (now() AT TIME ZONE ${tz})::date AS d)
+    SELECT to_char(g.day, 'YYYY-MM-DD') AS day, COALESCE(SUM(o.total_paise), 0) AS sales, COUNT(o.id) AS n
+    FROM today, generate_series(today.d - ${days - 1}::int, today.d, interval '1 day') AS g(day)
+    LEFT JOIN orders o ON o.shop_id = ${shopId}
+      AND (o.created_at AT TIME ZONE ${tz})::date = g.day::date
+      AND o.status::text NOT IN (${notSale})
+    GROUP BY g.day ORDER BY g.day`);
+  return [...rows].map((r) => ({ date: r.day, salesPaise: Number(r.sales), orders: Number(r.n) }));
 }
 
 export interface NewOrderCard {

@@ -101,6 +101,26 @@ function numberOf(token: string): number | null {
   return NUMBER_WORDS[token] ?? null;
 }
 
+/** True for a token that is part of a quantity: a number, a number word or a unit word ("2", "दोन", "kg", "पाव"). */
+export function isQuantityToken(token: string): boolean {
+  const t = asciiDigits(token).toLowerCase().replace(/[.।]+$/, "");
+  return numberOf(t) !== null || unitFromWord(t) !== null;
+}
+
+/**
+ * The item's name in a typed or device-read list line, without its quantity,
+ * numbering or bullets: "1. Sugar 2 kg" → "Sugar", "साखर १ किलो" → "साखर".
+ */
+export function listItemName(line: string): string {
+  const words = tokenize(asciiDigits(line).replace(/^\s*(?:[-*•·]+|\(?\d{1,3}[.)])\s*/u, "")).filter((t) => !isQuantityToken(t) && !/^[-*•·.=x×]+$/u.test(t));
+  // tokenize lower-cases; keep the words as the customer wrote them where we can.
+  const original = asciiDigits(line).split(/\s+/);
+  return words
+    .map((w) => original.find((o) => o.toLowerCase().replace(/[,;:()]/g, "") === w) ?? w)
+    .join(" ")
+    .trim();
+}
+
 function round(n: number): number {
   return Math.round(n * 1000) / 1000;
 }

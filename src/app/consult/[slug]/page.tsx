@@ -12,13 +12,21 @@ import { publicProfileBySlug } from "@/server/consult/discovery";
 import { db } from "@/server/db";
 import { users } from "@/server/db/schema";
 import { eq } from "drizzle-orm";
+import { categoryGroupOf } from "@/lib/shop-types";
+import { isFeatureEnabled } from "@/server/services/feature-flags";
+import { pageMeta } from "@/lib/seo";
 
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
   const p = await publicProfileBySlug(slug).catch(() => null);
-  return { title: p ? `${p.profile.displayName} — book an appointment` : "Consultant" };
+  if (!p) return { title: "Consultant" };
+  return pageMeta({
+    path: `/consult/${slug}`,
+    title: `${p.profile.displayName} — book an appointment`,
+    description: `Book an appointment with ${p.profile.displayName} on GoKesari: services, fees and free times.`,
+  });
 }
 
 /** A consultant's page and booking (docs/consult-booking-2026-11). Drafts are visible to their own firm and staff only. */
@@ -34,12 +42,15 @@ export default async function ConsultantPage({ params, searchParams }: { params:
     if (draft && (await firmAccessOrNull(draft.shop.id, user))) p = draft;
   }
   if (!p) notFound();
+  // docs/service-booking-2026-12 (flag service_booking_enabled): a repair / printing / tent / event shop reads as a
+  // shop, not a consultant, and its page links back to the shop.
+  const serviceShop = categoryGroupOf(p.shop.shopType) === "SERVICES" && (await isFeatureEnabled("service_booking_enabled").catch(() => false));
   const [me] = user ? await db.select({ name: users.name, phone: users.phone, email: users.email }).from(users).where(eq(users.id, user.id)) : [];
   return (
     <div className="mx-auto grid max-w-5xl gap-4 lg:grid-cols-[1fr_22rem]">
       <div className="flex flex-col gap-4">
-        <Link href="/consult" className="inline-flex min-h-11 items-center text-sm font-semibold text-kesari-800 hover:underline">
-          ← Find a Consultant
+        <Link href={serviceShop ? `/shops/${p.shop.slug}` : "/consult"} className="inline-flex min-h-11 items-center text-sm font-semibold text-kesari-800 hover:underline">
+          {serviceShop ? "← Back to the shop" : "← Find a Consultant"}
         </Link>
         <header className="flex items-start gap-3 rounded-2xl border-2 border-[var(--gk-line)] bg-white p-4">
           {p.profile.photoUrl ? (
@@ -47,7 +58,7 @@ export default async function ConsultantPage({ params, searchParams }: { params:
             <img src={p.profile.photoUrl} alt="" className="h-20 w-20 rounded-2xl object-cover" />
           ) : (
             <span className="grid h-20 w-20 place-items-center rounded-2xl bg-kesari-100 text-4xl" aria-hidden>
-              🩺
+              {serviceShop ? "🛠️" : "🩺"}
             </span>
           )}
           <div className="min-w-0">
@@ -83,7 +94,7 @@ export default async function ConsultantPage({ params, searchParams }: { params:
       </div>
       <aside className="flex flex-col gap-3">
         <section className="rounded-2xl border-2 border-[var(--gk-line)] bg-white p-4">
-          <h2 className="mb-2 text-base font-extrabold">{p.members.length > 1 ? "The team" : "Consultant"}</h2>
+          <h2 className="mb-2 text-base font-extrabold">{p.members.length > 1 ? "The team" : serviceShop ? "Who will help you" : "Consultant"}</h2>
           <ul className="flex flex-col gap-3">
             {p.members.map((m) => (
               <li key={m.id} className="text-sm">

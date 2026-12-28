@@ -75,8 +75,10 @@ async function placeScheduled(userId: string, shopId: string, slotKey: string, r
 const MONDAY_0915_IST = new Date("2026-10-05T03:45:00Z");
 
 describe("slots offered", () => {
-  it("is off by default", async () => {
+  it("is on by default (owner, 14-Dec-2026) and an admin can switch it off", async () => {
     const { shop } = await shopWithMilk();
+    expect((await listScheduledSlots(shop.id)).enabled).toBe(true);
+    await setRule("scheduledSlots", { enabled: false }, admin);
     expect(await listScheduledSlots(shop.id)).toEqual({ enabled: false, slots: [] });
   });
 

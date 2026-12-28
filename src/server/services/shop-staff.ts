@@ -759,19 +759,35 @@ async function listShopsWhereStaffUncached(userId: string) {
 /** Memoised for one server render (layout, header and board all ask); API routes and actions call straight through. */
 export const listShopsWhereStaff = cache(listShopsWhereStaffUncached);
 
+/** The shop last chosen in Seller Central's switcher, or null outside a request. */
+async function rememberedShopCookie(): Promise<string | null> {
+  try {
+    const { cookies } = await import("next/headers");
+    const { ACTIVE_SHOP_COOKIE } = await import("@/lib/seller/active-shop");
+    return (await cookies()).get(ACTIVE_SHOP_COOKIE)?.value ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * The shop a catalogue page works on: `requested` when the user may edit it,
- * else the user's own (newest) shop, else the only shop they are staff of.
+ * The shop a catalogue page works on: `requested` when the user may edit it, else
+ * the shop chosen in the switcher (gk_shop), else the user's own (newest) shop, else the only shop they are staff of.
  */
 export async function resolveCatalogueShop(
   actor: ActorLike,
   requested: string | null | undefined,
+  remembered?: string | null,
 ): Promise<{ shopId: string; shopName: string; via: CatalogueAccessVia } | null> {
-  if (requested && /^[0-9a-f-]{36}$/i.test(requested)) {
-    const via = await catalogueAccessFor(requested, actor);
+  // D-161: after the shop in the link comes the shop chosen in Seller Central's switcher (gk_shop),
+  // as on the other /shop pages; only then the newest owned shop.
+  const chosen = remembered === undefined ? await rememberedShopCookie() : remembered;
+  for (const candidate of [requested, chosen]) {
+    if (!candidate || !/^[0-9a-f-]{36}$/i.test(candidate)) continue;
+    const via = await catalogueAccessFor(candidate, actor);
     if (via) {
-      const [shop] = await db.select({ name: shops.name }).from(shops).where(eq(shops.id, requested));
-      return { shopId: requested, shopName: shop?.name ?? "", via };
+      const [shop] = await db.select({ name: shops.name }).from(shops).where(eq(shops.id, candidate));
+      return { shopId: candidate, shopName: shop?.name ?? "", via };
     }
   }
   const [own] = await db

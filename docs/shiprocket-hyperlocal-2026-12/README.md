@@ -66,6 +66,9 @@ same Shiprocket account at the same time.
 
 - `pickup_location` in the order: the nickname we registered (`GK-…`), or the returned `pickup_code`?
 - Status check for a hyperlocal shipment: `GET /v1/external/courier/track/shipment/{shipment_id}` (not in the
-  document; webhooks are the main source).
+  document). Works: seen on the first live delivery, 15-Dec-2026. The rider is in
+  `shipment_track[0].courier_agent_details` (`rider_name`, `rider_contact`, `rider_lat`, `rider_long`), and an empty
+  arrival date comes as `0001-01-01 01:00:00`. A site whose setup was approved before this was added must load the
+  ready-made setup again (Admin → Delivery → partner setup), save it, and have a second admin approve it.
 - Cancel: the document marks both `ids` and `awb_codes` as required but its example sends only `ids`.
 - Should GoKesari pass its own customer delivery code as `drop_otp` (4 digits)?

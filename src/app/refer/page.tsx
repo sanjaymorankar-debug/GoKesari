@@ -8,8 +8,13 @@ import { formatPaise } from "@/lib/money";
 import { getCurrentUser } from "@/server/authz/guards";
 import { canApplyReferralCode, getReferralSummary } from "@/server/services/customer-referrals";
 import { getRule } from "@/server/services/settings";
-import { referralSharingOn } from "@/server/services/referral-links";
+import { referralSharingOn, shopInviteTarget } from "@/server/services/referral-links";
 import { getPreferredLang } from "@/server/preferred-lang";
+import { ShopReferralCard } from "@/components/shop-referrals/shop-referral-card";
+import { db } from "@/server/db";
+import { shops } from "@/server/db/schema";
+import { shopReferralSummary } from "@/server/services/shop-referrals";
+import { and, asc, eq, isNull } from "drizzle-orm";
 
 export const metadata = { title: "Refer a friend" };
 export const dynamic = "force-dynamic";
@@ -18,6 +23,17 @@ export const dynamic = "force-dynamic";
 export default async function ReferPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/signin");
+  // Owner, 15-Dec-2026: a shop owner shares the shop's code (rule shopReferrals), anyone else the customer code
+  // (rule customerReferrals). Dealers, franchisees and super franchisees invite friends with the customer code too and
+  // invite shops from "Invite shop" (/refer/shop, their dealer code).
+  const isDealer = (await shopInviteTarget(user.id).catch(() => null)) !== null;
+  const liveShops = await db
+    .select({ id: shops.id, name: shops.name })
+    .from(shops)
+    .where(and(eq(shops.ownerId, user.id), eq(shops.status, "APPROVED"), isNull(shops.deletedAt)))
+    .orderBy(asc(shops.createdAt))
+    .limit(5);
+  if (!isDealer && liveShops.length > 0 && (await getRule("shopReferrals")).enabled) return <InviteFromShops liveShops={liveShops} />;
   const rule = await getRule("customerReferrals");
   if (!rule.enabled) {
     return (
@@ -76,6 +92,28 @@ export default async function ReferPage() {
       ) : canApply ? (
         <ApplyReferralCode initialCode={pendingCode} />
       ) : null}
+    </div>
+  );
+}
+
+async function InviteFromShops({ liveShops }: { liveShops: { id: string; name: string }[] }) {
+  const [hdrs, sharing, rule] = await Promise.all([headers(), referralSharingOn(), getRule("shopReferrals")]);
+  const host = hdrs.get("x-forwarded-host") ?? hdrs.get("host") ?? "gokesari.com";
+  const origin = `${hdrs.get("x-forwarded-proto") ?? "https"}://${host}`;
+  const rupees = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  const offer = {
+    referred: rule.referredMode === "DISCOUNT" ? `${rule.referredDiscountBp / 100}% off their registration fee` : `${rupees(rule.referredCreditPaise)} welcome credit`,
+    referrer: rule.referrerMode === "WALLET_CREDIT" ? `${rupees(rule.referrerCreditPaise)} promotional credit in your shop wallet` : `${rule.referrerExtensionMonths} month(s) more membership`,
+  };
+  const summaries = await Promise.all(liveShops.map((s) => shopReferralSummary(s.id)));
+  return (
+    <div className="mx-auto max-w-2xl space-y-4">
+      <PageHeader title="Invite friends" description="Share your shop's code. A shop that registers with it opens shop registration with the code filled in." />
+      {liveShops.map((s, i) =>
+        summaries[i].code ? (
+          <ShopReferralCard key={s.id} code={summaries[i].code!} link={`${origin}/r/${summaries[i].code}`} offer={offer} summary={summaries[i]} shareAs={sharing ? { who: s.name, origin } : null} />
+        ) : null,
+      )}
     </div>
   );
 }

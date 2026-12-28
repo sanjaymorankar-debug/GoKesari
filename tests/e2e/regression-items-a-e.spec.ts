@@ -405,15 +405,13 @@ test("C3: an open order is shown before paying; cancel it from the prompt, or ig
 
 /* ======================================== C1 — shop contact numbers */
 
-test("C1: customers see only the shop's own contact numbers, never the registration phone", async () => {
+test("C1: customers see the registration mobile until the shop enters its own contact numbers", async () => {
   const shop = await shopRow();
   const page = (await owner.context.browser()!.newContext()).newPage();
   const anon = await page;
   await anon.goto(`/shops/${SHOP_SLUG}/contact`);
-  const care = anon.getByTestId("shop-customer-care");
-  await expect(care).toBeVisible();
-  await expect(care).not.toContainText(shop.phone);
-  await expect(care).toContainText("GoKesari customer care");
+  await expect(anon.getByTestId("shop-contact-mobile")).toContainText(shop.phone);
+  await expect(anon.getByTestId("shop-customer-care")).toHaveCount(0);
 
   // The shopkeeper enters a contact phone and WhatsApp on the dashboard.
   await owner.page.goto("/shop");
@@ -424,9 +422,9 @@ test("C1: customers see only the shop's own contact numbers, never the registrat
   await expect(card.getByText("Saved.")).toBeVisible();
 
   await anon.goto(`/shops/${SHOP_SLUG}/contact`);
-  await expect(anon.getByTestId("shop-customer-care")).toContainText("9123456780");
-  await expect(anon.getByTestId("shop-customer-care")).toContainText("WhatsApp 9123456781");
-  await expect(anon.getByTestId("shop-customer-care")).not.toContainText(shop.phone);
+  await expect(anon.getByTestId("shop-contact-mobile")).toContainText("9123456780");
+  await expect(anon.getByTestId("shop-contact-mobile")).toContainText("WhatsApp 9123456781");
+  await expect(anon.getByTestId("shop-contact-mobile")).not.toContainText(shop.phone);
   const html = await anon.content();
   expect(html).not.toContain(shop.phone);
 });

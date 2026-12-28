@@ -6,7 +6,8 @@ import { ShopOffersManager } from "@/components/shop-offers-manager";
 import { PageHeader } from "@/components/ui";
 import { activeShop } from "@/server/active-shop";
 import { getCurrentUser } from "@/server/authz/guards";
-import { can, PERMISSIONS } from "@/server/authz/permissions";
+import { PERMISSIONS } from "@/server/authz/permissions";
+import { requireSellerPagePermission } from "@/server/authz/seller-page";
 import { getRule } from "@/server/services/settings";
 import { listShopOffers, offerTargetsForShop } from "@/server/services/shop-offers";
 import { listShopsForOwner } from "@/server/services/shops";
@@ -27,7 +28,8 @@ const T = {
 export default async function ShopOffersPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/signin");
-  if (!can(user.role, PERMISSIONS.MARKETING_MANAGE_OWN)) redirect("/");
+  // D-130: an owner acting in another role is told why and offered the switch, not sent home.
+  await requireSellerPagePermission(user, PERMISSIONS.MARKETING_MANAGE_OWN, "/shop/offers");
   const shops = await listShopsForOwner(user.id);
   if (shops.length === 0) redirect("/shop");
   const shop = await activeShop(shops);

@@ -7,7 +7,7 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { db } from "@/server/db";
-import { cartItems, orderItems, shopProducts } from "@/server/db/schema";
+import { cartItems, orderItems, productImages, shopProducts } from "@/server/db/schema";
 import { addToCart, getCart } from "@/server/services/cart";
 import { listStorefrontProducts } from "@/server/services/catalogue";
 import { setListingPacks } from "@/server/services/listing-packs";
@@ -100,13 +100,83 @@ describe("food pack sizes", () => {
     expect(cart.groups[0].lines[0]).toMatchObject({ purchasable: false, unavailableReason: "The 250 g pack is out of stock." });
   });
 
-  it("is refused for a shop that does not sell food", async () => {
+  it("sells volumes with their own MRP, and the order records the pack's MRP", async () => {
+    const { owner, shop, sp } = await sweetShop();
+    const ml = (grams: number, pricePaise: number, mrpPaise: number) => ({ grams, unit: "ml" as const, pricePaise, mrpPaise, inStock: true });
+    await expect(setListingPacks(shop.id, sp.id, [ml(200, 9000, 8000)], owner)).rejects.toThrow(/above its MRP/);
+    await setListingPacks(shop.id, sp.id, [ml(1000, 30000, 35000), ml(200, 7000, 8000)], owner);
+    const { user } = await createUserWithWallet({ balancePaise: 500_000 });
+    await addToCart(user.id, sp.id, 1, "1l");
+    const { orders } = await checkout({ userId: user.id, addressId: await deliveryAddressId(user.id), requestId: `ml-${user.id}` });
+    const [item] = await db.select().from(orderItems).where(eq(orderItems.orderId, orders[0].id));
+    expect(item).toMatchObject({ productNameSnapshot: "Besan Ladoo (1 L)", unitPricePaise: 30000, mrpPaise: 35000 });
+  });
+
+  it("works for a shop that does not sell food too (every shop type, owner 24-Dec-2026)", async () => {
     const owner = await createUser({ role: "SHOP_OWNER" });
-    const shop = await createShop(owner.id, { shopType: "HARDWARE_STORE", latitude: 0, longitude: 0 });
-    const category = await createCategory({ department: "HARDWARE_STORE", name: "Tools" });
-    const hammer = await createProduct(category.id, { name: "Hammer" });
-    const sp = await createShopProduct(shop.id, hammer.id);
-    await expect(setListingPacks(shop.id, sp.id, all3([100, 200, 300]), owner)).rejects.toThrow(/food shops/);
+    const shop = await createShop(owner.id, { shopType: "GENERAL_TRADING", latitude: 0, longitude: 0 });
+    const category = await createCategory({ department: "GENERAL_TRADING", name: "Puja" });
+    const camphor = await createProduct(category.id, { name: "Bhimseni Camphor" });
+    const sp = await createShopProduct(shop.id, camphor.id);
+    const packs = await setListingPacks(shop.id, sp.id, [
+      { grams: 100, pricePaise: 5000, inStock: true },
+      { grams: 500, pricePaise: 130000, inStock: true },
+    ], owner);
+    expect(packs?.map((p) => p.key)).toEqual(["100g", "500g"]);
+    const { user } = await createUserWithWallet({ balancePaise: 500_000 });
+    await addToCart(user.id, sp.id, 1, "500g");
+    const cart = await getCart(user.id);
+    expect(cart.groups[0].lines[0]).toMatchObject({ packKey: "500g", lineTotalPaise: 130000 });
+  });
+
+  it("sells same-price items as one product with a fragrance choice (owner 24-Dec-2026)", async () => {
+    const owner = await createUser({ role: "SHOP_OWNER" });
+    const shop = await createShop(owner.id, { shopType: "GENERAL_TRADING", latitude: 0, longitude: 0 });
+    const category = await createCategory({ department: "GENERAL_TRADING", name: "Agarbatti" });
+    const sticks = await createProduct(category.id, { name: "Daily Use Agarbatti 500g" });
+    const sp = await createShopProduct(shop.id, sticks.id);
+    const opt = (grams: number, label: string, inStock = true) => ({ grams, unit: "opt" as const, label, pricePaise: 15000, mrpPaise: 15000, inStock });
+    await expect(setListingPacks(shop.id, sp.id, [opt(1, "Gulab"), { grams: 2, unit: "opt" as const, pricePaise: 15000, inStock: true }], owner)).rejects.toThrow(/name/);
+    await expect(setListingPacks(shop.id, sp.id, [opt(1, "Gulab"), opt(2, " gulab ")], owner)).rejects.toThrow(/twice/);
+    const packs = await setListingPacks(shop.id, sp.id, [opt(1, "Gulab"), opt(2, "Fruti Garden"), opt(3, "Fantsia", false)], owner);
+    expect(packs?.map((p) => p.key)).toEqual(["opt-gulab", "opt-fruti-garden", "opt-fantsia"]);
+    const { user } = await createUserWithWallet({ balancePaise: 500_000 });
+    await expect(addToCart(user.id, sp.id, 1, "opt-fantsia")).rejects.toThrow();
+    await addToCart(user.id, sp.id, 2, "opt-fruti-garden");
+    const { orders } = await checkout({ userId: user.id, addressId: await deliveryAddressId(user.id), requestId: `opt-${user.id}` });
+    const [item] = await db.select().from(orderItems).where(eq(orderItems.orderId, orders[0].id));
+    expect(item).toMatchObject({ productNameSnapshot: "Daily Use Agarbatti 500g (Fruti Garden)", unitPricePaise: 15000 });
+  });
+
+  it("shows each pack's own photo when the shop chose one (owner 24-Dec-2026)", async () => {
+    const owner = await createUser({ role: "SHOP_OWNER" });
+    const shop = await createShop(owner.id, { shopType: "GENERAL_TRADING", latitude: 0, longitude: 0 });
+    const category = await createCategory({ department: "GENERAL_TRADING", name: "Puja" });
+    const camphor = await createProduct(category.id, { name: "Bappa Morya Camphor" });
+    const sp = await createShopProduct(shop.id, camphor.id);
+    // The catalogue product's photo, then the listing's own: pouch first (primary), jar second.
+    await db.insert(productImages).values([
+      { productId: camphor.id, shopProductId: null, url: "https://img.test/catalogue.jpg", isPrimary: true },
+      { productId: camphor.id, shopProductId: sp.id, url: "https://img.test/pouch.jpg", isPrimary: true, sortOrder: 0 },
+      { productId: camphor.id, shopProductId: sp.id, url: "https://img.test/jar.jpg", sortOrder: 1 },
+    ]);
+    await expect(setListingPacks(shop.id, sp.id, [{ grams: 100, pricePaise: 5000, inStock: true, photo: 11 }], owner)).rejects.toThrow(/photo/);
+    const packs = await setListingPacks(shop.id, sp.id, [
+      { grams: 100, pricePaise: 5000, inStock: true, photo: 1 },
+      { grams: 500, pricePaise: 130000, inStock: true, photo: 2 },
+      { grams: 1000, pricePaise: 250000, inStock: true, photo: 5 },
+    ], owner);
+    expect(packs?.map((p) => p.photo)).toEqual([1, 2, 5]);
+    const [row] = await listStorefrontProducts({ shopId: shop.id });
+    expect(row.packOptions?.map((p) => [p.key, p.imageUrl ?? null])).toEqual([
+      ["100g", "https://img.test/pouch.jpg"],
+      ["500g", "https://img.test/jar.jpg"],
+      // No fifth photo: the card keeps the main one.
+      ["1kg", null],
+    ]);
+    // The address is worked out for customers, never stored.
+    const [stored] = await db.select({ packOptions: shopProducts.packOptions }).from(shopProducts).where(eq(shopProducts.id, sp.id));
+    expect(JSON.stringify(stored.packOptions)).not.toContain("img.test");
   });
 
   it("leaves ordinary listings as they were", async () => {
@@ -120,4 +190,14 @@ describe("food pack sizes", () => {
     const cart = await getCart(user.id);
     expect(cart.groups[0].lines[0]).toMatchObject({ productName: "Cow Milk", packKey: "", packLabel: null, lineTotalPaise: 14000 });
   });
+  it("lets an admin (who may upload any shop's products) set another shop's pack prices, but not a stranger", async () => {
+    const { shop, sp } = await sweetShop();
+    const admin = await createUser({ role: "ADMIN" });
+    await setListingPacks(shop.id, sp.id, all3([12500, 25000, 50000]), admin);
+    const [row] = await db.select().from(shopProducts).where(eq(shopProducts.id, sp.id));
+    expect(row.onlinePricePaise).toBe(12500);
+    const stranger = await createUser({ role: "SHOP_OWNER" });
+    await expect(setListingPacks(shop.id, sp.id, all3([1, 2, 3]), stranger)).rejects.toThrow(/belong|own shop/);
+  });
+
 });

@@ -10,18 +10,23 @@
  *    WCAG 1.4.11 asks 3:1), 16 px text (no iOS zoom), a strong focus ring,
  *    a ₹ prefix on prices and an amber fill when a required box is empty;
  *  - nothing is selected at first; the bulk tools show once rows are picked;
+ *  - phones: photo, name and the three boxes on one line, so several products fit a screen
+ *    (docs/seller-dashboard-2026-12); photos, packs and country of origin are in the ⋮ menu;
  *  - pausing sits behind a ⋮ menu and asks first;
  *  - edited rows are marked, a sticky bar says "Save changes (n)" with
  *    Discard, a toast confirms the save, and leaving with unsaved edits asks;
  *  - Enter (the phone keypad's "Next") moves to the next box, row by row.
  */
 import clsx from "clsx";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { SafeImage } from "@/components/safe-image";
 import { postJson } from "@/components/save-changes-bar";
 import { Alert, Badge, Button } from "@/components/ui";
 import { LISTING_STATUS_LABEL, type ListingStatus } from "@/lib/listing-status";
+import { rebaseDrafts, type StockDraft as Draft } from "@/lib/stock-drafts";
 import { stockQuantityProblem } from "@/lib/stock-quantity";
 import type { ListingRow, ListingSaveResult } from "@/server/services/shop-product-setup";
 import { PackEditor } from "./pack-editor";
@@ -29,12 +34,6 @@ import { ResultSummary } from "./result-summary";
 
 const PAGE = 25;
 const SAVE_BATCH = 100;
-
-interface Draft {
-  price: string;
-  stock: string;
-  mrp: string;
-}
 
 type Sort = "list" | "name" | "needs" | "price" | "stock";
 
@@ -86,12 +85,12 @@ export function StockEditor({
   needsHref,
   productsHref,
   mrpOptional = false,
-  foodShop = false,
+  alreadyLive = 0,
 }: {
   /** docs/ux-audit-2026-11 (B): the MRP may be left empty (it goes to the admin MRP queue). */
   mrpOptional?: boolean;
-  /** docs/food-pack-sizes-2026-12: a food shop may sell a product in 250 g / 500 g / 1 kg packs. */
-  foodShop?: boolean;
+  /** QA D-178: items the add step made live at once (not in `rows`), counted in the setup summary. */
+  alreadyLive?: number;
   shopId: string;
   rows: ListingRow[];
   mode: "setup" | "manage";
@@ -111,6 +110,12 @@ export function StockEditor({
     return out;
   }, [rows]);
   const [drafts, setDrafts] = useState(initial);
+  // A refresh brought new figures: untouched boxes follow them, typed values stay.
+  const [draftsBase, setDraftsBase] = useState(initial);
+  if (draftsBase !== initial) {
+    setDraftsBase(initial);
+    setDrafts(rebaseDrafts(drafts, draftsBase, initial, new Set(rows.filter((r) => r.packOptions).map((r) => r.shopProductId))));
+  }
   // Nothing is picked at first: a bulk change only ever touches rows the owner chose.
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const [page, setPage] = useState(0);
@@ -137,7 +142,8 @@ export function StockEditor({
     setDrafts((current) => new Map(current).set(id, { ...(current.get(id) ?? { price: "", stock: "", mrp: "" }), ...patch }));
 
   const isDirty = (id: string) => !sameDraft(draftOf(id), initial.get(id) ?? { price: "", stock: "", mrp: "" });
-  const dirtyIds = rows.filter((r) => isDirty(r.shopProductId)).map((r) => r.shopProductId);
+  // A pack listing is saved with its own "Save packs" button, so it never counts here.
+  const dirtyIds = rows.filter((r) => !r.packOptions && isDirty(r.shopProductId)).map((r) => r.shopProductId);
   const dirtyCount = dirtyIds.length;
   // In setup every row is saved; in My products only the edited ones, so old gaps never block a save.
   // A pack listing is edited in its own pack box (PackEditor), never through these fields.
@@ -451,7 +457,7 @@ export function StockEditor({
   }
 
   if (result && !error) {
-    return <ResultSummary live={result.live} needs={result.needsStockOrPrice} outOfStock={result.outOfStock} needsHref={needsHref} productsHref={productsHref} />;
+    return <ResultSummary live={result.live + (mode === "setup" ? alreadyLive : 0)} needs={result.needsStockOrPrice} outOfStock={result.outOfStock} needsHref={needsHref} productsHref={productsHref} />;
   }
 
   const allOnPage = pageRows.length > 0 && pageRows.every((r) => selected.has(r.shopProductId));
@@ -677,20 +683,20 @@ export function StockEditor({
         </div>
         {pageRows.map((r) => {
           const d = draftOf(r.shopProductId);
-          const edited = isDirty(r.shopProductId);
+          const edited = !r.packOptions && isDirty(r.shopProductId);
           const p = counts(r) ? problems(r, d, mrpOptional) : {};
           const stockLabel = r.kind === "LOOSE" ? `Stock (${r.unit})` : "Stock (packs)";
           return (
             <div
               key={r.shopProductId}
               className={clsx(
-                "relative grid grid-cols-2 gap-3 rounded-2xl border bg-white p-3 lg:grid-cols-[2rem_minmax(0,1fr)_7.5rem_7.5rem_13.5rem_2.75rem] lg:items-start lg:rounded-none lg:border-0 lg:border-l-4",
+                "relative grid grid-cols-3 items-end gap-x-2 gap-y-2.5 rounded-2xl border bg-white p-3 lg:gap-3 lg:grid-cols-[2rem_minmax(0,1fr)_7.5rem_7.5rem_13.5rem_2.75rem] lg:items-start lg:rounded-none lg:border-0 lg:border-l-4",
                 edited ? "border-l-4 border-kesari-600 border-y-slate-300 border-r-slate-300 lg:border-l-kesari-600 lg:bg-kesari-50/40" : "border-slate-300 lg:border-l-transparent",
               )}
               data-testid="stock-row"
               data-edited={edited ? "true" : undefined}
             >
-              <div className="col-span-2 flex items-start gap-3 lg:contents">
+              <div className="col-span-3 flex items-start gap-3 lg:contents">
                 <input
                   type="checkbox"
                   className="mt-1 size-5 shrink-0 accent-kesari-600"
@@ -704,29 +710,19 @@ export function StockEditor({
                     })
                   }
                 />
-                <div className="min-w-0 flex-1 pr-10 lg:pr-0">
+                <div className="flex min-w-0 flex-1 gap-3 pr-10 lg:pr-0">
+                  <Link href={photosHref(r)} tabIndex={-1} aria-hidden className="shrink-0">
+                    <SafeImage src={r.imageUrl} size="thumb" alt="" className="h-14 w-14 rounded-lg border border-slate-200 bg-white object-contain" />
+                  </Link>
+                  <div className="min-w-0 flex-1">
                   <p className="break-words font-semibold leading-snug text-ink-900">{r.name}</p>
                   <p className="mt-0.5 text-sm text-ink-600">
                     <span className="font-medium text-ink-800">{packLine(r)}</span>
                     {[r.brandName, r.code].filter(Boolean).length ? ` · ${[r.brandName, r.code].filter(Boolean).join(" · ")}` : ""}
                   </p>
-                  {mode === "manage" ? (
-                    <p className="mt-0.5 text-xs" data-testid="row-origin">
-                      {r.countryOfOrigin === "India" ? (
-                        <span className="font-semibold text-leaf-700">🇮🇳 Made in India</span>
-                      ) : r.countryOfOrigin ? (
-                        <span className="text-ink-700">Made in {r.countryOfOrigin}</span>
-                      ) : (
-                        <span className="text-ink-500">Country of origin not set</span>
-                      )}{" "}
-                      <button
-                        type="button"
-                        className="font-semibold text-kesari-800 underline"
-                        onClick={() => setOriginFor((v) => (v === r.shopProductId ? null : r.shopProductId))}
-                        aria-label={`Change country of origin of ${r.name}`}
-                      >
-                        {r.countryOfOrigin ? "Change" : "Set"}
-                      </button>
+                  {mode === "manage" && r.countryOfOrigin ? (
+                    <p className="mt-0.5 text-xs text-ink-700" data-testid="row-origin">
+                      {r.countryOfOrigin === "India" ? "🇮🇳 Made in India" : `Made in ${r.countryOfOrigin}`}
                     </p>
                   ) : null}
                   {mode === "manage" && r.inShopPriceDiffers ? (
@@ -766,10 +762,11 @@ export function StockEditor({
                     ) : null}
                   </div>
                   {rowErrors.get(r.shopProductId) ? <p className="mt-1 text-sm font-medium text-red-700">{rowErrors.get(r.shopProductId)}</p> : null}
+                  </div>
                 </div>
               </div>
               {r.packOptions || packEditorFor === r.shopProductId ? (
-                <div className="col-span-2 lg:col-span-3">
+                <div className="col-span-3">
                   <PackEditor
                     shopId={shopId}
                     row={r}
@@ -784,36 +781,24 @@ export function StockEditor({
               ) : null}
               {r.packOptions || packEditorFor === r.shopProductId ? null : (
               <>
-              {foodShop && mode === "manage" ? (
-                <p className="col-span-2 -mb-1 lg:col-span-3 lg:order-last">
-                  <button
-                    type="button"
-                    className="text-xs font-semibold text-kesari-800 underline"
-                    data-testid="sell-in-packs"
-                    onClick={() => setPackEditorFor(r.shopProductId)}
-                  >
-                    Sell in 250 g / 500 g / 1 kg packs
-                  </button>
-                </p>
-              ) : null}
-              {field(r, "mrp", "MRP (₹)", { message: p.mrp, rupee: true, placeholder: "Enter MRP", required: r.kind === "PACKAGED", visibleLabel: "MRP" })}
-              {field(r, "price", "Selling price (₹)", { message: p.price, rupee: true, placeholder: "Enter price", required: true, visibleLabel: "Selling price" })}
-              <div className="col-span-2 lg:col-span-1">
+              {field(r, "mrp", "MRP (₹)", { message: p.mrp, rupee: true, placeholder: "Add", required: r.kind === "PACKAGED", visibleLabel: "MRP" })}
+              {field(r, "price", "Selling price (₹)", { message: p.price, rupee: true, placeholder: "Add", required: true, visibleLabel: "Selling price" })}
+              <div>
                 <div className="flex items-end gap-1.5">
                   <button
                     type="button"
-                    className="grid h-12 w-12 shrink-0 place-items-center rounded-lg border-[1.5px] border-slate-500 bg-white text-xl font-bold text-ink-900 hover:bg-slate-100 focus:outline-none focus:ring-4 focus:ring-kesari-300/70"
+                    className="hidden h-12 w-12 shrink-0 place-items-center rounded-lg border-[1.5px] border-slate-500 bg-white text-xl sm:grid font-bold text-ink-900 hover:bg-slate-100 focus:outline-none focus:ring-4 focus:ring-kesari-300/70"
                     aria-label={`One less ${r.name}`}
                     onClick={() => step(r, -1)}
                   >
                     −
                   </button>
                   <div className="min-w-0 flex-1">
-                    {field(r, "stock", "Stock", { message: p.stock, placeholder: "Enter stock", required: r.status === "NEEDS_STOCK", visibleLabel: stockLabel })}
+                    {field(r, "stock", "Stock", { message: p.stock, placeholder: "Add", required: r.status === "NEEDS_STOCK", visibleLabel: stockLabel })}
                   </div>
                   <button
                     type="button"
-                    className="grid h-12 w-12 shrink-0 place-items-center rounded-lg border-[1.5px] border-slate-500 bg-white text-xl font-bold text-ink-900 hover:bg-slate-100 focus:outline-none focus:ring-4 focus:ring-kesari-300/70"
+                    className="hidden h-12 w-12 shrink-0 place-items-center rounded-lg border-[1.5px] border-slate-500 bg-white text-xl sm:grid font-bold text-ink-900 hover:bg-slate-100 focus:outline-none focus:ring-4 focus:ring-kesari-300/70"
                     aria-label={`One more ${r.name}`}
                     onClick={() => step(r, 1)}
                   >
@@ -839,7 +824,20 @@ export function StockEditor({
                     setMenuFor(null);
                   }}
                   onSet={(paused) => setPaused(r, paused)}
-                  className="absolute right-1.5 top-1.5 lg:static"
+                  photosHref={photosHref(r)}
+                  onOrigin={() => {
+                    setMenuFor(null);
+                    setOriginFor(r.shopProductId);
+                  }}
+                  onPacks={
+                    !r.packOptions
+                      ? () => {
+                          setMenuFor(null);
+                          setPackEditorFor(r.shopProductId);
+                        }
+                      : undefined
+                  }
+                  className="absolute right-1.5 top-1.5 lg:relative lg:right-0 lg:top-0"
                 />
               ) : (
                 <span className="hidden lg:block" />
@@ -871,7 +869,8 @@ export function StockEditor({
       ) : null}
 
       <div
-        className="sticky bottom-[var(--gk-bottom-nav,0px)] z-20 -mx-4 flex flex-wrap items-center gap-2 border-t border-slate-300 bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(0,0,0,0.06)] sm:mx-0 sm:rounded-xl sm:border lg:pb-3"
+        className="sticky bottom-[var(--gk-bottom-nav,0px)] z-20 -mx-4 flex flex-wrap items-center gap-2 border-t border-slate-300 bg-white p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgba(0,0,0,0.06)] sm:mx-0 sm:rounded-xl sm:border lg:pb-3 data-idle:max-lg:sr-only"
+        data-idle={mode === "manage" && dirtyCount === 0 ? "" : undefined}
         data-testid="stock-save-bar"
       >
         {mode === "setup" ? (
@@ -885,7 +884,7 @@ export function StockEditor({
           </>
         ) : (
           <>
-            <p className="min-w-[7.5rem] flex-1 text-sm text-ink-700" aria-live="polite">
+            <p className="min-w-0 flex-1 text-sm text-ink-700" aria-live="polite">
               {dirtyCount > 0 ? (
                 <>
                   <span className="font-bold text-kesari-800">{dirtyCount}</span> unsaved {dirtyCount === 1 ? "change" : "changes"}
@@ -920,7 +919,10 @@ export function StockEditor({
   );
 }
 
-/** ⋮ menu per row: Pause selling asks first; Resume is one tap. */
+const photosHref = (row: Pick<ListingRow, "shopProductId">) => `/shop/products/${row.shopProductId}/media`;
+const MENU_ITEM = "flex min-h-11 w-full items-center rounded-lg px-3 text-left text-sm font-semibold text-ink-900 hover:bg-slate-100";
+
+/** ⋮ menu per row: photos, packs, origin; Pause selling asks first; Resume is one tap. */
 function RowMenu({
   row,
   open,
@@ -930,6 +932,9 @@ function RowMenu({
   onAskPause,
   onCancel,
   onSet,
+  photosHref,
+  onOrigin,
+  onPacks,
   className,
 }: {
   row: ListingRow;
@@ -940,10 +945,14 @@ function RowMenu({
   onAskPause: () => void;
   onCancel: () => void;
   onSet: (paused: boolean) => void;
+  photosHref: string;
+  onOrigin: () => void;
+  /** Only for a food shop's product that is not sold in packs yet. */
+  onPacks?: () => void;
   className?: string;
 }) {
   return (
-    <div className={clsx("relative shrink-0", className)}>
+    <div className={clsx("shrink-0", className)}>
       <button
         type="button"
         className="grid h-11 w-11 place-items-center rounded-lg text-xl font-bold text-ink-700 hover:bg-slate-100 focus:outline-none focus:ring-4 focus:ring-kesari-300/70"
@@ -956,6 +965,24 @@ function RowMenu({
       </button>
       {open ? (
         <div role="menu" className="absolute right-0 top-full z-30 mt-1 w-64 rounded-xl border border-slate-300 bg-white p-2 text-left shadow-xl">
+          {confirming ? null : (
+            <>
+              <Link href={photosHref} role="menuitem" className={MENU_ITEM}>
+                Photos and description
+              </Link>
+              <Link href={`/products/${row.productId}`} target="_blank" role="menuitem" className={MENU_ITEM}>
+                See it as a customer
+              </Link>
+              {onPacks ? (
+                <button type="button" role="menuitem" className={MENU_ITEM} onClick={onPacks} data-testid="sell-in-packs">
+                  Sell in 250 g / 500 g / 1 kg packs
+                </button>
+              ) : null}
+              <button type="button" role="menuitem" className={MENU_ITEM} onClick={onOrigin} aria-label={`Change country of origin of ${row.name}`}>
+                Country of origin
+              </button>
+            </>
+          )}
           {row.ownerPaused ? (
             <button type="button" role="menuitem" disabled={busy} className="flex min-h-11 w-full items-center rounded-lg px-3 text-sm font-semibold text-leaf-700 hover:bg-slate-100" onClick={() => onSet(false)}>
               Resume selling

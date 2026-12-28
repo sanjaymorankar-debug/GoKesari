@@ -65,6 +65,32 @@ export const RULES = {
       minOrderPaise: 1_000_000,
     },
   },
+  /**
+   * docs/play-store-2026-12: one fixed sign-in code for the Google Play (or App Store) reviewer, who cannot read the
+   * e-mailed code. Only for `email`, only while `enabled` and (when set) up to the end of `until` (IST). The account
+   * is an ordinary customer; the code still goes through login_otps (expiry, attempts, limits, audit) and no e-mail is
+   * sent. Its sign-in is never asked for a second factor. Switch it off once the store has approved the app.
+   */
+  storeReviewLogin: {
+    description:
+      "App store reviewer sign-in (docs/play-store-2026-12): while enabled, `email` signs in with the fixed `code` instead of an e-mailed one " +
+      "(same length as otp.length, normally 6 digits), up to the end of `until` (YYYY-MM-DD, IST; empty = no end date). " +
+      "For the Google Play / App Store reviewer only; the account is an ordinary customer. Every use is in the audit log. Switch off after approval.",
+    schema: z
+      .object({
+        enabled: z.boolean(),
+        email: z.string().trim().toLowerCase().email().max(254),
+        code: z.string().regex(/^(\d{4,8})?$/, "4–8 digits, the same length as the normal sign-in code."),
+        until: z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/, "A date as YYYY-MM-DD, or empty."),
+      })
+      .refine((v) => !v.enabled || v.code.length > 0, { message: "Set the code before switching this on.", path: ["code"] }),
+    defaults: {
+      enabled: false,
+      email: "playreview@gokesari.com",
+      code: "",
+      until: "",
+    },
+  },
   dispatch: {
     description:
       "Finding a rider: offer lifetime, retry cadence and limits, and when the search stops.",
@@ -641,7 +667,7 @@ export const RULES = {
       dispatchLeadMinutes: int(0, 240),
     }),
     defaults: {
-      enabled: false,
+      enabled: true,
       slotMinutes: 120,
       daysAhead: 3,
       cutoffMinutes: 60,
@@ -741,9 +767,21 @@ export const RULES = {
       /**
        * Who checks FSSAI licences. "cashfree": Cashfree Verification (needs CASHFREE_VERIFICATION_CLIENT_ID and
        * _CLIENT_SECRET; until they are set FSSAI goes to manual review). "kyc_provider": KYC_PROVIDER's vendor,
-       * which for Sandbox.co.in means manual review.
+       * which for Sandbox.co.in means manual review. "off" (owner, 23-Dec-2026: FSSAI on hold until an admin
+       * starts it): no vendor is asked; a submitted FSSAI goes straight to an admin's review queue (manual
+       * review, fssai_check_on_hold) and the periodic FSSAI re-check is skipped. gokesari.com starts "off"
+       * (migration 0262). "gridlines": Gridlines for FSSAI only (needs GRIDLINES_API_KEY), whatever KYC_PROVIDER is.
+       * Admins switch it on or off, and choose the vendor, on Admin → Seller verification.
        */
-      fssaiProvider: z.enum(["cashfree", "kyc_provider"]),
+      fssaiProvider: z.enum(["cashfree", "gridlines", "kyc_provider", "off"]),
+      /**
+       * Documents besides FSSAI that Cashfree Secure ID checks instead of KYC_PROVIDER's vendor (Sandbox.co.in)
+       * (owner, 12-Dec-2026: move KYC to Cashfree). Each needs that check activated on the Cashfree account and the
+       * Cashfree Verification keys set; without the keys the document waits for an admin (pending,
+       * config_not_configured), never Sandbox. Owner 23-Dec-2026: "all checks to Cashfree", so the default is all
+       * three. [] = all Sandbox.
+       */
+      cashfreeDocTypes: z.array(z.enum(["PAN", "GSTIN", "UDYAM"])).max(3),
       /** Cashfree gives no FSSAI expiry date: re-check a verified licence this often so a lapse shows up. */
       fssaiRecheckDays: int(1, 365),
       /** Warn the seller this many days before an FSSAI or Shop Act document expires. */
@@ -778,6 +816,7 @@ export const RULES = {
       consistencyAutoApprove: 80,
       gstRecheckDays: 30,
       fssaiProvider: "cashfree",
+      cashfreeDocTypes: ["PAN", "GSTIN", "UDYAM"],
       fssaiRecheckDays: 7,
       expiryWarningDays: 30,
       pendingRetryMinutes: 15,
@@ -800,11 +839,11 @@ export const RULES = {
   },
   shopContact: {
     description:
-      "Shop phone numbers shown to customers (C1). SHOP_CONTACT: customers see only the contact phone and WhatsApp number the shopkeeper entered for the shop (My shop → details); with neither entered they see GoKesari customer care instead. The registration phone and the owner's login number are never shown. REGISTERED_PHONE: the original behaviour — the registration phone is shown as the shop's customer care number.",
+      "Shop phone numbers shown to customers (C1). CONTACT_OR_REGISTERED (default, owner 26-Dec-2026): the contact phone the shopkeeper entered for the shop (My shop → details), and for a shop without one the mobile it was registered with. SHOP_CONTACT: only the contact phone and WhatsApp number the shopkeeper entered; with neither entered customers see GoKesari customer care instead, and the registration phone is never shown. REGISTERED_PHONE: the original behaviour — the registration phone is always shown as the shop's customer care number.",
     schema: z.object({
-      customerVisible: z.enum(["SHOP_CONTACT", "REGISTERED_PHONE"]),
+      customerVisible: z.enum(["SHOP_CONTACT", "CONTACT_OR_REGISTERED", "REGISTERED_PHONE"]),
     }),
-    defaults: { customerVisible: "SHOP_CONTACT" },
+    defaults: { customerVisible: "CONTACT_OR_REGISTERED" },
   },
   societyRiders: {
     description:
@@ -899,6 +938,20 @@ export const RULES = {
       required: z.boolean(),
     }),
     defaults: { maxAttempts: 5, resendCooldownSeconds: 60, maxResends: 3, required: true },
+  },
+  deliveryFees: {
+    description:
+      "Delivery groups + platform fee (docs/delivery-groups-2026-12). When enabled, a NEW order's customer delivery fee is the flat fee of the shop's delivery group (Admin → Delivery groups; pickup 0) and every order carries the customer's platform fee: platformFeePaise flat (owner 23-Dec-2026, second brief: ₹5 to every customer; GoKesari revenue, never shared). platformFeeBp, when above 0, makes it the higher of the two (0 by default). The shop's platform charge is its commission (2% of the items, Admin → Commission), never shown to the customer. Delivery groups with a shop share (Admin → Delivery groups): below the small-order limit the customer pays the trip's actual cost; above it the shop pays the trip up to its % of the items (grocery 5%, food 15%) and the customer the rest. The customer's quote is locked for quoteLockMinutes. When the shop chooses GoKesari delivery it pays max(0, actual delivery cost − customer fee) from its settlement (online) or wallet (COD); a shop whose wallet cannot cover the share cannot choose it. Commission stays on item value only. Orders placed before this is enabled are never recalculated. recoverDeliveryGst: the GST GoKesari owes on the customer's delivery fee (feature flags billing_v2 and delivery_9_5; rate under Admin → Statutory, GST_S95_LOCAL_DELIVERY) is paid by the shop on top of its share; on a small order, where the customer pays the actual cost, it is added to the customer's price. Keep it off until the CA confirms. shopDailyEmail: every morning each shop owner with delivered orders the day before gets one e-mail (order, value, delivery collected / paid, platform charge, amount to receive); none on a day without orders. Off by default. refundOwnDelivery (owner, 23-Dec-2026): when the shop delivers the order itself, the delivery charges the customer paid (only those; not the platform fee) are refunded to the customer automatically at delivery and taken from the shop's payout; the cart says so next to the delivery charges. On by default.",
+    schema: z.object({
+      enabled: z.boolean(),
+      platformFeePaise: int(0, 100_000),
+      platformFeeBp: int(0, 2_000).default(0),
+      quoteLockMinutes: int(1, 120),
+      recoverDeliveryGst: z.boolean().default(false),
+      shopDailyEmail: z.boolean().default(false),
+      refundOwnDelivery: z.boolean().default(true),
+    }),
+    defaults: { enabled: false, platformFeePaise: 500, platformFeeBp: 0, quoteLockMinutes: 15, recoverDeliveryGst: false, shopDailyEmail: false, refundOwnDelivery: true },
   },
   shopWallet: {
     description:
@@ -1223,6 +1276,50 @@ export const RULES = {
       sandboxAutoWebhook: z.boolean(),
     }),
     defaults: { enabled: false, provider: "SANDBOX", mode: "IMPS", maxRetries: 3, retryBackoffMinutes: 60, sandboxAutoWebhook: true },
+  },
+  dealerBankRun: {
+    description:
+      "Dealer commission paid from GoKesari's own SBI account by a payment file (owner, 20-Dec-2026; docs/dealer-sbi-payout-2026-12; Admin → Dealers → Commission → Pay through SBI). On: the month is closed on closeDay (the 1st) instead of the payout day; the payout day stays the day dealers are paid (the 5th). The commission report is e-mailed to notifyEmails after the close, with reminders from two days before the payout day until every payout is settled. An admin approves the payouts and makes the payment file; SBI's authoriser releases it at the bank; the bank's result file (or each UTR by hand) marks the payouts paid. Use it with dealerAutoPayout off. fileFormat / delimiter / headerRow / columns: the layout SBI gives for its file upload — fields srNo, payeeName, accountNumber, ifsc, amount, paymentType, payDate, debitAccount, reference, narration, blank, each with its heading. sameBankType / otherBankType: what paymentType prints for an SBI account and for any other bank. separateSbiFile: SBI accounts and other banks in two files.",
+    schema: z.object({
+      enabled: z.boolean(),
+      closeDay: int(1, 28),
+      notifyEmails: z.array(z.string().email()).max(10),
+      debitAccountNumber: z.string().trim().regex(/^\d{0,20}$/),
+      fileFormat: z.enum(["XLSX", "CSV", "TXT"]),
+      delimiter: z.enum([",", "|", "#", ";", "~", "\t"]),
+      headerRow: z.boolean(),
+      separateSbiFile: z.boolean(),
+      sameBankType: z.string().trim().max(20),
+      otherBankType: z.string().trim().max(20),
+      columns: z
+        .array(z.object({ field: z.enum(["srNo", "payeeName", "accountNumber", "ifsc", "amount", "paymentType", "payDate", "debitAccount", "reference", "narration", "blank"]), heading: z.string().trim().max(60) }))
+        .min(3)
+        .max(30),
+    }),
+    defaults: {
+      enabled: false,
+      closeDay: 1,
+      notifyEmails: ["ceo@gokesari.com"],
+      debitAccountNumber: "",
+      fileFormat: "XLSX",
+      delimiter: ",",
+      headerRow: true,
+      separateSbiFile: false,
+      sameBankType: "SBI",
+      otherBankType: "NEFT",
+      // A readable general layout until SBI gives its own template.
+      columns: [
+        { field: "srNo", heading: "Sr No" },
+        { field: "payeeName", heading: "Beneficiary Name" },
+        { field: "accountNumber", heading: "Beneficiary Account No" },
+        { field: "ifsc", heading: "IFSC" },
+        { field: "amount", heading: "Amount" },
+        { field: "paymentType", heading: "Payment Type" },
+        { field: "payDate", heading: "Payment Date" },
+        { field: "reference", heading: "Reference" },
+        { field: "narration", heading: "Narration" },
+      ],
+    },
   },
   shopReferrals: {
     description:
@@ -2341,15 +2438,15 @@ export const RULES = {
   /* >>> gig worker flow (docs/gig-worker-2026-10) */
   riderVerification: {
     description:
-      "Delivery partner verification (gig worker flow, docs/gig-worker-2026-10). gateAvailability — on: a partner can switch to Active or Ready only once their PAN and Aadhaar are Verified and, with requirePoliceVerification, their police verification form and, with requireCharacterCertificate, their character certificate are Approved (owner, 01-Dec-2026: both off — a partner may upload them but they are not needed; turn either on to require it again), unless an admin overrides it for that partner; off: approved partners go online as before. maxDocumentBytes — largest police verification form or character certificate (PDF, JPG or PNG). aadhaarOtpMaxAttempts — wrong Aadhaar OTPs before the partner must ask for a new one (legacy OTP method only). aadhaarMethod — \"digilocker\": the partner shares their Aadhaar from DigiLocker (signs in there with an Aadhaar OTP); \"okyc_legacy\": the old OTP check (offline e-KYC), which Sandbox.co.in has discontinued — keep it only for a vendor that still offers it. Checks already Verified stay valid either way. digilockerProvider — \"kyc_provider\": DigiLocker through KYC_PROVIDER (Sandbox.co.in; Gridlines has none, so the check waits for an admin); \"mock\": a local fake DigiLocker page with Approve / Deny / Expire buttons, for test.gokesari.com and local work (refused on gokesari.com).",
+      "Delivery partner verification (gig worker flow, docs/gig-worker-2026-10). gateAvailability — on: a partner can switch to Active or Ready only once their PAN and Aadhaar are Verified and, with requirePoliceVerification, their police verification form and, with requireCharacterCertificate, their character certificate are Approved (owner, 01-Dec-2026: both off — a partner may upload them but they are not needed; turn either on to require it again), unless an admin overrides it for that partner; off: approved partners go online as before. maxDocumentBytes — largest police verification form or character certificate (PDF, JPG or PNG). aadhaarOtpMaxAttempts — wrong Aadhaar OTPs before the partner must ask for a new one (legacy OTP method only). aadhaarMethod — \"off\" (owner, 23-Dec-2026: Aadhaar verification disabled for now; gokesari.com starts here, migration 0262): no Aadhaar check is offered or needed, KYC is complete with the PAN alone, and Aadhaar checks already Verified stay on file; \"digilocker\": the partner shares their Aadhaar from DigiLocker (signs in there with an Aadhaar OTP); \"okyc_legacy\": the old OTP check (offline e-KYC), which Sandbox.co.in has discontinued — keep it only for a vendor that still offers it. Checks already Verified stay valid either way. digilockerProvider — \"cashfree\" (default, owner 23-Dec-2026: KYC through Cashfree only): DigiLocker through Cashfree's DigiLocker API with the Cashfree Verification keys (no keys, or DigiLocker not activated on the Cashfree account: the check waits for an admin); \"kyc_provider\": DigiLocker through KYC_PROVIDER (Sandbox.co.in; Gridlines has none, so the check waits for an admin); \"mock\": a local fake DigiLocker page with Approve / Deny / Expire buttons, for test.gokesari.com and local work (refused on gokesari.com).",
     schema: z.object({
       gateAvailability: z.boolean(),
       requirePoliceVerification: z.boolean(),
       requireCharacterCertificate: z.boolean(),
       maxDocumentBytes: int(100_000, 20_000_000),
       aadhaarOtpMaxAttempts: int(1, 10),
-      aadhaarMethod: z.enum(["digilocker", "okyc_legacy"]),
-      digilockerProvider: z.enum(["kyc_provider", "mock"]),
+      aadhaarMethod: z.enum(["digilocker", "okyc_legacy", "off"]),
+      digilockerProvider: z.enum(["cashfree", "kyc_provider", "mock"]),
     }),
     defaults: {
       gateAvailability: true,
@@ -2358,24 +2455,24 @@ export const RULES = {
       maxDocumentBytes: 5_000_000,
       aadhaarOtpMaxAttempts: 3,
       aadhaarMethod: "digilocker",
-      digilockerProvider: "kyc_provider",
+      digilockerProvider: "cashfree",
     },
   },
   /* >>> identity verification (docs/identity-verification-2026-11) */
   identityVerification: {
     description:
-      "One-time identity verification of customers and shop owners, used only while its switch is on (Admin → Identity verification: identity_verification_customers_enabled for customers, identity_verification_shop_owners_enabled for shop owners). LEGAL ADVICE IS PENDING: Aadhaar may be used only voluntarily and only through a licensed KYC provider (GoKesari has no UIDAI licence) — confirm the wording, the retention period and the gates with a lawyer before turning either switch on at gokesari.com. allowedMethods — \"aadhaar_or_alternative\" (default): Aadhaar by DigiLocker is offered first and PAN is always offered instead; \"aadhaar_only\": only Aadhaar by DigiLocker (the voluntary-use requirement makes this risky; keep the default unless a lawyer says otherwise). sellerGraceDays — days an existing shop owner has, from when they are first asked, before their shops stop accepting new orders (orders already taken are unaffected). nameMatchThreshold — 0–100: at or above it the verified name counts as the account's (customers) or the shop owner's / registered name (shop owners); below it the check waits for an admin in Admin → Identity verification. provider — \"kyc_provider\": KYC_PROVIDER's adapter (Sandbox.co.in: DigiLocker Aadhaar and PAN); \"mock\": a local fake DigiLocker page and fake PAN answers, refused on gokesari.com. Off production (test.gokesari.com, local work) the mock is always used, whatever this says, so no real Aadhaar is ever checked there.",
+      "One-time identity verification of customers and shop owners, used only while its switch is on (Admin → Identity verification: identity_verification_customers_enabled for customers, identity_verification_shop_owners_enabled for shop owners). LEGAL ADVICE IS PENDING: Aadhaar may be used only voluntarily and only through a licensed KYC provider (GoKesari has no UIDAI licence) — confirm the wording, the retention period and the gates with a lawyer before turning either switch on at gokesari.com. allowedMethods — \"aadhaar_or_alternative\" (default): Aadhaar by DigiLocker is offered first and PAN is always offered instead; \"aadhaar_only\": only Aadhaar by DigiLocker (the voluntary-use requirement makes this risky; keep the default unless a lawyer says otherwise). sellerGraceDays — days an existing shop owner has, from when they are first asked, before their shops stop accepting new orders (orders already taken are unaffected). nameMatchThreshold — 0–100: at or above it the verified name counts as the account's (customers) or the shop owner's / registered name (shop owners); below it the check waits for an admin in Admin → Identity verification. provider — \"cashfree\" (default, owner 23-Dec-2026: all checks to Cashfree): Cashfree's DigiLocker Aadhaar and Cashfree PAN; \"kyc_provider\": KYC_PROVIDER's adapter (Sandbox.co.in: DigiLocker Aadhaar and PAN); \"mock\": a local fake DigiLocker page and fake PAN answers, refused on gokesari.com. Off production (test.gokesari.com, local work) the mock is always used, whatever this says, so no real Aadhaar is ever checked there.",
     schema: z.object({
       allowedMethods: z.enum(["aadhaar_or_alternative", "aadhaar_only"]),
       sellerGraceDays: int(0, 365),
       nameMatchThreshold: int(50, 100),
-      provider: z.enum(["kyc_provider", "mock"]),
+      provider: z.enum(["cashfree", "kyc_provider", "mock"]),
     }),
     defaults: {
       allowedMethods: "aadhaar_or_alternative",
       sellerGraceDays: 30,
       nameMatchThreshold: 80,
-      provider: "kyc_provider",
+      provider: "cashfree",
     },
   },
   /* <<< identity verification */

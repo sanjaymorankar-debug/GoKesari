@@ -109,7 +109,7 @@ export function ProductTiles({ lang, items, signedIn, testId }: { lang: Lang; it
                   disabled={busy !== null}
                   data-testid="product-tile-add"
                   className={clsx(
-                    "h-10 min-w-16 shrink-0 rounded-xl border-2 px-3 text-sm font-bold disabled:opacity-60",
+                    "h-11 min-w-16 shrink-0 rounded-xl border-2 px-3 text-sm font-bold disabled:opacity-60",
                     isAdded ? "border-leaf-600 bg-leaf-50 text-leaf-700" : "border-kesari-700 bg-white text-kesari-800 hover:bg-kesari-50",
                   )}
                 >
@@ -120,7 +120,7 @@ export function ProductTiles({ lang, items, signedIn, testId }: { lang: Lang; it
                 <Link
                   href={`/search/compare?product=${encodeURIComponent(item.productId)}`}
                   data-testid="compare-n-prices"
-                  className="mt-2 inline-flex min-h-9 items-center gap-1 self-start rounded-full bg-indigo-50 px-2.5 text-xs font-bold text-indigo-800 hover:bg-indigo-100"
+                  className="mt-2 inline-flex min-h-11 items-center gap-1 self-start rounded-full bg-indigo-50 px-2.5 text-xs font-bold text-indigo-800 hover:bg-indigo-100"
                 >
                   <Icon name="scale" size={16} />
                   {fill(tr(HOME.comparePricesN, lang), { n: item.compareCount })}

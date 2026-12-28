@@ -15,9 +15,19 @@
 #     scripts/prod-db/staging-gate.sh whether this PR may touch production:
 #     label staging-verified, no label not-for-production, and the queue's
 #     commit status staging-queue/verified on exactly the PR's head commit.
-#     Until then the check is red and production is not touched. It runs
-#     again on every label change (the queue's staging-verified starts it) and
-#     on new commits (which need staging again). Old-flow release PRs (head
+#     Until then production is not touched and the check WAITS (18-Dec-2026,
+#     owner: the red check sent a "Run failed" e-mail on every push, ~70 in two
+#     days): the job "gate" (scripts/prod-db/gate-decision.sh) answers "wait",
+#     the prod-db job is skipped under another name, and the required check
+#     prod-db stays missing ("Expected — waiting for status to be reported"),
+#     which blocks the merge just as red did, with no failure and no e-mail.
+#     A skipped job keeps its name expression as raw text (tested 18-Dec), so
+#     a skipped run can never be taken for a green "prod-db". If the commit
+#     already has a green prod-db (verified, then not-for-production or the
+#     label removed) or the gate cannot tell, the job runs and fails red as
+#     before. It runs again on every label change (the queue's
+#     staging-verified starts it) and on new commits (which need staging
+#     again). Old-flow release PRs (head
 #     staging or release/*) skip the gate. A PR's new migrations must also be
 #     newer than production's newest (newer-than-prod.sh), or the migrator
 #     would skip them.
@@ -92,19 +102,22 @@ on:
   push:
     branches: [main]
 
-# One production run at a time; a queued run waits rather than cancelling one mid-migration.
-# A PR run that the gate will stop (no staging-verified, or not-for-production)
-# gets a group of its own: it touches nothing, and in the shared group it
-# would cancel a waiting run that may migrate.
-concurrency:
-  group: ${{ (github.event_name == 'pull_request_target' && github.event.pull_request.head.ref != 'staging' && !startsWith(github.event.pull_request.head.ref, 'release/') && (!contains(github.event.pull_request.labels.*.name, 'staging-verified') || contains(github.event.pull_request.labels.*.name, 'not-for-production'))) && format('prod-db-gate-{0}', github.run_id) || 'prod-db' }}
-  cancel-in-progress: false
+# One production run at a time: see the job production-database below. Its
+# concurrency group is "prod-db" for every run that gets past the gate, decided
+# when the job starts, not from the labels in the event that started the run.
+# (Until 20-Dec-2026 the group was decided here, from the event's labels. When the
+# queue verified a PR it removed staging-testing and added staging-verified one
+# second apart: the first event, without staging-verified, got a group of its own,
+# yet its gate read the PR as verified by then, so two runs connected to the
+# database server with the one WireGuard peer gh-prod-db at once and the second
+# failed "No WireGuard handshake" (#885 18-Dec, #898 19-Dec).)
 
 permissions:
   contents: read
   pull-requests: read # staging-gate.sh: the PR's labels
   statuses: read      # staging-gate.sh: the queue's staging-queue/verified status
   issues: read        # staging-gate.sh: its fallback marker in the PR comments
+  checks: read        # gate-decision.sh: is there already a green prod-db on this commit?
 
 # bash with pipefail, so "migrate | tee" fails when the migration fails.
 defaults:
@@ -112,11 +125,46 @@ defaults:
     shell: bash
 
 jobs:
-  prod-db:
+  gate:
+    # PR into main only: go, wait (no red check, no e-mail) or block.
+    # No secrets, no environment; it never fails (any error answers "block").
+    name: Waiting for staging?
+    if: github.ref == 'refs/heads/main' && github.event_name == 'pull_request_target'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      decision: ${{ steps.decide.outputs.decision }}
+    steps:
+      - name: Check out this workflow's scripts (main)
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          path: tools
+          persist-credentials: false
+      - name: Decide
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: tools/scripts/prod-db/gate-decision.sh || echo "decision=block" >> "$GITHUB_OUTPUT"
+
+  production-database:
+    needs: gate
+    # The required check is named "prod-db" (ruleset "main: production database
+    # migrated before merge"), so this name must stay exactly that when the job
+    # runs. When the gate says "wait" the job is skipped, and GitHub then shows
+    # this expression as raw text (tested 18-Dec-2026): never "prod-db", so the
+    # required check stays missing and main refuses the merge.
+    name: ${{ needs.gate.outputs.decision == 'wait' && 'waiting for staging' || 'prod-db' }}
     # Only the reviewed copy of this file on main may run against production
     # (pull_request_target runs main's copy, with github.ref = refs/heads/main).
     # PRs: only from this repository, by someone with write access, not drafts.
+    # !cancelled(): runs when gate is skipped (push, by hand) or broke (its own
+    # gate step below then decides, red as before).
     if: >-
+      !cancelled() && needs.gate.outputs.decision != 'wait' &&
       github.ref == 'refs/heads/main' && (
         github.event_name != 'pull_request_target' || (
           github.event.pull_request.head.repo.full_name == github.repository &&
@@ -130,6 +178,13 @@ jobs:
     # earlier runs found PROD_DATABASE_URL — and later PROD_DATABASE_HOST /
     # PROD_DATABASE_NAME — empty. Repository-level values stay visible too.
     environment: production
+    # One run at a time on production and on the WireGuard peer gh-prod-db, which
+    # takes one connection at a time. A run waiting for the gate never gets here,
+    # so it cannot stand in this queue. A second run that waits here finds the
+    # first one's migrations applied and passes in seconds ("Nothing to do").
+    concurrency:
+      group: prod-db
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     # The production URL is passed only to the steps that need it (never to npm).
@@ -238,7 +293,11 @@ jobs:
       - name: The PR's new migrations are newer than production's
         # The migrator silently skips a migration older than the newest one
         # recorded; PRs now reach main in any order (newer-than-prod.sh).
+        # One that production already ran, the same file, passes: the PR's
+        # second run of this workflow finds what the first applied.
         if: github.event_name == 'pull_request_target'
+        env:
+          PROD_DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
         run: tools/scripts/prod-db/newer-than-prod.sh tools/drizzle/meta/_journal.json release/drizzle/meta/_journal.json
 
       - name: Nothing to migrate

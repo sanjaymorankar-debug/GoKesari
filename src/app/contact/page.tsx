@@ -3,8 +3,14 @@ import Link from "next/link";
 import { Card, PageHeader } from "@/components/ui";
 import { LEGAL_ENTITY } from "@/lib/legal-docs";
 import { getGrievanceOfficer } from "@/server/aftercare/grievance-officer";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "Contact Us" };
+export const metadata = pageMeta({
+  path: "/contact",
+  title: "Contact Us",
+  description:
+    "How to reach GoKesari: customer care e-mail, registered address, and the Grievance Officer's contact details.",
+});
 // batch-2026-10 WS-C: the Grievance Officer is an admin setting (rule grievanceOfficer), read per request.
 export const dynamic = "force-dynamic";
 

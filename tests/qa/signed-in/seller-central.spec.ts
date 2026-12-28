@@ -87,12 +87,11 @@ qa("TC-UX-007", "Seller Central frame: top bar (status pill, View my store, EN /
       seen.push(`${group} → ${path}`);
     }
 
-    // 1024 px is still the wide layout: dashboard, no tile board.
+    // 1024 px is still the wide layout: dashboard with the sidebar.
     await page.setViewportSize({ width: 1024, height: 800 });
     await page.goto("/shop");
     await expect(page.getByTestId("seller-home"), "dashboard at 1024 px").toBeVisible();
     await expect(page.getByTestId("seller-sidebar")).toBeVisible();
-    await expect(page.getByTestId("board-tile").first(), "no tile board at 1024 px").toBeHidden();
     seen.push("1024 px: dashboard + sidebar");
 
     if (pillText === "Live") {
@@ -109,18 +108,18 @@ qa("TC-UX-007", "Seller Central frame: top bar (status pill, View my store, EN /
   return seen.join("; ");
 }, signed);
 
-qa("TC-UX-008", "Seller Central on a phone: the sidebar is a ☰ drawer, /shop shows the tile board below 1024 px, nothing overflows sideways", async ({ browser }) => {
+qa("TC-UX-008", "Seller Central on a phone: the sidebar is a ☰ drawer, /shop shows the same home, nothing overflows sideways", async ({ browser }) => {
   const { context, page } = await phonePage(browser, "shop");
   const seen: string[] = [];
   try {
-    // /shop on a phone: the tile board with its own compact header; the Seller Central top bar steps aside.
+    // /shop on a phone: the same home and top bar as every other seller page (docs/seller-dashboard-2026-12).
     await page.goto("/shop");
-    await expect(page.getByTestId("board-tile").first(), "the tile board").toBeVisible();
-    await expect(page.getByTestId("seller-topbar"), "the board brings its own header").toBeHidden();
+    await expect(page.getByTestId("seller-home")).toBeVisible();
+    await expect(page.getByTestId("seller-glance-cards").getByRole("link").first()).toBeVisible();
+    await expect(page.getByTestId("seller-topbar")).toBeVisible();
     await expect(page.getByTestId("seller-sidebar"), "no sidebar on a phone").toBeHidden();
-    await expect(page.getByTestId("seller-home"), "no dashboard below 1024 px").toBeHidden();
     expect(await sideways(page), "/shop overflows sideways").toBeLessThanOrEqual(2);
-    seen.push("/shop: tile board, no Seller Central bar or sidebar");
+    seen.push("/shop: today at a glance, top bar, no sidebar");
 
     // Any other Seller Central page: the top bar with ☰, the sidebar as a drawer.
     await page.goto("/shop/inventory");
@@ -139,19 +138,18 @@ qa("TC-UX-008", "Seller Central on a phone: the sidebar is a ☰ drawer, /shop s
     await page.getByRole("button", { name: "Open menu" }).click();
     await page.getByRole("dialog", { name: "Seller menu" }).getByRole("link", { name: "Home", exact: true }).click();
     await page.waitForURL((url) => url.pathname === "/shop");
-    await expect(page.getByTestId("board-tile").first()).toBeVisible();
+    await expect(page.getByTestId("seller-home")).toBeVisible();
     expect(await sideways(page)).toBeLessThanOrEqual(2);
-    seen.push("☰ → Home → tile board again");
+    seen.push("☰ → Home");
 
-    // Just below the wide layout: still the tile board on /shop and the ☰ drawer elsewhere.
+    // Just below the wide layout: still the ☰ drawer.
     await page.setViewportSize({ width: 1023, height: 800 });
     await page.reload();
-    await expect(page.getByTestId("board-tile").first(), "tile board at 1023 px").toBeVisible();
-    await expect(page.getByTestId("seller-home")).toBeHidden();
+    await expect(page.getByTestId("seller-home")).toBeVisible();
     await page.goto("/shop/prices");
     await expect(page.getByRole("button", { name: "Open menu" })).toBeVisible();
     await expect(page.getByTestId("seller-sidebar")).toBeHidden();
-    seen.push("1023 px: tile board on /shop, ☰ on /shop/prices");
+    seen.push("1023 px: home on /shop, ☰ on /shop/prices");
   } finally {
     await context.close();
   }

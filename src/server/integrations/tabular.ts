@@ -88,11 +88,11 @@ export function toCsv(header: string[], rows: (string | number | null)[][]): Buf
   return Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(body + "\r\n", "utf8")]);
 }
 
-export async function toXlsx(sheetName: string, header: string[], rows: (string | number | null)[][]): Promise<Buffer> {
+export async function toXlsx(sheetName: string, header: string[], rows: (string | number | null)[][], options: { headerRow?: boolean } = {}): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook();
   workbook.creator = "GoKesari";
   const sheet = workbook.addWorksheet(sheetName.slice(0, 31));
-  sheet.addRow(header).font = { bold: true };
+  if (options.headerRow !== false) sheet.addRow(header).font = { bold: true };
   for (const r of rows) sheet.addRow(r.map((v) => (typeof v === "number" ? v : safeCell(v))));
   sheet.columns.forEach((col, i) => {
     col.width = Math.min(40, Math.max(10, header[i]?.length ?? 10));

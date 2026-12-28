@@ -8,6 +8,7 @@
  * Nothing bypasses it.
  */
 import { normalisePacks, resolvePack, type PackOption } from "@/lib/pack-options";
+import { withPackPhotos } from "./pack-photos";
 import { newListingStockDefaults } from "@/server/ux-audit/stock-defaults";
 import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { and, asc, desc, eq, getTableColumns, ilike, inArray, isNull, ne, or, sql } from "drizzle-orm";
@@ -31,6 +32,7 @@ import {
   productCategories,
   productPriceHistory,
   products,
+  productLocalNames,
   shopListingDetails,
   shopProducts,
   shops,
@@ -1208,7 +1210,19 @@ export interface StorefrontProduct {
   mrpPaise?: number | null;
   /** docs/food-pack-sizes-2026-12: the packs the customer picks from; null = an ordinary listing. */
   packOptions?: PackOption[] | null;
+  /** How many photos the product's page shows (the listing's own, else the product's). */
+  photoCount?: number;
+  /** The product's Hindi and Marathi names, when it has them. */
+  nameHi?: string | null;
+  nameMr?: string | null;
 }
+
+/** The approved photos galleryFor() would show for a listing, counted. */
+const galleryCount = sql<number>`(
+  SELECT coalesce(nullif(count(*) FILTER (WHERE pi.shop_product_id IS NOT NULL), 0), count(*))::int
+    FROM product_images pi
+   WHERE pi.product_id = "products"."id" AND pi.moderation_status = 'APPROVED'
+     AND (pi.shop_product_id IS NULL OR pi.shop_product_id = "shop_products"."id"))`.mapWith(Number);
 
 interface StorefrontFilters {
   department?: Department;
@@ -1230,6 +1244,13 @@ interface StorefrontFilters {
   brandId?: string;
   /** docs/ux-audit-2026-11 (A2): also out-of-stock listings (sorted after the buyable ones). */
   includeOutOfStock?: boolean;
+  /**
+   * docs/shop-one-page-2026-12: the search is inside one shop, so the words are matched against the
+   * product only — in "Sarvottam Agarbatti", "agarbatti" must not match every product by shop name.
+   */
+  productWordsOnly?: boolean;
+  /** Only these listings (one page of the shop's list). */
+  shopProductIds?: readonly string[];
   /** Only these catalogue products (favourites, barcode matches). */
   productIds?: readonly string[];
   /** docs/made-in-india-filter-2026-11: only products whose country of origin is India (the /search "Made in India" chip). */
@@ -1255,7 +1276,7 @@ export const madeInIndiaOrigin = sql<boolean>`(
   OR btrim(coalesce(${products.countryOfOrigin}, '')) IN ('भारत', 'भारतात', 'भारत में निर्मित', 'भारतात बनलेले'))`;
 
 /** A listing a customer can put in the cart right now (the §14 rule's stock and price half). */
-const storefrontBuyable = sql<boolean>`(${shopProducts.onlineSaleEnabled}
+export const storefrontBuyable = sql<boolean>`(${shopProducts.onlineSaleEnabled}
   AND ${shopProducts.onlinePricePaise} IS NOT NULL
   AND ${shopProducts.isAvailable}
   AND (NOT ${shopProducts.trackInventory} OR ${shopProducts.onlineStock} > 0))`;
@@ -1304,6 +1325,7 @@ function storefrontConditions(options: StorefrontFilters) {
   if (options.shopIds) conditions.push(inArray(shopProducts.shopId, [...options.shopIds]));
   if (options.productId) conditions.push(eq(shopProducts.productId, options.productId));
   if (options.productIds) conditions.push(inArray(shopProducts.productId, [...options.productIds]));
+  if (options.shopProductIds) conditions.push(inArray(shopProducts.id, [...options.shopProductIds]));
   if (options.brandId) conditions.push(eq(products.brandId, options.brandId));
   if (options.madeInIndia) conditions.push(madeInIndiaOrigin);
   if (options.shopTypes && options.shopTypes.length) {
@@ -1327,10 +1349,9 @@ function storefrontConditions(options: StorefrontFilters) {
         or(
           ilike(products.name, term),
           ilike(productCategories.name, term),
-          ilike(shops.name, term),
-          ilike(shops.ownerName, term),
-          ilike(shops.area, term),
-          eq(shops.pincode, word),
+          ...(options.productWordsOnly
+            ? []
+            : [ilike(shops.name, term), ilike(shops.ownerName, term), ilike(shops.area, term), eq(shops.pincode, word)]),
           // docs/puja-samagri-2026-11: Hindi / Marathi names and synonyms ("kapur" finds camphor, "मोमबत्ती" candles).
           sql`EXISTS (SELECT 1 FROM product_local_names pln WHERE pln.product_id = "products"."id" AND pln.search_text ILIKE ${term})`,
           // docs/search-brand-barcode-favourites-2026-11: "amul" finds every Amul product (flag on only).
@@ -1383,6 +1404,42 @@ export async function countStorefrontByCategory(options: StorefrontFilters): Pro
   return new Map(rows.map((r) => [r.categoryId, r.count]));
 }
 
+/**
+ * docs/seo-2026-12: the shops, products and departments with a live listing, for /sitemap.xml —
+ * exactly what the storefront shows. `updatedAt` is the latest change to a page's listings.
+ */
+export async function listStorefrontPages(limit: number) {
+  const live = and(...storefrontConditions({}));
+  const changed = sql<Date>`max(${shopProducts.updatedAt})`.mapWith(shopProducts.updatedAt);
+  const [shopRows, productRows, departmentRows] = await Promise.all([
+    db
+      .select({ slug: shops.slug, updatedAt: changed })
+      .from(shopProducts)
+      .innerJoin(products, eq(shopProducts.productId, products.id))
+      .innerJoin(shops, eq(shopProducts.shopId, shops.id))
+      .where(live)
+      .groupBy(shops.slug)
+      .orderBy(asc(shops.slug)),
+    db
+      .select({ id: products.id, updatedAt: changed })
+      .from(shopProducts)
+      .innerJoin(products, eq(shopProducts.productId, products.id))
+      .innerJoin(shops, eq(shopProducts.shopId, shops.id))
+      .where(live)
+      .groupBy(products.id)
+      .orderBy(asc(products.id))
+      .limit(limit),
+    db
+      .selectDistinct({ department: productCategories.department })
+      .from(shopProducts)
+      .innerJoin(products, eq(shopProducts.productId, products.id))
+      .innerJoin(productCategories, eq(products.categoryId, productCategories.id))
+      .innerJoin(shops, eq(shopProducts.shopId, shops.id))
+      .where(live),
+  ]);
+  return { shops: shopRows, products: productRows, departments: departmentRows.map((d) => d.department as string) };
+}
+
 /** How many live listings match the filters (the result count and pager of /grocery). */
 export async function countStorefrontProducts(options: StorefrontFilters): Promise<number> {
   if (options.shopIds && options.shopIds.length === 0) return 0;
@@ -1420,12 +1477,16 @@ export async function listStorefrontProducts(
       category: productCategories,
       shop: shops,
       shopMrpPaise: shopListingDetails.mrpPaise,
+      photoCount: galleryCount,
+      nameHi: productLocalNames.nameHi,
+      nameMr: productLocalNames.nameMr,
     })
     .from(shopProducts)
     .innerJoin(products, eq(shopProducts.productId, products.id))
     .innerJoin(productCategories, eq(products.categoryId, productCategories.id))
     .innerJoin(shops, eq(shopProducts.shopId, shops.id))
     .leftJoin(shopListingDetails, eq(shopListingDetails.shopProductId, shopProducts.id))
+    .leftJoin(productLocalNames, eq(productLocalNames.productId, products.id))
     .where(and(...conditions))
     // Buyable listings first, then the catalogue order (TC-SPI-023: an
     // out-of-stock row came before buyable ones); the listing id breaks ties
@@ -1441,7 +1502,7 @@ export async function listStorefrontProducts(
 
   // docs/ux-audit-2026-11 (A8): the owner's personal name is not a customer heading.
   const hideOwner = (await uxAuditFlags()).hideInternalLabels;
-  return rows.map((r) => ({
+  return withPackPhotos(rows.map((r) => ({
     shopProductId: r.sp.id,
     productId: r.product.id,
     productName: r.product.name,
@@ -1469,7 +1530,44 @@ export async function listStorefrontProducts(
     // A shop's own MRP applies to that shop only.
     mrpPaise: r.shopMrpPaise ?? r.product.mrpPaise,
     packOptions: normalisePacks(r.sp.packOptions),
-  }));
+    photoCount: r.photoCount,
+    nameHi: r.nameHi,
+    nameMr: r.nameMr,
+  })));
+}
+
+/**
+ * docs/shop-one-page-2026-12: every live listing of one shop (or of /grocery's shops), with only what filtering and sorting
+ * need, in the shop's order (category, then name). The cards themselves are loaded a screenful at a time.
+ */
+export async function listStorefrontIndex(
+  options: Pick<StorefrontFilters, "query" | "matchBrands" | "includeOutOfStock" | "shopId" | "shopIds" | "shopTypes" | "productWordsOnly"> & { limit?: number },
+) {
+  if (options.shopIds && options.shopIds.length === 0) return [];
+  const rows = db
+    .select({
+      shopProductId: shopProducts.id,
+      shopId: shopProducts.shopId,
+      productId: products.id,
+      name: products.name,
+      categoryId: productCategories.id,
+      categoryName: productCategories.name,
+      onlinePricePaise: shopProducts.onlinePricePaise,
+      offlinePricePaise: shopProducts.offlinePricePaise,
+      packOptions: shopProducts.packOptions,
+      mrpPaise: sql<number | null>`coalesce(${shopListingDetails.mrpPaise}, ${products.mrpPaise})`.mapWith(Number),
+      buyable: storefrontBuyable,
+      searchText: productLocalNames.searchText,
+    })
+    .from(shopProducts)
+    .innerJoin(products, eq(shopProducts.productId, products.id))
+    .innerJoin(productCategories, eq(products.categoryId, productCategories.id))
+    .innerJoin(shops, eq(shopProducts.shopId, shops.id))
+    .leftJoin(shopListingDetails, eq(shopListingDetails.shopProductId, shopProducts.id))
+    .leftJoin(productLocalNames, eq(productLocalNames.productId, products.id))
+    .where(and(...storefrontConditions(options)))
+    .orderBy(asc(productCategories.sortOrder), asc(productCategories.name), asc(products.name), asc(shopProducts.id));
+  return options.limit ? rows.limit(options.limit) : rows;
 }
 
 /** The best offer of one catalogue product, and how many shops list it (favourites, barcode search). */

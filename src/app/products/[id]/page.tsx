@@ -1,15 +1,23 @@
+import { cache } from "react";
 import Link from "next/link";
 import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { notFound } from "next/navigation";
 
 import { MrpDisputeForm } from "@/components/mrp-dispute-form";
-import { SafeImage } from "@/components/safe-image";
+import { ProductPhotos } from "@/components/product-photos";
 import { ProductGrid } from "@/components/product-grid";
 import { FavouriteHeart } from "@/components/favourites/favourite-heart";
 import { getBoardLang } from "@/server/board-lang";
 import { favouritesOn } from "@/server/services/favourites-flag";
 import { Badge, Card, EmptyState, Money, PageHeader, Section } from "@/components/ui";
 import { formatQuantity, lineTotalPaise } from "@/lib/money";
+import { productMeta } from "@/lib/seo";
+import { JsonLd } from "@/components/json-ld";
+import { breadcrumbLd, productLd } from "@/lib/structured-data";
+import { isGroceryShopType } from "@/lib/grocery/sections";
+import { shopTypeLabel } from "@/lib/shop-types";
+import { isFeatureEnabled } from "@/server/services/feature-flags";
+import { loadShopTypeRegistry } from "@/server/services/shop-types";
 import { getCurrentUser } from "@/server/authz/guards";
 import { getCustomerLocation } from "@/server/location";
 import { getCartLineQuantities } from "@/server/services/cart";
@@ -20,6 +28,7 @@ import { products, shopProducts } from "@/server/db/schema";
 import { listReferencesForProduct } from "@/server/services/price-references";
 import { PRICE_REFERENCES_DROPPED } from "@/lib/price-references-drop"; // batch-2026-10 WS-A
 import { galleryFor } from "@/server/services/product-images";
+import { localNamesLabel } from "@/lib/local-names";
 import { effectiveDescriptions } from "@/lib/product-text";
 import { listNearbyShops, serviceableShopIds } from "@/server/services/serviceability";
 import { isLocalPriceComparisonEnabled } from "@/server/services/price-comparison";
@@ -29,6 +38,18 @@ import { priceUnitLabel } from "@/lib/board/product-look";
 import { L, tr } from "@/lib/board/i18n";
 
 export const dynamic = "force-dynamic";
+
+const PRODUCT_ID = /^[0-9a-f-]{36}$/i;
+
+/** One read for the title and the page. */
+const offersOf = cache((productId: string) => listStorefrontProducts({ productId, limit: 100 }));
+
+/** docs/seo-2026-12: the product's own title, and one address for it whichever shop (?shop=) it was opened from. */
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params;
+  const offers = PRODUCT_ID.test(id) ? await offersOf(id) : [];
+  return offers.length > 0 ? productMeta(id, offers, localNamesLabel(offers[0]), (await galleryFor(id))[0]?.url ?? offers.find((o) => o.imageUrl)?.imageUrl) : { title: "Product" };
+}
 
 /** Module 6 (docs/hindi-marathi-2026-11): the product page's wording. Product and shop names stay as entered. */
 const T = {
@@ -80,13 +101,13 @@ export default async function ProductComparePage({
   searchParams: Promise<{ shop?: string }>;
 }) {
   const { id } = await params;
-  if (!/^[0-9a-f-]{36}$/i.test(id)) notFound();
+  if (!PRODUCT_ID.test(id)) notFound();
   const { shop: shopSlug } = await searchParams;
 
-  const user = await getCurrentUser();
+  const [user] = await Promise.all([getCurrentUser(), loadShopTypeRegistry()]);
   const location = await getCustomerLocation(user?.id);
   const [offers, distances, cartLines, favourites, lang] = await Promise.all([
-    listStorefrontProducts({ productId: id, limit: 100 }),
+    offersOf(id),
     location ? serviceableShopIds(location) : Promise.resolve(undefined),
     user ? getCartLineQuantities(user.id) : null,
     // docs/search-brand-barcode-favourites-2026-11: the heart (flag brand_barcode_favourites_enabled).
@@ -101,6 +122,7 @@ export default async function ProductComparePage({
   if (distances) for (const [id2, km] of pickupDistance) if (!distances.has(id2)) distances.set(id2, km);
 
   const product = offers[0];
+  const localNames = localNamesLabel(product);
   const packMilli = product.unitSizeMilli;
 
   // Three different numbers, kept apart: the printed MRP, each shop's price (compared below),
@@ -111,6 +133,7 @@ export default async function ProductComparePage({
       mrpPaise: products.mrpPaise,
       verification: products.mrpVerificationStatus,
       description: products.description,
+      gtin: products.gtin,
     })
     .from(products)
     .where(eq(products.id, id));
@@ -168,37 +191,47 @@ export default async function ProductComparePage({
     .filter((r) => r.buyable && r.deliversHere !== false)
     .map((r) => r.offer);
 
+  // docs/seo-2026-12: the same photos and prices as below, for search engines.
+  const categoryPath = isGroceryShopType(product.department) && (await isFeatureEnabled("grocery_sections_enabled")) ? "/grocery" : `/category/${product.department}`;
+  const photoUrls = gallery.length > 0 ? gallery.map((image) => image.url) : [fromShop?.imageUrl ?? product.imageUrl];
+  const structured = [
+    productLd({ id, name: product.productName, description: about.longDescription, categoryName: product.categoryName, gtin: master?.gtin, images: photoUrls, offers }),
+    breadcrumbLd([
+      { name: categoryPath === "/grocery" ? "Grocery & Supermarket" : shopTypeLabel(product.department), path: categoryPath },
+      { name: product.productName, path: `/products/${id.toLowerCase()}` },
+    ]),
+  ];
+
   return (
     <>
+      <JsonLd nodes={structured} />
       <PageHeader
         title={product.productName}
-        description={tr(offers.length === 1 ? T.soldBy : T.soldByMany, lang)
-          .replace("{category}", product.categoryName)
-          .replace("{n}", String(offers.length))}
+        description={
+          <>
+            {localNames ? (
+              <span className="mb-1 block text-base text-ink-700" lang="mr" data-testid="product-local-names">
+                {localNames}
+              </span>
+            ) : null}
+            {tr(offers.length === 1 ? T.soldBy : T.soldByMany, lang)
+              .replace("{category}", product.categoryName)
+              .replace("{n}", String(offers.length))}
+          </>
+        }
         action={favourites ? <FavouriteHeart productId={id} productName={product.productName} signedIn={Boolean(user)} lang={lang} size="md" /> : undefined}
       />
 
-      <div className="mb-4 flex gap-3 overflow-x-auto" data-testid="product-gallery">
-        {gallery.length === 0 ? (
-          <SafeImage
-            src={fromShop?.imageUrl ?? product.imageUrl}
-            size="medium"
-            alt={product.productName}
-            className="h-40 w-40 shrink-0 rounded-xl bg-cream-100 object-cover"
-          />
-        ) : (
-          gallery.map((image) => (
-            <SafeImage
-              key={image.id}
-              src={image.url}
-              size="medium"
-              alt={image.altText ?? product.productName}
-              className="h-40 w-40 shrink-0 rounded-xl bg-cream-100 object-cover"
-            />
-          ))
-        )}
-      </div>
-
+      <div className="mb-4 grid gap-4 lg:grid-cols-[28rem_minmax(0,1fr)] lg:gap-8">
+      <ProductPhotos
+        lang={lang}
+        photos={
+          gallery.length > 0
+            ? gallery.map((image) => ({ id: image.id, url: image.url, alt: image.altText ?? product.productName }))
+            : [{ id: "only", url: fromShop?.imageUrl ?? product.imageUrl, alt: product.productName }]
+        }
+      />
+      <div className="min-w-0">
       {about.longDescription ? (
         <Card className="mb-4 p-4" data-testid="product-description">
           <h2 className="text-sm font-semibold text-ink-900">
@@ -220,6 +253,8 @@ export default async function ProductComparePage({
           ) : null}
         </p>
       ) : null}
+      </div>
+      </div>
 
       <Section title={tr(priceComparison ? T.compare : T.shopsSelling, lang)}>
         <Card className="divide-y divide-cream-200" data-testid="price-comparison" data-mode={priceComparison ? "price" : "nearest"}>

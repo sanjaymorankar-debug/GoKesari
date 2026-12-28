@@ -20,7 +20,8 @@ import { toClientError } from "@/lib/errors";
 import { createRestoreTicket, RESTORE_COOKIE, RESTORE_TICKET_TTL_MS } from "@/server/services/account-deletion";
 import { cookies, headers } from "next/headers";
 
-export const metadata = { title: "Sign in" };
+// Nothing to find here from a search (docs/seo-2026-12).
+export const metadata = { title: "Sign in", robots: { index: false, follow: true } };
 export const dynamic = "force-dynamic";
 
 /** Every sign-in method lands here first: it asks for missing details, then goes home. */

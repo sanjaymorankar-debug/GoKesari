@@ -1,7 +1,13 @@
 import { CURRENT_POLICY_VERSION } from "@/lib/legal-docs";
 import { getRule } from "@/server/services/settings";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "Wallet Terms" };
+export const metadata = pageMeta({
+  path: "/legal/wallet-terms",
+  title: "Wallet Terms",
+  description:
+    "The terms for the GoKesari wallet: what it can and cannot be used for, adding funds, expiry and account closure.",
+});
 // Refunds to bank (docs/four-features-2026-10, O-2): the wording follows the rule, so it is read per request.
 export const dynamic = "force-dynamic";
 

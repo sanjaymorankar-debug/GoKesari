@@ -4,16 +4,19 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
 
+import { Icon } from "@/components/board/icons";
 import { FavouriteHeart } from "@/components/favourites/favourite-heart";
 import { useGuestCart, useGuestCartEnabled } from "@/components/guest-cart/guest-cart-context";
 import { AddToListButton } from "@/components/purchase-lists/add-to-list-button";
+import { isDailyNeedDepartment } from "@/lib/shop-types";
 import { SafeImage } from "@/components/safe-image";
 import { categoryEmoji, priceUnitLabel } from "@/lib/board/product-look";
-import { formatQuantity } from "@/lib/money";
+import { formatQuantity, lineTotalPaise } from "@/lib/money";
 import { addToGuestCart, guestCartRefusal, setGuestCartQuantity } from "@/lib/guest-cart";
 import { discountPercent } from "@/lib/price-rules";
+import type { ProductView } from "@/lib/shop-browse";
 import { packBuyable, type PackOption } from "@/lib/pack-options";
-import { cartQuantityStep, formatStock, quantityToMilli, roundStock, type ProductKind } from "@/lib/stock-quantity";
+import { defaultLooseQuantity, formatStock, looseChoices, looseLabel, quantityToMilli, stepCartQuantity, type ProductKind } from "@/lib/stock-quantity";
 import { AvailabilityBadge, Button, Card, Money } from "@/components/ui";
 import { NotifyMeButton } from "@/components/ux-audit/notify-me-button";
 import type { CartLineQuantity, CartSummary } from "@/server/services/cart";
@@ -36,6 +39,8 @@ const T = {
   priceSoon: L("Price coming soon", "दाम जल्द आएगा", "किंमत लवकरच"),
   packOutOfStock: L("Out of stock", "स्टॉक में नहीं", "स्टॉक संपला"),
   packSize: L("Pack size", "पैक साइज़", "पॅक साइज"),
+  chooseOption: L("Choose one", "एक चुनें", "एक निवडा"),
+  chooseWeight: L("Choose a weight", "वज़न चुनें", "वजन निवडा"),
   compareN: L("Compare {n} prices", "{n} दाम मिलाएँ", "{n} दर तुलना करा"),
   compareOthers: L("Compare prices at other shops →", "दूसरी दुकानों के दाम मिलाएँ →", "इतर दुकानांचे दर तुलना करा →"),
   added: L("Added ✓", "जुड़ गया ✓", "जोडले ✓"),
@@ -49,13 +54,18 @@ const T = {
   askShop: L("Ask shop", "दुकान से पूछें", "दुकानाला विचारा"),
   inShopOnly: L("In-shop only", "सिर्फ़ दुकान में", "फक्त दुकानात"),
   unavailable: L("Unavailable", "उपलब्ध नहीं", "उपलब्ध नाही"),
+  photos: L("photos", "फ़ोटो", "फोटो"),
   subscribe: L("Subscribe", "सब्सक्राइब करें", "सदस्यता घ्या"),
 } as const;
 
 export interface ProductCardData {
   shopProductId: string;
   productName: string;
+  /** "(साखर / चीनी)": the Marathi and Hindi names, shown under the name in every language. */
+  localNames?: string | null;
   categoryName: string;
+  /** The category's shop type: grocery / daily-need products get "Add to monthly wishlist". */
+  department?: string | null;
   unit: string;
   imageUrl: string | null;
   onlinePricePaise: number | null;
@@ -96,6 +106,8 @@ export interface ProductCardData {
   favouriteProductId?: string;
   /** docs/food-pack-sizes-2026-12: the packs to pick from; null / absent = an ordinary product. */
   packOptions?: PackOption[] | null;
+  /** Photos on the product's page; from 2, the card's photo says so. */
+  photoCount?: number;
 }
 
 /**
@@ -111,9 +123,18 @@ export function ProductCard({
   cartLine = null,
   packCartLines,
   lang = "en",
+  layout = "grid",
+  inShop = false,
 }: {
   product: ProductCardData;
   signedIn: boolean;
+  /** docs/shop-one-page-2026-12: "list" puts the photo, name, price and button on one line. */
+  layout?: ProductView;
+  /**
+   * On the shop's own page: no shop name, category or "compare at other shops" on every card, and
+   * a badge only when the product cannot be bought — so twice as many products fit on a phone.
+   */
+  inShop?: boolean;
   /** Module 6: the tile's language (product and shop names stay as entered). */
   lang?: Lang;
   /** This product's line in the viewer's cart when the page was rendered. */
@@ -122,9 +143,9 @@ export function ProductCard({
   packCartLines?: Record<string, CartLineQuantity>;
 }) {
   if (product.packOptions && product.packOptions.length > 0) {
-    return <PackProductCard product={product} packs={product.packOptions} signedIn={signedIn} lang={lang} packCartLines={packCartLines} />;
+    return <PackProductCard product={product} packs={product.packOptions} signedIn={signedIn} lang={lang} packCartLines={packCartLines} layout={layout} inShop={inShop} />;
   }
-  return <BaseProductCard product={product} signedIn={signedIn} cartLine={cartLine} lang={lang} />;
+  return <BaseProductCard product={product} signedIn={signedIn} cartLine={cartLine} lang={lang} layout={layout} inShop={inShop} />;
 }
 
 /**
@@ -138,7 +159,11 @@ function PackProductCard({
   signedIn,
   lang,
   packCartLines,
+  layout,
+  inShop,
 }: {
+  layout: ProductView;
+  inShop: boolean;
   product: ProductCardData;
   packs: PackOption[];
   signedIn: boolean;
@@ -155,15 +180,17 @@ function PackProductCard({
     offlineSaleEnabled: pack.pricePaise != null,
     isAvailable: pack.inStock,
     trackInventory: false,
-    // The shop's offers are applied by the cart and checkout; the MRP is the listing's, not a pack's.
+    // The shop's offers are applied by the cart and checkout; the MRP is the pack's own, never the listing's.
     offerPricePaise: null,
     offerTitle: null,
-    mrpPaise: null,
+    mrpPaise: pack.mrpPaise ?? null,
     subscribable: false,
     packOptions: null,
+    // The pack's own photo when the shop chose one (owner, 24-Dec-2026), else the listing's.
+    imageUrl: pack.imageUrl ?? product.imageUrl,
   };
   const picker = (
-    <div className="mb-2" role="radiogroup" aria-label={tr(T.packSize, lang)} data-testid="pack-picker">
+    <div className="mb-2" role="radiogroup" aria-label={tr(packs[0]?.unit === "opt" ? T.chooseOption : T.packSize, lang)} data-testid="pack-picker">
       <div className="flex flex-wrap gap-1">
         {packs.map((p) => {
           const on = p.key === pack.key;
@@ -193,9 +220,22 @@ function PackProductCard({
       product={effective}
       signedIn={signedIn}
       lang={lang}
+      layout={layout}
+      inShop={inShop}
       cartLine={packCartLines?.[pack.key] ?? null}
       pack={{ key: pack.key, picker, priceSoon: pack.pricePaise == null, outOfStock: !pack.inStock }}
     />
+  );
+}
+
+/** Tapping the photo opens the product, where it can be swiped and zoomed; the name is the link read aloud. */
+function PhotoLink({ href, children }: { href?: string; children: ReactNode }) {
+  return href ? (
+    <Link prefetch={false} href={href} tabIndex={-1} aria-hidden className="block" data-testid="card-photo-link">
+      {children}
+    </Link>
+  ) : (
+    children
   );
 }
 
@@ -204,8 +244,12 @@ function BaseProductCard({
   signedIn,
   cartLine = null,
   lang = "en",
+  layout = "grid",
+  inShop = false,
   pack,
 }: {
+  layout?: ProductView;
+  inShop?: boolean;
   product: ProductCardData;
   signedIn: boolean;
   lang?: Lang;
@@ -218,8 +262,17 @@ function BaseProductCard({
   const [pending, startTransition] = useTransition();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The cart API takes at most 99 of a line.
+  const maxQuantity = Math.min(99, product.trackInventory ? product.onlineStock : 99);
+  // D-95: − / + move a loose good by weight (50 g, then 250 g); packaged goods, and packs, by one.
+  const cartProduct = { kind: pack ? ("PACKAGED" as const) : (product.kind ?? ("PACKAGED" as const)), unit: product.unit, unitSizeMilli: product.unitSizeMilli ?? 1000 };
+  const loose = cartProduct.kind === "LOOSE";
+  const weights = looseChoices(cartProduct, product.onlinePricePaise).filter((q) => q <= maxQuantity);
+  const usual = defaultLooseQuantity(cartProduct, product.onlinePricePaise);
+  /** What Add adds before the customer changes it: one item, or a loose good's usual weight. */
+  const firstQuantity = usual <= maxQuantity ? usual : (weights.at(-1) ?? usual);
   /** How many to add, chosen before the item is in the cart. */
-  const [quantity, setQuantity] = useState(1);
+  const [quantity, setQuantity] = useState(firstQuantity);
   /** This product's cart line, as the server last reported it. */
   const [line, setLine] = useState<CartLineQuantity | null>(cartLine);
   // router.refresh() re-renders the page with the cart as the server now has
@@ -257,15 +310,17 @@ function BaseProductCard({
   const shownPricePaise = product.offerPricePaise ?? product.onlinePricePaise;
   const percentOff = discountPercent(product.mrpPaise, shownPricePaise);
   const showMrp = percentOff != null;
+  // Testers' list 24-Dec-2026 (#3): the MRP on every product that has one, not only on a discount.
+  const plainMrp = !showMrp && product.mrpPaise != null && product.mrpPaise > 0 ? product.mrpPaise : null;
 
-  // The cart API takes at most 99 of a line.
-  const maxQuantity = Math.min(99, product.trackInventory ? product.onlineStock : 99);
-  // D-95: − / + move a loose good by 250 g / 250 ml where its unit allows; packaged goods by one.
-  const cartProduct = { kind: product.kind ?? ("PACKAGED" as const), unit: product.unit, unitSizeMilli: product.unitSizeMilli ?? 1000 };
-  const step = cartQuantityStep(cartProduct);
-  const loose = cartProduct.kind === "LOOSE";
   /** A quantity as the customer reads it: "2" packs, or "250 g" / "1.5 kg" of a loose good. */
-  const shown = (q: number) => (loose ? formatQuantity(quantityToMilli(q, cartProduct.unitSizeMilli), product.unit) : formatStock(q));
+  const shown = (q: number) =>
+    loose ? (looseLabel(q, cartProduct) ?? formatQuantity(quantityToMilli(q, cartProduct.unitSizeMilli), product.unit)) : formatStock(q);
+  const more = (q: number) => stepCartQuantity(q, 1, cartProduct);
+  const less = (q: number) => stepCartQuantity(q, -1, cartProduct);
+  /** The weight on the card now (in the cart, or about to be added), and what it costs. */
+  const chosen = shownLine?.quantity ?? quantity;
+  const chosenMilli = quantityToMilli(chosen, cartProduct.unitSizeMilli);
   const disabled = busy || pending;
 
   /**
@@ -307,7 +362,7 @@ function BaseProductCard({
         setError(guestCartRefusal(change.reason));
         return;
       }
-      setQuantity(1);
+      setQuantity(firstQuantity);
       setJustAdded(true);
       setTimeout(() => setJustAdded(false), 1500);
       return;
@@ -322,7 +377,7 @@ function BaseProductCard({
       lang === "en" ? "Could not add to cart." : tr(T.addFailed, lang),
     );
     if (added) {
-      setQuantity(1);
+      setQuantity(firstQuantity);
       setJustAdded(true);
       setTimeout(() => setJustAdded(false), 1500);
     }
@@ -342,14 +397,22 @@ function BaseProductCard({
     );
   }
 
+  const list = layout === "list";
+  const photoClass = list
+    ? "h-20 w-20 rounded-lg bg-white object-contain p-1 text-4xl ring-1 ring-cream-100 sm:h-24 sm:w-24"
+    : "mb-2 h-24 w-full rounded-lg bg-white object-contain p-1 ring-1 ring-cream-100 sm:mb-3 sm:h-32";
+  // In a shop the badge is news only when the product cannot be added to the cart.
+  const showBadge = !(pack?.priceSoon && !pack.outOfStock) && !(inShop && canBuyOnline);
+
   return (
     <Card
-      className={`flex h-full flex-col p-2.5 sm:p-4 ${outOfStock && product.onlineSaleEnabled ? "opacity-60 grayscale-[40%]" : ""}`}
+      className={`flex h-full p-2.5 ${list ? "gap-3 sm:p-3" : "flex-col sm:p-4"} ${outOfStock && product.onlineSaleEnabled ? "opacity-60 grayscale-[40%]" : ""}`}
       data-testid="product-card"
       data-out-of-stock={outOfStock ? "" : undefined}
       data-product-name={product.productName}
+      data-layout={layout}
     >
-      {product.shopName ? (
+      {product.shopName && !inShop && !list ? (
         <SellerHeading shopSlug={product.shopSlug}>
           {product.shopOwnerName ? (
             <p className="line-clamp-2 break-words text-sm font-bold leading-tight text-ink-900" data-testid="card-owner">
@@ -364,29 +427,40 @@ function BaseProductCard({
           </p>
         </SellerHeading>
       ) : null}
-      {product.favouriteProductId ? (
-        <div className="relative">
+      <div className={list ? "relative shrink-0 self-start" : "relative"}>
+        <PhotoLink href={product.detailsHref}>
           <SafeImage
             src={product.imageUrl}
             size="medium"
             alt={product.productName}
             fallbackEmoji={categoryEmoji(product.categoryName, product.productName)}
-            className="mb-2 h-24 w-full rounded-lg bg-white object-contain p-1 ring-1 ring-cream-100 sm:mb-3 sm:h-32"
+            className={photoClass}
           />
+        </PhotoLink>
+        {(product.photoCount ?? 0) > 1 ? (
+          <span
+            className={`pointer-events-none absolute right-1 flex items-center gap-1 rounded-full bg-black/65 px-1.5 py-0.5 text-xs font-semibold text-white ${list ? "bottom-1" : "bottom-3 sm:bottom-4"}`}
+            data-testid="card-photo-count"
+          >
+            <Icon name="images" size={16} />
+            {product.photoCount}
+            <span className="sr-only"> {tr(T.photos, lang)}</span>
+          </span>
+        ) : null}
+        {inShop && !list ? (
+          <div className="absolute left-1 top-1">
+            <AddToListButton shopProductId={product.shopProductId} productName={product.productName} signedIn={signedIn} monthly={isDailyNeedDepartment(product.department)} iconOnly />
+          </div>
+        ) : null}
+        {product.favouriteProductId && !list ? (
           <FavouriteHeart productId={product.favouriteProductId} productName={product.productName} signedIn={signedIn} className="absolute right-1 top-1" />
-        </div>
-      ) : (
-        <SafeImage
-          src={product.imageUrl}
-          size="medium"
-          alt={product.productName}
-          fallbackEmoji={categoryEmoji(product.categoryName, product.productName)}
-          className="mb-2 h-24 w-full rounded-lg bg-white object-contain p-1 ring-1 ring-cream-100 sm:mb-3 sm:h-32"
-        />
-      )}
-      <div className="mb-2 flex flex-col items-start gap-1 sm:flex-row sm:justify-between sm:gap-2">
+        ) : null}
+      </div>
+      {/* Icons: the text and the buttons run down the card. List: they sit beside the photo. */}
+      <div className={list ? "flex min-w-0 flex-1 flex-col" : "contents"}>
+      <div className={`${list ? "mb-1" : "mb-2"} flex flex-col items-start gap-1 sm:flex-row sm:justify-between sm:gap-2`}>
         <div className="min-w-0 max-w-full">
-          <h3 className="line-clamp-2 break-words text-sm font-semibold text-ink-900">
+          <h3 className={`${inShop || list ? "line-clamp-3" : "line-clamp-2"} break-words text-sm font-semibold text-ink-900`}>
             {product.detailsHref ? (
               <Link prefetch={false} href={product.detailsHref} className="hover:text-kesari-700">
                 {product.productName}
@@ -395,7 +469,12 @@ function BaseProductCard({
               product.productName
             )}
           </h3>
-          <p className="text-xs text-ink-500">{product.categoryName}</p>
+          {product.localNames ? (
+            <p className="line-clamp-2 break-words text-xs text-ink-700" lang="mr" data-testid="product-local-names">
+              {product.localNames}
+            </p>
+          ) : null}
+          {inShop ? null : <p className="text-xs text-ink-500">{list && product.shopName ? `${product.shopName} · ` : ""}{product.categoryName}</p>}
           {product.shortDescription ? (
             <p className="mt-1 line-clamp-2 hidden text-xs text-ink-600 sm:block" data-testid="product-short-description">
               {product.shortDescription}
@@ -403,14 +482,14 @@ function BaseProductCard({
           ) : null}
         </div>
         {/* A pack with no price yet is not "Unavailable": the card says "Price coming soon" instead. */}
-        {pack?.priceSoon && !pack.outOfStock ? null : (
+        {showBadge ? (
           <AvailabilityBadge
             onlineSaleEnabled={product.onlineSaleEnabled}
             offlineSaleEnabled={product.offlineSaleEnabled}
             isAvailable={product.isAvailable}
             outOfStock={outOfStock}
           />
-        )}
+        ) : null}
       </div>
 
       {product.distanceKm != null && product.shopName ? (
@@ -419,6 +498,30 @@ function BaseProductCard({
 
       <div className="mt-auto">
         {pack?.picker}
+        {canBuyOnline && weights.length > 1 ? (
+          <div className="mb-2 flex flex-wrap gap-1" role="radiogroup" aria-label={tr(T.chooseWeight, lang)} data-testid="loose-weights">
+            {weights.map((w) => {
+              const on = w === chosen;
+              return (
+                <button
+                  key={w}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  disabled={disabled}
+                  onClick={() => (shownLine ? setCartQuantity(w) : setQuantity(w))}
+                  className={`min-h-9 rounded-full border px-2.5 text-xs font-semibold ${
+                    on ? "border-kesari-600 bg-kesari-50 text-kesari-800" : "border-cream-200 bg-white text-ink-700 hover:border-kesari-300"
+                  }`}
+                >
+                  {shown(w)}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+        <div className={list ? "flex flex-wrap items-center justify-between gap-x-3 gap-y-1" : "contents"}>
+        <div className={list ? "min-w-0 flex-1 basis-20" : "contents"}>
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
           {showMrp ? (
             <span className="text-xs text-ink-500" data-testid="card-mrp">
@@ -431,9 +534,13 @@ function BaseProductCard({
             <span className="text-xs text-ink-500 line-through" data-testid="offer-list-price">
               <Money paise={product.onlinePricePaise} />
             </span>
+          ) : plainMrp != null ? (
+            <span className="text-xs text-ink-500" data-testid="card-mrp-plain">
+              MRP <Money paise={plainMrp} />
+            </span>
           ) : null}
           {product.onlinePricePaise != null ? (
-            <span className="text-base font-semibold text-ink-900">
+            <span className={`text-base font-semibold ${percentOff != null ? "text-leaf-700" : "text-ink-900"}`} data-testid="card-price">
               <Money paise={product.offerPricePaise ?? product.onlinePricePaise} />
               <span className="text-sm font-normal text-ink-600">
                 {" "}
@@ -443,7 +550,7 @@ function BaseProductCard({
             </span>
           ) : null}
           {percentOff != null ? (
-            <span className="text-xs font-semibold text-leaf-700" data-testid="product-discount">
+            <span className="rounded-full bg-leaf-100 px-2 py-0.5 text-xs font-bold text-leaf-800" data-testid="product-discount">
               {tr(T.off, lang).replace("{n}", String(percentOff))}
             </span>
           ) : null}
@@ -459,6 +566,11 @@ function BaseProductCard({
             </span>
           ) : null}
         </div>
+        {canBuyOnline && weights.length > 0 && chosenMilli > 0 ? (
+          <p className="mt-0.5 text-sm font-semibold text-ink-900" aria-live="polite" data-testid="loose-total">
+            {shown(chosen)} = <Money paise={lineTotalPaise(shownPricePaise!, chosenMilli)} />
+          </p>
+        ) : null}
         {onlyLeft != null && canBuyOnline ? (
           <p className="mt-0.5 text-xs font-semibold text-kesari-700" data-testid="product-only-left">
             {tr(T.onlyLeft, lang).replace("{n}", String(onlyLeft))}
@@ -478,7 +590,7 @@ function BaseProductCard({
           >
             <span aria-hidden>⚖</span> {tr(T.compareN, lang).replace("{n}", String(product.compareCount))}
           </Link>
-        ) : product.productId ? (
+        ) : product.productId && !inShop ? (
           <Link prefetch={false}
             href={`/products/${product.productId}`}
             className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-kesari-700 hover:underline"
@@ -493,9 +605,10 @@ function BaseProductCard({
           </p>
         ) : null}
 
+        </div>
         {/* Buttons here are 8px apart, so tap areas are capped at 36px to
             keep them from meeting. */}
-        <div className="mt-3 space-y-2">
+        <div className={list ? "w-28 shrink-0 space-y-2 sm:w-auto sm:min-w-32" : "mt-3 space-y-2"}>
           {justAdded ? (
             <div className="flex">
               <Button size="sm" disabled className="flex-1">
@@ -511,7 +624,7 @@ function BaseProductCard({
                   className="tap-target [--tap-h:44px] [--tap-w:44px]"
                   disabled={disabled}
                   aria-label={tr(T.decreaseInCart, lang).replace("{name}", product.productName)}
-                  onClick={() => setCartQuantity(Math.max(0, roundStock(shownLine.quantity - step)))}
+                  onClick={() => setCartQuantity(less(shownLine.quantity))}
                 >
                   −
                 </Button>
@@ -522,9 +635,9 @@ function BaseProductCard({
                   size="sm"
                   variant="secondary"
                   className="tap-target [--tap-h:44px] [--tap-w:44px]"
-                  disabled={disabled || roundStock(shownLine.quantity + step) > maxQuantity}
+                  disabled={disabled || more(shownLine.quantity) > maxQuantity}
                   aria-label={tr(T.increaseInCart, lang).replace("{name}", product.productName)}
-                  onClick={() => setCartQuantity(roundStock(shownLine.quantity + step))}
+                  onClick={() => setCartQuantity(more(shownLine.quantity))}
                 >
                   +
                 </Button>
@@ -550,9 +663,9 @@ function BaseProductCard({
                       size="sm"
                       variant="secondary"
                       className="tap-target [--tap-h:44px] [--tap-w:44px]"
-                      disabled={disabled || quantity <= step}
+                      disabled={disabled || less(quantity) <= 0}
                       aria-label={tr(T.decreaseToAdd, lang).replace("{name}", product.productName)}
-                      onClick={() => setQuantity(Math.max(step, roundStock(quantity - step)))}
+                      onClick={() => setQuantity(less(quantity))}
                     >
                       −
                     </Button>
@@ -563,9 +676,9 @@ function BaseProductCard({
                       size="sm"
                       variant="secondary"
                       className="tap-target [--tap-h:44px] [--tap-w:44px]"
-                      disabled={disabled || roundStock(quantity + step) > maxQuantity}
+                      disabled={disabled || more(quantity) > maxQuantity}
                       aria-label={tr(T.increaseToAdd, lang).replace("{name}", product.productName)}
-                      onClick={() => setQuantity(Math.min(maxQuantity, roundStock(quantity + step)))}
+                      onClick={() => setQuantity(more(quantity))}
                     >
                       +
                     </Button>
@@ -611,9 +724,11 @@ function BaseProductCard({
             </Button>
           ) : null}
 
-          {/* docs/purchase-lists-2026-10: keep it on a weekly / monthly list (signed-in customers). */}
-          {signedIn ? <AddToListButton shopProductId={product.shopProductId} productName={product.productName} /> : null}
+          {/* docs/purchase-lists-2026-10: keep it on a weekly / monthly list; a guest's button opens sign-in. */}
+          {!inShop && !list ? <AddToListButton shopProductId={product.shopProductId} productName={product.productName} signedIn={signedIn} monthly={isDailyNeedDepartment(product.department)} /> : null}
         </div>
+        </div>
+      </div>
       </div>
     </Card>
   );

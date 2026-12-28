@@ -1,0 +1,3687 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GoKesari product flows v2026.12.24</title>
+<meta name="claude:search" content="Review copy of GoKesari product flows v2026.12.24: eighteen connected flows, policy register P01–P58, decisions for the owner, money and worked examples; adds the 24-Dec slim shop header, Now / Schedule delivery choice, service-shop appointments and closing old orders.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;600;700&family=Mukta:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#1b0f0b);--ink:light-dark(#22140e,#f6ece4);--muted:light-dark(#6d5a50,#c4ada0);
+--line:light-dark(#ead9cc,#3e2a21);--card:light-dark(#fff8f2,#26160f);
+--saf:#e8751a;--safink:#2a1208;--mar:light-dark(#6b1d12,#f0a58c);--marbg:light-dark(#6b1d12,#3a130c);
+--acc:light-dark(#0b6e8a,#5cc3df);--accbg:light-dark(#e2f3f8,#0f3440)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.55 Mukta,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+pre,.scroll{overflow-x:auto}.scroll a{flex:none}code{overflow-wrap:anywhere}html{scroll-padding-top:72px}
+h1,h2,h3{font-family:"Baloo 2",Mukta,system-ui,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,5.4vw,52px);font-weight:700}
+h2{font-size:clamp(26px,3.4vw,36px);font-weight:600;margin-bottom:10px}
+h3{font-size:20px;font-weight:600;margin:22px 0 8px}
+p{max-width:72ch;margin:0 0 12px}
+a{color:var(--acc)}
+.in{max-width:1240px;margin:0 auto;padding-inline:max(16px,env(safe-area-inset-left))}
+header{background:var(--saf);color:var(--safink);padding-block:28px 0}
+header p{font-size:17px}
+.hero{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:28px;align-items:center}
+.figs{display:flex;flex-wrap:wrap;gap:10px 26px;margin:16px 0}
+.figs div b{display:block;font:700 34px/1 "Baloo 2",system-ui}
+.figs div span{font-size:14px}
+.mapbox{background:#fff3e8;border-radius:14px 14px 0 0;padding:8px;color:#22140e}
+#map{width:100%;height:440px;display:block}
+#map text{font-family:"Baloo 2",system-ui;pointer-events:none}
+#map g.n{cursor:pointer}
+#map g.n:focus{outline:none}#map g.n:focus circle{stroke:#0b6e8a;stroke-width:4}
+.maphint{font-size:13px;padding:2px 8px 6px;color:#6d5a50}
+nav.jump{position:sticky;top:0;z-index:5;background:var(--marbg);color:#fff}
+nav.jump .in{display:flex;gap:4px;padding-block:6px;overflow-x:auto}
+nav.jump a{color:#fff;text-decoration:none;padding:8px 11px;border-radius:8px;white-space:nowrap;font-size:15px;flex:none}
+nav.jump a:hover,nav.jump a:focus-visible{background:rgba(255,255,255,.16);outline:none}
+section{padding-block:40px;border-bottom:1px solid var(--line)}
+.lead{font-size:18px}
+.chg{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:10px;list-style:none;padding:0;margin:14px 0}
+.chg li{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.chg b{font-family:"Baloo 2";font-weight:600}
+.chg small{display:block;color:var(--muted);font-size:13px}
+.pill{display:inline-block;font-size:13px;line-height:1.3;padding:2px 8px;border-radius:999px;border:1.5px solid currentColor;white-space:nowrap;vertical-align:1px}
+.p-on{background:var(--marbg);color:#fff;border-color:var(--marbg)}
+.p-off{color:var(--mar)}
+.p-stg{color:var(--acc);border-style:dashed}
+.p-wait{background:var(--saf);color:var(--safink);border-color:var(--saf)}
+.p-chk{color:var(--muted);border-style:dotted}
+.p-new{background:var(--accbg);color:var(--acc);border-color:transparent;font-weight:700}
+.legend{display:flex;flex-wrap:wrap;gap:8px 16px;font-size:14px;color:var(--muted);margin:8px 0 16px}
+.dec{display:grid;gap:12px;margin-top:14px}
+.dq{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 18px;align-items:start}
+.dq h3{margin:0 0 4px;font-size:18px}
+.dq p{margin:0 0 6px;font-size:15.5px}
+.dq .why{color:var(--muted);font-size:14px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button,.btn{font:600 15px Mukta,system-ui;min-height:44px;padding:8px 14px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--marbg);border-color:var(--marbg);color:#fff}
+.seg button.ok[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn:focus-visible,.seg button:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.btn.main{background:var(--acc);color:#fff;border-color:var(--acc)}
+textarea,input[type=search]{font:16px Mukta,system-ui;width:100%;border:1.5px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--bg);color:var(--ink)}
+textarea{min-height:44px;resize:vertical;grid-column:1/-1}
+.flow{padding-block:36px}
+.fhead{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px}
+.fid{font:700 18px/1 "Baloo 2";color:#fff;border-radius:10px;padding:8px 10px}
+.who{color:var(--muted);margin:6px 0 14px}
+.io{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14.5px;margin-bottom:14px}
+.chip{display:inline-block;color:#fff;border-radius:7px;padding:1px 8px;font-size:13.5px;text-decoration:none;margin:2px 3px 2px 0;font-weight:600}
+.chip:focus-visible{outline:3px solid var(--acc)}
+ol.stages{list-style:none;padding:0;margin:0;display:grid;gap:0}
+ol.stages li{display:grid;grid-template-columns:44px minmax(0,1fr) minmax(0,.9fr);gap:12px;padding:12px 0;border-top:1px solid var(--line);position:relative}
+ol.stages .no{font:700 22px/1 "Baloo 2";width:38px;height:38px;border-radius:50%;display:grid;place-items:center;color:#fff}
+ol.stages h4{margin:0;font:600 18px/1.2 "Baloo 2"}
+ol.stages p{margin:3px 0 4px;font-size:15.5px}
+.pol{font-size:13px;color:var(--muted)}
+.pol a{color:var(--muted)}
+.trig{font-size:14px}
+.trig div{margin-bottom:4px}
+.trig .lbl{font-size:12.5px;color:var(--muted);display:block}
+details.us{margin-top:16px;border:1px solid var(--line);border-radius:12px;background:var(--card)}
+details.us summary{cursor:pointer;padding:12px 16px;font:600 17px "Baloo 2";min-height:44px}
+details.us summary:focus-visible{outline:3px solid var(--acc)}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;vertical-align:top;padding:8px 10px;border-bottom:1px solid var(--line)}
+th{font-family:"Baloo 2";font-weight:600;font-size:14.5px;color:var(--muted)}
+td small{color:var(--muted)}
+.rev{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 14px;align-items:center;margin-top:16px;padding:12px 14px;border:2px solid var(--line);border-radius:12px}
+.rev label{font-weight:700}
+.tools{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:10px 0}
+.tools input{max-width:360px}
+#count{color:var(--muted);font-size:14px}
+.mx td:nth-child(4){white-space:nowrap}
+footer{padding-block:28px 60px;color:var(--muted);font-size:14px}
+#sum{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;font-size:14px;max-height:340px;overflow:auto}
+.tally{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:15px;margin:6px 0 12px}
+.tally b{font:700 26px/1 "Baloo 2";display:block}
+@media(max-width:860px){.hero{grid-template-columns:minmax(0,1fr)}#map{height:360px}ol.stages li{grid-template-columns:40px minmax(0,1fr)}ol.stages .trig{grid-column:2}.dq{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--muted)}.stack td:empty{display:none}}
+@media(prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+</style><script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header>
+ <div class="in hero">
+  <div>
+   <h1>GoKesari product flows, 24-Dec-2026: 18 flows, ready for your approval</h1>
+   <p>Every flow is checked against the decisions you made up to today. 31 stages changed since the 07-Dec version; on 23-Dec the delivery fee changed to distance-based with a shop share (policy P05), and 12 decisions still need your answer before some switches can go ON on gokesari.com.</p>
+   <div class="figs" id="figs"></div>
+   <p style="font-size:14px">Version v2026.12.24 · prepared 25-Dec-2026 · checked against gokesari.com code as of #930 (dfc4406, live 22.35 IST 24-Dec) · replaces v2026.12.23 · amounts before GST unless shown</p>
+  </div>
+  <div class="mapbox"><svg id="map" role="img" aria-label="Map of the flows and the links between them"></svg><div class="maphint">Each circle is a flow; a line means one flow can start the other. Tap a circle to open that flow.</div></div>
+ </div>
+</header>
+<nav class="jump" aria-label="Sections"><div class="in" id="jump"></div></nav>
+<main>
+ <section id="changes"><div class="in">
+  <h2>What changed since 07-Dec (24-Dec first)</h2>
+  <p class="lead">These are the decisions and releases that changed a flow. Each is marked <span class="pill p-new">New</span> on its stage below.</p>
+  <ul class="chg" id="chg"></ul>
+ </div></section>
+ <section id="compare"><div class="in">
+  <h2>Compared with the older flow files</h2>
+  <p class="lead">Every older flow file was read again and checked against this version. Nothing from them is missing now; where this version differs, a later decision of yours replaced the older rule.</p>
+  <div class="scroll"><table class="stack" id="ftab"><thead><tr><th>Older file</th><th>Date</th><th>Covers</th><th>Result</th></tr></thead><tbody></tbody></table></div>
+  <h3>Changed on purpose: a later decision replaced the older rule</h3>
+  <div class="scroll"><table class="stack" id="stab"><thead><tr><th>Older rule</th><th>Rule now</th><th>Decided</th><th>Stage</th></tr></thead><tbody></tbody></table></div>
+  <h3>Approved spec v3 (F1–F22): where each flow is now</h3>
+  <div class="scroll"><table class="stack" id="mapt"><thead><tr><th>Spec v3 flow</th><th>In this version</th></tr></thead><tbody></tbody></table></div>
+ </div></section>
+ <section id="decide"><div class="in">
+  <h2>Decisions waiting for you</h2>
+  <p class="lead">Answer each one here. Your answers stay in this browser until you press <b>Copy my review</b> at the end and paste it into the chat.</p>
+  <div class="dec" id="dec"></div>
+ </div></section>
+ <section id="flows"><div class="in">
+  <h2>The flows</h2>
+  <div class="legend">
+   <span><span class="pill p-on">ON</span> live and switched on at gokesari.com</span>
+   <span><span class="pill p-off">OFF</span> live code, switch off on gokesari.com</span>
+   <span><span class="pill p-stg">Staging</span> built, on test.gokesari.com only</span>
+   <span><span class="pill p-wait">Waiting</span> needs you or a vendor</span>
+   <span><span class="pill p-chk">Not re-checked</span> from older files, state not re-read today</span>
+   <span><span class="pill p-new">New</span> changed since 07-Dec</span>
+   <span><span class="pill p-new" style="background:#0b6e8a;color:#fff">24-Dec</span> changed on 24-Dec-2026</span>
+  </div>
+  <div id="flowlist"></div>
+ </div></section>
+ <section id="links"><div class="in">
+  <h2>Where the flows connect</h2>
+  <p class="lead">Every link below is a stage in one flow that starts a stage in another. Pick a flow to see only its links.</p>
+  <div class="tools"><label for="lf">Flow</label><select id="lf" class="btn"></select><span id="lcount"></span></div>
+  <div class="scroll"><table class="stack" id="ltab"><thead><tr><th>#</th><th>From</th><th>Starts</th><th>When</th></tr></thead><tbody></tbody></table></div>
+ </div></section>
+ <section id="policies"><div class="in">
+  <h2>Policy register</h2>
+  <p class="lead">Every owner decision the flows follow, newest first, with the switch that controls it and the stages it applies to.</p>
+  <div class="tools"><input type="search" id="ps" placeholder="Search policies, e.g. COD, dealer, FSSAI" aria-label="Search policies"><span id="count"></span></div>
+  <div class="scroll"><table class="stack" id="ptab"><thead><tr><th>Ref</th><th>Date</th><th>Policy</th><th>Switch / where</th><th>Stages</th></tr></thead><tbody></tbody></table></div>
+ </div></section>
+ <section id="money"><div class="in">
+  <h2>Money: who pays and who earns</h2>
+  <p class="lead">Values in force on 24-Dec-2026. Rates are admin-editable; rows marked OFF are built but not switched on.</p>
+  <div class="scroll"><table class="stack mx" id="mtab"><thead><tr><th>Who</th><th>What</th><th>Amount</th><th>Status</th><th>Stages</th></tr></thead><tbody></tbody></table></div>
+ </div></section>
+ <section id="examples"><div class="in">
+  <h2>Worked examples</h2>
+  <p class="lead">The 07-Dec examples with today's rules, plus one for the delivery-fee slabs.</p>
+  <ul id="ex" class="chg" style="grid-template-columns:repeat(auto-fill,minmax(min(100%,380px),1fr))"></ul>
+ </div></section>
+ <section id="review"><div class="in">
+  <h2>Your review</h2>
+  <div class="tally" id="tally"></div>
+  <div class="tools"><button class="btn main" id="copy" type="button">Copy my review</button><button class="btn" id="reset" type="button">Clear my answers</button><span id="copied" role="status"></span></div>
+  <div id="sum" aria-live="polite"></div>
+ </div></section>
+</main>
+<footer><div class="in">Sources: interlocked flows v2026.12.07, approved flow spec v3 (27-Nov) and its owner answers, Flow Atlas (23-Nov), owner decisions recorded up to 22-Dec-2026, merged releases #808 → #930 on main (24-Dec: #925, #929, #930; code checked on main dfc4406, 25-Dec). Switch states are as last recorded in the session notes; items marked "check" were not re-read on gokesari.com today.</div></footer>
+
+<script id="data" type="application/json">/*DATA*/{
+ "flows": [
+  {
+   "id": "F1",
+   "name": "Sign-in & account",
+   "color": "#7a3b8f",
+   "who": "Customer · shop owner · dealer · rider · staff. One box, one account per person; a shop owner is also a customer.",
+   "stages": [
+    {
+     "t": "Enter mobile or e-mail",
+     "d": "One box + 'I agree' + Get code. E-mail offered first; no Google or link sign-in.",
+     "s": "on",
+     "p": [
+      "P31"
+     ]
+    },
+    {
+     "t": "One code",
+     "d": "One factor by default; a new account and wallet are created on first sign-in. Test site: no second factor, mobile optional.",
+     "s": "on",
+     "p": [
+      "P24",
+      "P23"
+     ]
+    },
+    {
+     "t": "Periodic second check",
+     "d": "2FA every 7 / 30 / 180 days by role; staff every time; device trust by role.",
+     "s": "on",
+     "p": [
+      "P24"
+     ]
+    },
+    {
+     "t": "Missing factor verified",
+     "d": "/account/verify adds the missing mobile or e-mail.",
+     "s": "on",
+     "p": [],
+     "to": [
+      [
+       "F16.1",
+       "mobile or e-mail lost"
+      ]
+     ]
+    },
+    {
+     "t": "Big-order code",
+     "d": "A large order asks for one extra code before payment.",
+     "s": "on",
+     "p": [
+      "P24"
+     ]
+    },
+    {
+     "t": "Signed in: role home",
+     "d": "Customer home, Seller Central, dealer pages, rider app or admin console.",
+     "s": "on",
+     "p": [],
+     "to": [
+      [
+       "F2.1",
+       "customer home"
+      ],
+      [
+       "F4.4",
+       "Seller Central"
+      ],
+      [
+       "F6.2",
+       "rider app"
+      ]
+     ]
+    },
+    {
+     "t": "Invite friends / Invite shop",
+     "d": "Account menu has one 'Invite friends' (customer code). Dealers, franchisees and super franchisees also get 'Invite shop' (/refer/shop): their code with a link that opens shop registration.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P10"
+     ],
+     "to": [
+      [
+       "F3.1",
+       "Invite shop link opened"
+      ],
+      [
+       "F2.10",
+       "Invite friends link opened"
+      ]
+     ]
+    }
+   ],
+   "us": [
+    {
+     "as": "customer",
+     "want": "sign in with my mobile or e-mail in one box and one code",
+     "ac": "One box; I agree is required; code by e-mail or SMS; account and wallet made on first sign-in.",
+     "s": "on",
+     "p": [
+      "P31",
+      "P24"
+     ]
+    },
+    {
+     "as": "shop owner",
+     "want": "use the same account to shop and to run my shop",
+     "ac": "Shop registration identity step signs me in as a customer too; role home switches between them.",
+     "s": "on",
+     "p": [
+      "P24"
+     ]
+    },
+    {
+     "as": "admin",
+     "want": "staff to pass a second check every time",
+     "ac": "Staff roles always get the second factor; customers every 7/30/180 days by role.",
+     "s": "on",
+     "p": [
+      "P24"
+     ]
+    },
+    {
+     "as": "dealer or franchisee",
+     "want": "one 'Invite shop' link that opens shop registration with my code",
+     "ac": "/refer/shop shows my GKD/GKF code; link opens /sell registration with the code filled; 'Invite friends' stays the customer code.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P10"
+     ]
+    },
+    {
+     "as": "customer",
+     "want": "a large order to ask me for one more code",
+     "ac": "Above the big-order limit, a code is asked before the payment page.",
+     "s": "on",
+     "p": [
+      "P24"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "F2",
+   "name": "Customer order",
+   "color": "#d1550f",
+   "who": "Customer. Find a shop or product, cart as a guest, place the order, pay, receive, get help.",
+   "stages": [
+    {
+     "t": "Browse & search",
+     "d": "Shops that deliver to you (pilot: Kharadi, Pune); /grocery 33 sections (EN/HI/MR); Puja Samagri is a shop category; Event Management page; product card links to its shop. 'Made in India' filter.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P08",
+      "P18",
+      "P33"
+     ],
+     "to": [
+      [
+       "F17.5",
+       "service shop chosen: appointment instead of cart"
+      ]
+     ]
+    },
+    {
+     "t": "Shop page: all products on one page",
+     "d": "No pages; search inside the shop, filters, icon or list view; swipe and zoom photos; shop gallery; delivery hours shown ('Pickup only now'). Food and goods shops (24-Dec): slim header — name, open / closed, 'Delivery within 1 hour', minimum order, rating, Call; hours, payments, WhatsApp, Directions and address under 'Shop info'; products on the first screen.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P13",
+      "P12",
+      "P46",
+      "P49"
+     ],
+     "n24": 1
+    },
+    {
+     "t": "Cart (guest allowed)",
+     "d": "Browser cart kept; sign-in only at Place order. Items from several shops: one payment, one order per shop, each shop sees only its items, separate tracking and codes.",
+     "s": "on",
+     "p": [
+      "P35"
+     ]
+    },
+    {
+     "t": "Place order",
+     "d": "Sign-in sheet if needed. Shop closed: a warning, the customer confirms, the order waits for opening and never expires.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P01"
+     ],
+     "to": [
+      [
+       "F1.1",
+       "not signed in"
+      ],
+      [
+       "F4.4",
+       "order reaches the shop"
+      ]
+     ]
+    },
+    {
+     "t": "Delivery, pickup or booked time",
+     "d": "Food and goods shops (24-Dec): the cart asks 'Now' (delivered within the next hour) or 'Schedule'; Schedule asks 'Shop delivers' (book a time slot) or 'Pick up' (choose a time; no address, no delivery fee). Shown when every shop in the cart delivers. Otherwise, as before: home delivery inside the shop's delivery hours; outside them pickup or a booked slot (shop reminded on the day). Fee: the shop's own flat fee today (₹0 at most shops); the 23-Dec distance-based fee (P05) is built but OFF. Pickup: 60 minutes' grace after the slot, then the shop may cancel.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P05",
+      "P12",
+      "P14",
+      "P16",
+      "P47",
+      "P48",
+      "P49"
+     ],
+     "n24": 1
+    },
+    {
+     "t": "Pay",
+     "d": "Online (Cashfree), cash on delivery up to ₹2,000 (on for every shop), cash at the shop for pickup, wallet with top-up link. COD needs a delivery address or pickup; it never waits for the address. Pickup (24-Dec): online (when checkoutPayments is ON) or cash at the shop; wallet not offered.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P16",
+      "P27",
+      "P48"
+     ],
+     "to": [
+      [
+       "F1.5",
+       "above the big-order limit"
+      ],
+      [
+       "F11.1",
+       "payment / top-up"
+      ]
+     ],
+     "n24": 1
+    },
+    {
+     "t": "Shop prepares, order arrives",
+     "d": "Customer tracks the order and gives the delivery code to the rider.",
+     "s": "on",
+     "p": [],
+     "to": [
+      [
+       "F4.4",
+       "order on the shop's board"
+      ]
+     ]
+    },
+    {
+     "t": "Delivered / picked up",
+     "d": "Order closed; invoice in My Orders.",
+     "s": "on",
+     "p": []
+    },
+    {
+     "t": "Problem: cancel, return, refund",
+     "d": "Cancel free until packed (₹0 charge after packing too); return within 2 days with photo; food and medicines not returnable; refund to source or wallet; one dispute per order; if one shop in a multi-shop order rejects, only that part is refunded. Order still open after 1 day (24-Dec): the customer marks it 'I got it — completed' (no money moves) or 'Never came — reject' (paid part refunded in full); first one is final.",
+     "s": "on",
+     "p": [
+      "P41",
+      "P51",
+      "P52",
+      "P53",
+      "P54",
+      "P55"
+     ],
+     "to": [
+      [
+       "F5.7",
+       "approved return pickup"
+      ],
+      [
+       "F11.5",
+       "refund"
+      ],
+      [
+       "F11.8",
+       "return / refund reverses commission"
+      ],
+      [
+       "F4.5",
+       "old order closed by the customer; the shop is told"
+      ]
+     ],
+     "n24": 1
+    },
+    {
+     "t": "Refer a friend",
+     "d": "₹50 + ₹50 within 30 days, max 20 per referrer.",
+     "s": "on",
+     "p": [
+      "P10"
+     ]
+    }
+   ],
+   "us": [
+    {
+     "as": "customer in Kharadi",
+     "want": "to see only shops that can serve my address",
+     "ac": "Home and search list shops whose delivery zone covers my pin; pickup-only shops say so.",
+     "s": "on",
+     "p": [
+      "P18"
+     ]
+    },
+    {
+     "as": "customer",
+     "want": "all of a shop's products on one page with search inside the shop",
+     "ac": "No pager; in-shop search and filters; list or icon view; Back keeps my place.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P13"
+     ]
+    },
+    {
+     "as": "customer",
+     "want": "to swipe and zoom product photos",
+     "ac": "Photo viewer with swipe and pinch zoom on phone; shop gallery on the shop page.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P12"
+     ]
+    },
+    {
+     "as": "customer",
+     "want": "to order from a closed shop and have it accepted when it opens",
+     "ac": "Closed-shop warning I confirm; shop alerted now and at opening; order never auto-cancels.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P01"
+     ]
+    },
+    {
+     "as": "customer",
+     "want": "to book a delivery time when the shop is not delivering now",
+     "ac": "Slots inside delivery hours; shop reminded on the day; pickup still offered.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P14"
+     ]
+    },
+    {
+     "as": "customer",
+     "want": "to pay cash on delivery at any shop",
+     "ac": "COD offered at every shop up to ₹2,000; 2 open COD orders max; 2 failed COD in 90 days pauses COD.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P16"
+     ]
+    },
+    {
+     "as": "customer",
+     "want": "to see the delivery fee before I pay",
+     "ac": "Fee shown in cart and checkout; with the slab rule ON the 15-minute locked quote is used.",
+     "s": "off",
+     "p": [
+      "P05"
+     ]
+    },
+    {
+     "as": "customer",
+     "want": "to return an item with a photo and get my money back",
+     "ac": "Return request with photo; refund to source or wallet; delivery fee refunded when GoKesari is at fault.",
+     "s": "on",
+     "p": []
+    },
+    {
+     "as": "customer of a food or goods shop",
+     "want": "to see the products first, not the shop's hours and contact details",
+     "ac": "Slim header with name, open / closed, delivery within 1 hour, minimum order, rating and Call; the rest under 'Shop info'.",
+     "s": "on",
+     "p": [
+      "P46"
+     ],
+     "n24": 1
+    },
+    {
+     "as": "customer",
+     "want": "to choose 'Now' or 'Schedule' and, for Schedule, delivery or pickup with a time",
+     "ac": "Now = within 1 hour; Schedule → shop delivers at a booked slot or I pick up at a chosen time; pickup has no delivery fee.",
+     "s": "on",
+     "p": [
+      "P47",
+      "P48"
+     ],
+     "n24": 1
+    },
+    {
+     "as": "customer with an order still open after a day",
+     "want": "to mark it received or reject it myself",
+     "ac": "'I got it — completed' closes it with no payment; 'Never came — reject' refunds what I paid; first one is final.",
+     "s": "on",
+     "p": [
+      "P51",
+      "P52",
+      "P53",
+      "P54"
+     ],
+     "n24": 1
+    }
+   ]
+  },
+  {
+   "id": "F3",
+   "name": "Shop registration (v3)",
+   "color": "#b0182a",
+   "who": "New shop owner. Referral code first; identity step makes the customer account too; ₹999 + GST; live at once.",
+   "stages": [
+    {
+     "t": "Referral code",
+     "d": "Typed, or filled from a dealer's 'Invite shop' link. With shop referrals ON, another shop's code gives 10% off the fee.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P10",
+      "P11"
+     ]
+    },
+    {
+     "t": "Identity + customer account",
+     "d": "Mobile / e-mail codes; one account for shop and customer.",
+     "s": "on",
+     "p": [
+      "P24"
+     ],
+     "to": [
+      [
+       "F1.2",
+       "identity codes make the account"
+      ]
+     ]
+    },
+    {
+     "t": "Agreements: one tick + name",
+     "d": "SLA (+ medical) accepted on the same screen, highlighted name box, no SMS code. SLA §9 wording to change from 'order value' to 'item value'.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P22",
+      "P06"
+     ]
+    },
+    {
+     "t": "GST or PAN checked online",
+     "d": "Vendor moving from Sandbox.co.in to Cashfree (ON on staging; gokesari.com waits for Cashfree to activate the checks). Identity verification switch OFF on gokesari.com since 29-Nov. Duplicate GST/PAN of another owner = hold only.",
+     "s": "wait",
+     "n": 1,
+     "p": [
+      "P07",
+      "P25"
+     ]
+    },
+    {
+     "t": "Shop type & licences",
+     "d": "Must-have before live: GST or PAN, FSSAI for food. FSSAI can be promised and uploaded within 90 days; admin sets must-have / promise / optional per shop type.",
+     "s": "on",
+     "p": [
+      "P26",
+      "P28"
+     ]
+    },
+    {
+     "t": "Address + map pin",
+     "d": "Shop address = owner's default 'Shop' delivery address.",
+     "s": "on",
+     "p": []
+    },
+    {
+     "t": "Registration fee",
+     "d": "₹999 + 18% GST; free-trial coupon (N days); pay later OFF; 10% off with a shop's referral code (rule OFF, check).",
+     "s": "on",
+     "p": [
+      "P11",
+      "P29"
+     ],
+     "to": [
+      [
+       "F10.2",
+       "pay-later request"
+      ],
+      [
+       "F11.1",
+       "fee paid"
+      ]
+     ]
+    },
+    {
+     "t": "Shop live",
+     "d": "Welcome kit (EN/MR/HI banners) + welcome e-mail.",
+     "s": "on",
+     "p": [],
+     "to": [
+      [
+       "F4.1",
+       "shop is live"
+      ],
+      [
+       "F11.2",
+       "fee commission to the code's dealer"
+      ],
+      [
+       "F4.2",
+       "catalogue opens"
+      ]
+     ]
+    },
+    {
+     "t": "First products or skip",
+     "d": "Upload now, add one product by hand, or 'skip for now'; shop stays live.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P15"
+     ],
+     "to": [
+      [
+       "F10.2",
+       "no products / sales in 10 days"
+      ]
+     ]
+    }
+   ],
+   "us": [
+    {
+     "as": "new shop owner",
+     "want": "my dealer's link to fill in the referral code",
+     "ac": "Opening an Invite shop link skips the referral step with the code set.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P10"
+     ]
+    },
+    {
+     "as": "new shop owner",
+     "want": "to accept the agreements with one tick and my name",
+     "ac": "Same screen, highlighted name box, no SMS code; acceptance stored with time and version.",
+     "s": "on",
+     "p": [
+      "P22"
+     ]
+    },
+    {
+     "as": "new shop owner",
+     "want": "my GST or PAN checked online in seconds",
+     "ac": "PAN/GSTIN/Udyam via Cashfree; failure gives a clear message and an admin path; duplicates go on hold.",
+     "s": "wait",
+     "n": 1,
+     "p": [
+      "P07"
+     ]
+    },
+    {
+     "as": "food shop owner",
+     "want": "to go live and upload FSSAI later",
+     "ac": "Promise recorded; reminders; auto-suspend after 90 days if still missing.",
+     "s": "on",
+     "p": [
+      "P26",
+      "P28"
+     ]
+    },
+    {
+     "as": "new shop owner referred by another shop",
+     "want": "10% off the registration fee",
+     "ac": "Fee quote shows the discount; referring shop gets ₹200 wallet credit; max 20 a year.",
+     "s": "wait",
+     "n": 1,
+     "p": [
+      "P11"
+     ]
+    },
+    {
+     "as": "new shop owner",
+     "want": "to go live before I have uploaded products",
+     "ac": "'Skip for now' keeps the shop live; escalation if no products or sales in 10 days.",
+     "s": "on",
+     "p": [
+      "P15"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "F4",
+   "name": "Shop operations",
+   "color": "#c98a00",
+   "who": "Shop owner · shop staff. Hours, catalogue, orders, money and compliance after go-live.",
+   "stages": [
+    {
+     "t": "Shop hours & delivery hours",
+     "d": "Opening hours with two windows a day (split shift); separate delivery hours ([] = deliver whenever open); pause orders.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P14"
+     ]
+    },
+    {
+     "t": "Catalogue",
+     "d": "Excel (online / offline price + qty; unknown IDs become own products), add one product by hand, photos (gallery, barcode, SKU-named; saved even if AI fails), pack sizes 250 g/500 g/1 kg, origin, delete/restore, admin bulk import from a shop's POS list.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P15",
+      "P12",
+      "P04"
+     ]
+    },
+    {
+     "t": "Shop software & POS",
+     "d": "Busy, Marg, Tally, Shoper 9, eVitalRx; Petpooja for restaurants (staging, waits for Petpooja keys). Purchase cost stays private.",
+     "s": "stg",
+     "n": 1,
+     "p": [
+      "P17"
+     ]
+    },
+    {
+     "t": "Seller home & order board",
+     "d": "New seller home and My products; stage tabs, search, one next-step button, invoice link on every card.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P12"
+     ],
+     "to": [
+      [
+       "F11.2",
+       "2% commission on the order"
+      ]
+     ]
+    },
+    {
+     "t": "Accept → prepare → ready",
+     "d": "Only the shop or an admin can reject; an order never expires unaccepted (rule shopAcceptance stays OFF). Food shops: 'Food is ready'. Shops can also accept or reject from WhatsApp (verified numbers, first tap wins). Old open orders (24-Dec): orders over 1 day old listed on Seller Central → Orders; the shop marks them Completed (no money) or Rejected (refund); first one is final; not while a delivery partner holds the order.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P01",
+      "P51",
+      "P52",
+      "P53",
+      "P54",
+      "P55"
+     ],
+     "to": [
+      [
+       "F2.9",
+       "old order closed by the shop; the customer is told"
+      ]
+     ],
+     "n24": 1
+    },
+    {
+     "t": "Hand over",
+     "d": "Partner pickup (default), the shop's own delivery, or customer pickup.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P09"
+     ],
+     "to": [
+      [
+       "F5.1",
+       "delivery order ready"
+      ],
+      [
+       "F2.8",
+       "pickup order handed over"
+      ]
+     ]
+    },
+    {
+     "t": "Weekly settlement",
+     "d": "Item value − 2% commission (+GST) on items only, not on delivery or platform fee; 3-day hold after delivery. Shop wallet: alert at ₹500, minimum ₹200 (orders paused below). Verified bank not yet required for shop payouts on gokesari.com.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P06"
+     ],
+     "to": [
+      [
+       "F11.3",
+       "settlement run"
+      ]
+     ]
+    },
+    {
+     "t": "Compliance & renewal",
+     "d": "Licence promises (90 days, reminders, auto-suspend); yearly registration renewal with 7 days' grace, then new orders stop.",
+     "s": "on",
+     "p": [
+      "P26",
+      "P28"
+     ],
+     "to": [
+      [
+       "F10.5",
+       "promise lapses / suspension"
+      ]
+     ]
+    },
+    {
+     "t": "Grow: dealer or franchise",
+     "d": "From a live shop: free dealer request or buy a franchise zone.",
+     "s": "on",
+     "p": [
+      "P30"
+     ],
+     "to": [
+      [
+       "F7.1",
+       "dealer request"
+      ],
+      [
+       "F8.1",
+       "buy a zone"
+      ]
+     ]
+    },
+    {
+     "t": "Refer another shop",
+     "d": "Shop code shared by Invite friends while rule shopReferrals is ON: new shop 10% off, referring shop ₹200 wallet credit, max 20 a year.",
+     "s": "wait",
+     "n": 1,
+     "p": [
+      "P11"
+     ],
+     "to": [
+      [
+       "F3.1",
+       "shop code used"
+      ]
+     ]
+    }
+   ],
+   "us": [
+    {
+     "as": "shop owner",
+     "want": "to stay open 24 h but deliver only at set times",
+     "ac": "Delivery hours separate from opening hours; checkout refuses home delivery outside them; EN/HI/MR.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P14"
+     ]
+    },
+    {
+     "as": "restaurant owner",
+     "want": "two opening windows a day",
+     "ac": "A day can hold two windows (e.g. 11:30–15:30, 17:30–04:00); slots and shop page follow them.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P14"
+     ]
+    },
+    {
+     "as": "shop owner",
+     "want": "to upload my product list even with products GoKesari does not know",
+     "ac": "Unknown Product ID with name and unit and Include=Yes is created as my own product.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P15"
+     ]
+    },
+    {
+     "as": "shop owner",
+     "want": "my product photos saved even when the AI cannot read them",
+     "ac": "Blank draft I can type into; UNREADABLE drafts can still be published; photos shrunk to ≤2000 px.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P12"
+     ]
+    },
+    {
+     "as": "shop owner",
+     "want": "GoKesari staff to load my whole POS list for me",
+     "ac": "Admin bulk import; SKUs carry the POS code so a re-upload updates; non-products left out with reasons.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P04"
+     ]
+    },
+    {
+     "as": "restaurant on Petpooja",
+     "want": "GoKesari orders to arrive in my POS",
+     "ac": "Save Order to Petpooja; menu and stock sync; store off = orders paused.",
+     "s": "stg",
+     "n": 1,
+     "p": [
+      "P17"
+     ]
+    },
+    {
+     "as": "shop owner",
+     "want": "orders that arrive while I am closed to wait for me",
+     "ac": "No auto-cancel; alert at opening; only I or an admin can reject.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P01"
+     ]
+    },
+    {
+     "as": "shop owner",
+     "want": "commission charged only on my items",
+     "ac": "Statement shows 2% (+GST) of item value; delivery fee and platform fee excluded.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P06"
+     ]
+    },
+    {
+     "as": "shop owner",
+     "want": "to close my old open orders",
+     "ac": "'Old open orders' card; Mark completed (no money) or Reject (refund); not while a delivery partner holds it.",
+     "s": "on",
+     "p": [
+      "P51",
+      "P52",
+      "P53",
+      "P55"
+     ],
+     "n24": 1
+    }
+   ]
+  },
+  {
+   "id": "F5",
+   "name": "Delivery dispatch",
+   "color": "#1d6f5c",
+   "who": "System · shop · delivery partners. Partner first: Shiprocket Quick, then the other partners as fallback.",
+   "stages": [
+    {
+     "t": "Ready for dispatch",
+     "d": "Shop marks the order ready; pickup and own-delivery orders stay with the shop.",
+     "s": "on",
+     "p": [
+      "P09"
+     ]
+    },
+    {
+     "t": "Channel: partner first",
+     "d": "Rule deliveryAllocation.channelOrder = shop's own delivery (if chosen), then external partners. GoKesari riders are not offered orders by default. Replaces the 27-Nov rule 'GoKesari rider first, widen the search after 5 min, give up after 20 min'.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P09"
+     ],
+     "to": []
+    },
+    {
+     "t": "Partner priority",
+     "d": "Lower priority number wins: Shiprocket Quick 10; Pico 20, Shadowfax 30, Pidge 40, Borzo / Porter 50 as fallback. On gokesari.com only Shiprocket Quick is switched on. Also connected: Shiprocket courier (not added), no-code partners.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P20",
+      "P19"
+     ]
+    },
+    {
+     "t": "Book & assign",
+     "d": "Two-step booking; a leftover booking is cancelled if the rider step fails; 45-minute fallback ETA; with no GoKesari rider online a partner makes the 60-minute window possible. Retries every 5 minutes, 3 times, then the shop is told to deliver itself. The shop's own staff on duty can deliver (rule shopStaffDuty OFF on gokesari.com).",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P09",
+      "P20"
+     ],
+     "to": [
+      [
+       "F6.3",
+       "offer to GoKesari riders (only if riders are in the channel order)"
+      ]
+     ]
+    },
+    {
+     "t": "Pickup at shop",
+     "d": "Pickup OTP given by the shop.",
+     "s": "on",
+     "p": []
+    },
+    {
+     "t": "Deliver",
+     "d": "Customer's delivery code + photo proof; delivery time by distance; every partner call kept (redacted).",
+     "s": "on",
+     "n": 1,
+     "p": [],
+     "to": [
+      [
+       "F2.8",
+       "delivered"
+      ],
+      [
+       "F11.3",
+       "counts for settlement"
+      ]
+     ]
+    },
+    {
+     "t": "Failed / return pickup",
+     "d": "Retry or return to shop; approved returns collected.",
+     "s": "on",
+     "p": [],
+     "to": [
+      [
+       "F2.9",
+       "return closed"
+      ]
+     ]
+    }
+   ],
+   "us": [
+    {
+     "as": "shop owner",
+     "want": "ready orders to go to a delivery partner without me calling anyone",
+     "ac": "Ready order is booked with the top-priority partner that serves the pin; shop sees the booking.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P09",
+      "P20"
+     ]
+    },
+    {
+     "as": "owner",
+     "want": "Shiprocket Quick tried first and the rest only as fallback",
+     "ac": "Priority decides before price; changes are audited.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P20"
+     ]
+    },
+    {
+     "as": "shop owner",
+     "want": "to be told quickly when no partner can take an order",
+     "ac": "3 tries 5 minutes apart, then a 'deliver it yourself' alert; Find rider asks again.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P09"
+     ]
+    },
+    {
+     "as": "admin",
+     "want": "no stray bookings left in a partner's panel",
+     "ac": "A failed second step cancels the partner's half-made order and says so in the note.",
+     "s": "on",
+     "n": 1,
+     "p": []
+    },
+    {
+     "as": "admin",
+     "want": "every partner call kept for checking",
+     "ac": "Request and answer stored with secrets removed; visible on the order's delivery trace.",
+     "s": "on",
+     "n": 1,
+     "p": []
+    }
+   ]
+  },
+  {
+   "id": "F6",
+   "name": "GoKesari riders",
+   "color": "#2f6db5",
+   "who": "Delivery partner (GoKesari's own riders). Standby since 11-Dec: orders go to partner companies first.",
+   "stages": [
+    {
+     "t": "Join: 12 items, 2 steps",
+     "d": "Step 1 name, DOB, gender, city, PIN, vehicle, location, consent; step 2 PAN + Aadhaar. E-mail optional; police verification off; emergency contact after approval.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P21"
+     ],
+     "to": [
+      [
+       "F10.5",
+       "documents reviewed"
+      ]
+     ]
+    },
+    {
+     "t": "Go on duty",
+     "d": "Zone, slots, high-earning banners; cannot go online without an emergency contact.",
+     "s": "on",
+     "p": [
+      "P21"
+     ]
+    },
+    {
+     "t": "Accept an offer",
+     "d": "'You earn ₹X' card; max 2 active deliveries. Offers reach riders only if the channel order includes GoKesari riders (not today).",
+     "s": "off",
+     "n": 1,
+     "p": [
+      "P09"
+     ]
+    },
+    {
+     "t": "Pick up & deliver",
+     "d": "Pickup OTP → delivery code; COD cash in hand.",
+     "s": "on",
+     "p": []
+    },
+    {
+     "t": "Earn",
+     "d": "₹20 base + ₹8/km; incentives; tiers.",
+     "s": "on",
+     "p": [],
+     "to": [
+      [
+       "F11.7",
+       "earnings ready for payout"
+      ]
+     ]
+    },
+    {
+     "t": "Cash-out",
+     "d": "₹100–₹10,000 IMPS any time or monthly; TDS 1% (20% without PAN, 194C).",
+     "s": "on",
+     "p": [
+      "P36"
+     ],
+     "to": [
+      [
+       "F11.7",
+       "rider payout"
+      ]
+     ]
+    }
+   ],
+   "us": [
+    {
+     "as": "rider",
+     "want": "to sign up in two short steps",
+     "ac": "12 items; no house address; e-mail optional; emergency contact asked after approval.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P21"
+     ]
+    },
+    {
+     "as": "rider",
+     "want": "to cash out my earnings when I need them",
+     "ac": "₹100–₹10,000 IMPS; TDS shown; monthly option.",
+     "s": "on",
+     "p": [
+      "P36"
+     ]
+    },
+    {
+     "as": "owner",
+     "want": "to decide when GoKesari riders get orders again",
+     "ac": "Adding SHOP_RIDER/GOKESARI to the channel order brings offers back; no code change.",
+     "s": "wait",
+     "n": 1,
+     "p": [
+      "P09"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "F7",
+   "name": "Free dealer",
+   "color": "#8a5a2b",
+   "who": "Live shop owner. Request → four-eye approval → Invite shop link → 20% one-time → monthly payout.",
+   "stages": [
+    {
+     "t": "Request (or admin promotes)",
+     "d": "Needs a live shop; details reused; tick 'also super dealer'.",
+     "s": "on",
+     "p": [
+      "P30"
+     ],
+     "to": [
+      [
+       "F9.1",
+       "also super dealer"
+      ],
+      [
+       "F10.1",
+       "needs four-eye"
+      ]
+     ]
+    },
+    {
+     "t": "Four-eye approval",
+     "d": "Admin / operator approves, a different one confirms.",
+     "s": "on",
+     "p": []
+    },
+    {
+     "t": "GKD code + Invite shop link",
+     "d": "Invite shop link or QR opens shop registration with the code; first line of support for his shops.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P10"
+     ],
+     "to": [
+      [
+       "F3.1",
+       "shop opens the link"
+      ]
+     ]
+    },
+    {
+     "t": "Earns 20% of each fee",
+     "d": "₹199.80 per ₹999 shop, one-time; moved shops keep unearned commission for the new dealer. Free dealer scheme runs 12 months, no tail.",
+     "s": "on",
+     "p": [
+      "P30",
+      "P42"
+     ],
+     "to": [
+      [
+       "F11.6",
+       "commission in the statement"
+      ]
+     ]
+    },
+    {
+     "t": "Statements",
+     "d": "Every Monday (even ₹0) + 1st of the month with FY-to-date; copy to CEO; commission earnings report.",
+     "s": "on",
+     "p": [
+      "P32"
+     ],
+     "to": [
+      [
+       "F11.6",
+       "commission in the statement"
+      ]
+     ]
+    },
+    {
+     "t": "Payout through SBI",
+     "d": "Close on the 1st, owner approves in the app, bank file to SBI, staff authorise at SBI, paid on the 5th to the verified bank. Rule dealerBankRun OFF until SBI upgrades the account.",
+     "s": "wait",
+     "n": 1,
+     "p": [
+      "P03",
+      "P02"
+     ],
+     "to": [
+      [
+       "F11.7",
+       "dealer payout"
+      ]
+     ]
+    }
+   ],
+   "us": [
+    {
+     "as": "live shop owner",
+     "want": "to become a free dealer from my shop account",
+     "ac": "Request reuses shop details; four-eye approval; GKD code issued.",
+     "s": "on",
+     "p": [
+      "P30"
+     ]
+    },
+    {
+     "as": "dealer",
+     "want": "one link that brings shops to register under me",
+     "ac": "Invite shop link opens registration with my code; friend links stay customer codes.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P10"
+     ]
+    },
+    {
+     "as": "dealer",
+     "want": "a statement every week and a month summary with FY-to-date",
+     "ac": "Monday e-mail even at ₹0; 1st of month with FY-to-date and TDS; CEO copy.",
+     "s": "on",
+     "p": [
+      "P32"
+     ]
+    },
+    {
+     "as": "dealer",
+     "want": "my commission paid into my verified bank account on the 5th",
+     "ac": "Paid by GoKesari's own SBI account via bulk file; TDS shown; PAN needed.",
+     "s": "wait",
+     "n": 1,
+     "p": [
+      "P03",
+      "P02"
+     ]
+    },
+    {
+     "as": "owner",
+     "want": "to approve the month's dealer payouts before the bank sees them",
+     "ac": "Month close summary (gross, TDS, net) approved in the app; bank checker is the second approval.",
+     "s": "wait",
+     "n": 1,
+     "p": [
+      "P03"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "F8",
+   "name": "Paid franchise",
+   "color": "#5b4a9e",
+   "who": "Franchise buyer. Pick zone, sign, pay in full or 25% + EMIs, earn in the zone.",
+   "stages": [
+    {
+     "t": "Pick zone(s)",
+     "d": "Map with city prefix; max 2 owners a zone; 15-minute hold. Free dealer or paid franchise chosen first. A second buyer of a zone earns only on shops he registers; earlier shops stay with the first franchisee.",
+     "s": "on",
+     "p": [
+      "P30",
+      "P42"
+     ]
+    },
+    {
+     "t": "Franchise agreement",
+     "d": "Accepted before paying; PAN / GSTIN / bank checked online.",
+     "s": "on",
+     "p": [
+      "P07"
+     ],
+     "to": [
+      [
+       "F10.1",
+       "KYC / documents check"
+      ]
+     ]
+    },
+    {
+     "t": "Pay: full or 25% + 3 / 6 EMIs",
+     "d": "₹1,50,000 + GST per zone; EMI reminders; 7 days late = suspended, 30 days = zone released.",
+     "s": "on",
+     "p": [
+      "P34"
+     ],
+     "to": [
+      [
+       "F11.1",
+       "advance + EMIs"
+      ]
+     ]
+    },
+    {
+     "t": "Live: GKD + GKF codes",
+     "d": "Shop details reused; Invite shop link in the menu.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P10"
+     ],
+     "to": [
+      [
+       "F3.1",
+       "shares the link"
+      ]
+     ]
+    },
+    {
+     "t": "Earns",
+     "d": "25% own shops, 4% / 3% team, 20% of GoKesari's 2% on zone orders monthly. Launch offer until 25 owners or 25 zones; later buyers get the same recurring rate (20% + bonus up to 5%). Own-shop commission held until the last instalment.",
+     "s": "on",
+     "p": [
+      "P30",
+      "P42"
+     ],
+     "to": [
+      [
+       "F11.6",
+       "zone commission"
+      ]
+     ]
+    },
+    {
+     "t": "Renewal",
+     "d": "12 months, then a 2-year tail (3 years at most); 30-day renewal window; renewals in full.",
+     "s": "on",
+     "p": [
+      "P34",
+      "P42"
+     ]
+    }
+   ],
+   "us": [
+    {
+     "as": "franchise buyer",
+     "want": "to pay 25% now and the rest in 3 or 6 instalments",
+     "ac": "Same total, no extra charge; reminders; late rules shown before paying.",
+     "s": "on",
+     "p": [
+      "P34"
+     ]
+    },
+    {
+     "as": "franchise owner",
+     "want": "my zone earnings in the same statements as dealers",
+     "ac": "Own-shop 25%, team 4/3%, zone 20% of 2% monthly; held until the last instalment.",
+     "s": "on",
+     "p": [
+      "P30",
+      "P32"
+     ]
+    },
+    {
+     "as": "franchise owner",
+     "want": "an Invite shop link with my code",
+     "ac": "/refer/shop shows GKF/GKD code; link opens registration.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P10"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "F9",
+   "name": "Super dealer",
+   "color": "#a0406e",
+   "who": "Appointed dealer (e.g. Sanjay, Deepak). Extra earnings paid by GoKesari on his own team.",
+   "stages": [
+    {
+     "t": "Appointed",
+     "d": "Admin at once, or request → one admin / operator.",
+     "s": "on",
+     "p": [
+      "P30"
+     ],
+     "to": [
+      [
+       "F10.1",
+       "approval"
+      ]
+     ]
+    },
+    {
+     "t": "Team assigned",
+     "d": "A dealer is in at most one team.",
+     "s": "on",
+     "p": []
+    },
+    {
+     "t": "Earns extra",
+     "d": "3% of team fees + 2% of GoKesari's order commission on team shops.",
+     "s": "on",
+     "p": [
+      "P30"
+     ],
+     "to": [
+      [
+       "F11.6",
+       "month close"
+      ]
+     ]
+    },
+    {
+     "t": "Statements & payout",
+     "d": "Same statements and the same SBI payout run as dealers.",
+     "s": "wait",
+     "n": 1,
+     "p": [
+      "P03"
+     ]
+    }
+   ],
+   "us": [
+    {
+     "as": "super dealer",
+     "want": "to see my team's shops and what I earn on them",
+     "ac": "Team list; extra 3% fee and 2% of commission in my statements.",
+     "s": "on",
+     "p": [
+      "P30"
+     ]
+    },
+    {
+     "as": "admin",
+     "want": "to appoint a super dealer and assign his team",
+     "ac": "Admin appoints; dealer in one team only; audit row.",
+     "s": "on",
+     "p": []
+    }
+   ]
+  },
+  {
+   "id": "F10",
+   "name": "Admin, approvals & setup",
+   "color": "#44505c",
+   "who": "Admin · operator · regional admin. Four-eye approvals, escalations, moves, switches, partner and vendor setup.",
+   "stages": [
+    {
+     "t": "Approval queue",
+     "d": "Dealer promotion, super dealer, turnover-fee switch (four-eye).",
+     "s": "on",
+     "p": [],
+     "to": [
+      [
+       "F7.3",
+       "approved → GKD code"
+      ],
+      [
+       "F9.2",
+       "approved → team"
+      ]
+     ]
+    },
+    {
+     "t": "Escalation ladder",
+     "d": "Held shop / pay-later / no sales in 10 days: dealer → operator 7 d → admin 10 d.",
+     "s": "on",
+     "p": [],
+     "to": [
+      [
+       "F7.3",
+       "dealer told first"
+      ]
+     ]
+    },
+    {
+     "t": "Referral move",
+     "d": "Shop or member moved to another code; second admin approves.",
+     "s": "on",
+     "p": [],
+     "to": [
+      [
+       "F7.4",
+       "new dealer earns"
+      ]
+     ]
+    },
+    {
+     "t": "Regional admin areas",
+     "d": "Areas per regional admin.",
+     "s": "on",
+     "p": []
+    },
+    {
+     "t": "Shops, documents, switches",
+     "d": "Shops list on live shops; document rules per shop type; every switch change needs a second admin; test ON / prod OFF until the owner says.",
+     "s": "on",
+     "p": [
+      "P23",
+      "P28"
+     ]
+    },
+    {
+     "t": "Partner & vendor setup",
+     "d": "Delivery partners added by an admin and approved by a second admin; Shiprocket Quick starts in Production; Borzo waits for its live token; Adloggs on hold. KYC vendor, Petpooja keys.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P19",
+      "P20",
+      "P07",
+      "P17"
+     ]
+    },
+    {
+     "t": "Bulk product import for a shop",
+     "d": "Admin uploads a shop's POS list; review workbook lists every row and why any were left out.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P04"
+     ],
+     "to": [
+      [
+       "F4.2",
+       "catalogue filled"
+      ]
+     ]
+    }
+   ],
+   "us": [
+    {
+     "as": "admin",
+     "want": "every switch change on gokesari.com approved by a second admin",
+     "ac": "Change waits in the queue; a different admin approves; audit row.",
+     "s": "on",
+     "p": [
+      "P23"
+     ]
+    },
+    {
+     "as": "admin",
+     "want": "to add a delivery partner safely",
+     "ac": "Keys saved; second admin approves; Production vs Sandbox shown; priority set.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P19",
+      "P20"
+     ]
+    },
+    {
+     "as": "admin",
+     "want": "to load a shop's whole product list for them",
+     "ac": "Bulk import with SKU prefix; non-products left out; result workbook for the owner.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P04"
+     ]
+    },
+    {
+     "as": "operator",
+     "want": "held shops and silent shops to reach me after 7 days",
+     "ac": "Dealer day 0, operator day 7, admin day 10.",
+     "s": "on",
+     "p": []
+    }
+   ]
+  },
+  {
+   "id": "F11",
+   "name": "Money, commission & statements",
+   "color": "#3f6b1f",
+   "who": "GoKesari finance and CA. Payments in, commission, delivery fees, settlements, refunds, payouts out, tax.",
+   "stages": [
+    {
+     "t": "Payment captured",
+     "d": "Cashfree online, COD, wallet, registration and franchise fees.",
+     "s": "on",
+     "p": [
+      "P27"
+     ]
+    },
+    {
+     "t": "Commission engine",
+     "d": "2% (+GST) on item value only; fee commissions to dealer / franchise / super dealer.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P06",
+      "P30"
+     ],
+     "to": [
+      [
+       "F7.4",
+       "fee commission"
+      ]
+     ]
+    },
+    {
+     "t": "Weekly shop settlement",
+     "d": "3-day hold after delivery; verified bank not yet required for shops. Cashfree split-at-source wanted, not built.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P06"
+     ]
+    },
+    {
+     "t": "Delivery fee & platform fee",
+     "d": "By distance (km). Order below ₹200: customer pays the actual trip cost. ₹200 and above: shop pays the trip up to 5% of the order (food, restaurants, cloud kitchens 15%), customer pays the rest; GoKesari bears any excess. Platform fee ₹5 flat on every order (customer). Shop pays 2% platform charges on products (not shown to the customer) and gets a daily e-mail of its orders, delivery and net (none on a day without orders). GST on delivery recovered from the shop. Rules deliveryFees and recoverDeliveryGst OFF.",
+     "s": "off",
+     "n": 1,
+     "p": [
+      "P05"
+     ]
+    },
+    {
+     "t": "Refunds",
+     "d": "To source or wallet; delivery fee refunded on GoKesari fault. Old order rejected (24-Dec): full refund through the normal cancel; old order completed: nothing charged, paid or earned.",
+     "s": "on",
+     "p": [
+      "P52",
+      "P53"
+     ],
+     "n24": 1
+    },
+    {
+     "t": "Statements & reports",
+     "d": "Dealer statements weekly / monthly / FY-to-date; CEO copy + summary; commission earnings report.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P32"
+     ]
+    },
+    {
+     "t": "Payouts & tax",
+     "d": "Dealers: SBI bulk file (OFF); riders: IMPS with TDS 194C; shops: weekly. TDS register, 26Q and Form 16A for the CA. Invoices: shop invoice at DELIVERED (numbered per shop per FY), credit note on refund; GoKesari's delivery-fee invoice under s.9(5); e-invoice / GSTR filing is a mock (no GSP yet).",
+     "s": "wait",
+     "n": 1,
+     "p": [
+      "P03",
+      "P02",
+      "P36"
+     ],
+     "to": [
+      [
+       "F7.6",
+       "money reaches the dealer"
+      ]
+     ]
+    },
+    {
+     "t": "Clawback",
+     "d": "Commission stays pending until the return window + 1 day; a refunded fee or returned order reverses it for each person in the chain; recovered from the next payout, a negative balance carried forward.",
+     "s": "on",
+     "p": [
+      "P41",
+      "P02"
+     ],
+     "to": [
+      [
+       "F11.7",
+       "net paid on the 5th"
+      ]
+     ]
+    }
+   ],
+   "us": [
+    {
+     "as": "CA",
+     "want": "every commission and TDS deduction kept per payee",
+     "ac": "26Q data, challans, Form 16A from the TDS register; CA role can read it.",
+     "s": "on",
+     "p": [
+      "P02"
+     ]
+    },
+    {
+     "as": "owner",
+     "want": "dealer commission paid from GoKesari's own SBI account",
+     "ac": "No Cashfree Payouts / RazorpayX for commission; bank file + bank checker.",
+     "s": "wait",
+     "n": 1,
+     "p": [
+      "P03"
+     ]
+    },
+    {
+     "as": "owner",
+     "want": "the delivery fee shared between customer and shop by basket size and distance",
+     "ac": "Below ₹200 customer pays the trip; from ₹200 shop pays up to 5% (food 15%) of the order; platform fee ₹5 flat; shop pays 2% platform charges on products (hidden from the customer); daily shop e-mail, none on a day without orders; locked 15-minute quote; invoice lines.",
+     "s": "off",
+     "n": 1,
+     "p": [
+      "P05"
+     ]
+    },
+    {
+     "as": "shop owner",
+     "want": "my shop's money to reach my bank directly",
+     "ac": "Cashfree split at source; item value − 2% (+GST) to the shop.",
+     "s": "wait",
+     "n": 1,
+     "p": [
+      "P06"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "F12",
+   "name": "Build & release",
+   "color": "#6b6b6b",
+   "who": "Developers and the owner. How a change reaches test.gokesari.com and then gokesari.com.",
+   "stages": [
+    {
+     "t": "PR into staging, labelled",
+     "d": "ready-for-staging label, added only after the PR's own CI checks are green (24-Dec); the staging queue merges one PR at a time.",
+     "s": "on",
+     "p": [
+      "P37",
+      "P58"
+     ],
+     "n24": 1
+    },
+    {
+     "t": "Staging queue verifies",
+     "d": "CI, migration, the server's deploy, post-deploy check, guest QA; staging-failed pauses the queue.",
+     "s": "on",
+     "p": [
+      "P37"
+     ]
+    },
+    {
+     "t": "Same PR number to prod",
+     "d": "One PR number from CI to production.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P38"
+     ]
+    },
+    {
+     "t": "Production database check",
+     "d": "Migrates production before the merge; one run at a time. It is the only required check; a pending 'staging-queue' status does not block the merge (24-Dec).",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P39",
+      "P58"
+     ],
+     "n24": 1
+    },
+    {
+     "t": "Release window",
+     "d": "23.00 IST once a day; the owner may say 'release now'. Used on 24-Dec for #925 and #929.",
+     "s": "on",
+     "p": [
+      "P40",
+      "P56"
+     ],
+     "n24": 1
+    },
+    {
+     "t": "Post-deploy check",
+     "d": "Compares the exact commit served (/sw.js) with main's head; restart or rollback if it fails.",
+     "s": "on",
+     "n": 1,
+     "p": [
+      "P39"
+     ]
+    },
+    {
+     "t": "Switches",
+     "d": "New features arrive OFF on gokesari.com; ON on test; prod ON only on the owner's word. 24-Dec: shop_order_choice_enabled, service_booking_enabled and close_old_orders_enabled turned ON on gokesari.com.",
+     "s": "on",
+     "p": [
+      "P23",
+      "P57"
+     ],
+     "to": [
+      [
+       "F10.5",
+       "switch change approved"
+      ]
+     ],
+     "n24": 1
+    }
+   ],
+   "us": [
+    {
+     "as": "owner",
+     "want": "one release at a time, checked after every deploy",
+     "ac": "No second release while one is in flight; post-deploy check green before the next.",
+     "s": "on",
+     "p": [
+      "P39",
+      "P40"
+     ]
+    },
+    {
+     "as": "owner",
+     "want": "new features to wait behind a switch on production",
+     "ac": "Test ON, prod OFF; I say when it goes ON.",
+     "s": "on",
+     "p": [
+      "P23"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "F13",
+   "name": "Team lead & agent",
+   "color": "#7d6608",
+   "who": "Dealer or franchise owner building a team (approved spec v3, F8).",
+   "stages": [
+    {
+     "t": "Invite or find a member",
+     "d": "Search a registered customer by mobile or e-mail; others get an invite link.",
+     "s": "chk",
+     "p": [
+      "P30"
+     ]
+    },
+    {
+     "t": "Choose the role",
+     "d": "Team lead or agent; an agent is placed under a dealer or team lead.",
+     "s": "chk",
+     "p": []
+    },
+    {
+     "t": "Member accepts",
+     "d": "Role added on acceptance; KYC reused; PAN + bank needed before any payout.",
+     "s": "chk",
+     "p": [
+      "P02"
+     ]
+    },
+    {
+     "t": "Role changes",
+     "d": "Upgrade, downgrade or remove; a downgraded team lead's agents are reassigned.",
+     "s": "chk",
+     "p": []
+    },
+    {
+     "t": "Register shops",
+     "d": "Team members bring shops; the chain earns 20 / 4 / 3 % on paid-franchise teams.",
+     "s": "chk",
+     "p": [
+      "P30"
+     ],
+     "to": [
+      [
+       "F3.1",
+       "member's code used"
+      ],
+      [
+       "F11.2",
+       "chain commission"
+      ]
+     ]
+    }
+   ],
+   "us": [
+    {
+     "as": "dealer",
+     "want": "to add a team lead or agent by mobile or e-mail",
+     "ac": "Search or invite; member accepts; role shows in both accounts.",
+     "s": "chk",
+     "p": []
+    },
+    {
+     "as": "team member",
+     "want": "to be paid only after my PAN and bank are checked",
+     "ac": "Payout blocked until PAN + verified bank.",
+     "s": "chk",
+     "p": [
+      "P02"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "F14",
+   "name": "Society",
+   "color": "#2e7d7a",
+   "who": "Housing society's authorised person (approved spec v3, F15). No society fee.",
+   "stages": [
+    {
+     "t": "Apply",
+     "d": "Society name, address + pin, authorised person (mobile + e-mail codes), number of flats.",
+     "s": "chk",
+     "p": [
+      "P43"
+     ],
+     "to": [
+      [
+       "F1.2",
+       "authorised person signs in"
+      ]
+     ]
+    },
+    {
+     "t": "Proof & review",
+     "d": "Registration certificate or committee letter; operator approves or rejects.",
+     "s": "chk",
+     "p": [],
+     "to": [
+      [
+       "F15.4",
+       "operator review"
+      ]
+     ]
+    },
+    {
+     "t": "Approve riders",
+     "d": "Society accepts or rejects riders; only approved riders get orders there; gate hours and instructions.",
+     "s": "chk",
+     "p": [],
+     "to": [
+      [
+       "F6.2",
+       "rider allowed in the society"
+      ]
+     ]
+    },
+    {
+     "t": "Privacy",
+     "d": "Society staff never see a customer's name, phone or items; addresses inside the boundary are tagged.",
+     "s": "chk",
+     "p": []
+    }
+   ],
+   "us": [
+    {
+     "as": "society secretary",
+     "want": "to choose which riders may enter",
+     "ac": "Accept / reject riders; suspended riders get no orders there.",
+     "s": "chk",
+     "p": []
+    },
+    {
+     "as": "resident",
+     "want": "my name and items hidden from the society staff",
+     "ac": "Society screens show order codes only.",
+     "s": "chk",
+     "p": []
+    }
+   ]
+  },
+  {
+   "id": "F15",
+   "name": "Support & paid services",
+   "color": "#8c4a2f",
+   "who": "Any user or the system raising a ticket; operators resolve (approved spec v3, F17).",
+   "stages": [
+    {
+     "t": "Raise a ticket",
+     "d": "Category (general, product upload, price update, order, payment, account), description, photos.",
+     "s": "on",
+     "p": []
+    },
+    {
+     "t": "System tickets",
+     "d": "Opened automatically: failed GST/PAN, licence or KYC check, payment mismatch, dispute.",
+     "s": "on",
+     "p": []
+    },
+    {
+     "t": "Paid services",
+     "d": "Product upload / price update help charged from the shop wallet. Fee: decide later; switch OFF.",
+     "s": "off",
+     "p": [
+      "P44"
+     ],
+     "to": [
+      [
+       "F4.7",
+       "charged from the shop wallet"
+      ]
+     ]
+    },
+    {
+     "t": "Assign & work",
+     "d": "Operator by category and area, area dealer copied; requester sees every update.",
+     "s": "on",
+     "p": []
+    },
+    {
+     "t": "Resolve & close",
+     "d": "First reply within 4 working hours; past SLA escalates to admin; rating; reopen within 7 days.",
+     "s": "on",
+     "p": [
+      "P44"
+     ],
+     "to": [
+      [
+       "F10.2",
+       "past SLA"
+      ]
+     ]
+    }
+   ],
+   "us": [
+    {
+     "as": "shop owner",
+     "want": "a reply to my ticket within 4 working hours",
+     "ac": "SLA timer; escalation to admin when missed.",
+     "s": "on",
+     "p": [
+      "P44"
+     ]
+    },
+    {
+     "as": "customer",
+     "want": "a rejected return to become a dispute automatically",
+     "ac": "Ticket opened with the order and photos attached.",
+     "s": "on",
+     "p": []
+    }
+   ]
+  },
+  {
+   "id": "F16",
+   "name": "Account recovery & closure",
+   "color": "#5d6d7e",
+   "who": "Any user who lost a mobile or e-mail, or wants to close the account (approved spec v3, F18).",
+   "stages": [
+    {
+     "t": "Lost mobile or e-mail",
+     "d": "Code to the one that still works; shops confirm GST/PAN.",
+     "s": "chk",
+     "p": [],
+     "to": [
+      [
+       "F1.2",
+       "code to the working contact"
+      ]
+     ]
+    },
+    {
+     "t": "Replace",
+     "d": "New mobile / e-mail + code; all devices signed out; alert to the old contact. Both lost: ticket with ID proof.",
+     "s": "chk",
+     "p": [],
+     "to": [
+      [
+       "F15.1",
+       "both lost"
+      ]
+     ]
+    },
+    {
+     "t": "Close request",
+     "d": "Reason + codes to both; no open orders, wallet settled, payouts and franchise handled.",
+     "s": "off",
+     "p": [
+      "P43"
+     ]
+    },
+    {
+     "t": "Closed",
+     "d": "90-day deletion; shop hidden, roles removed; tax records kept 8 years, the rest anonymised; confirmation e-mail.",
+     "s": "off",
+     "p": [
+      "P43"
+     ]
+    }
+   ],
+   "us": [
+    {
+     "as": "customer",
+     "want": "to change my lost mobile number safely",
+     "ac": "Code to my e-mail; all devices signed out; old number alerted.",
+     "s": "chk",
+     "p": []
+    },
+    {
+     "as": "customer",
+     "want": "to close my account",
+     "ac": "Checks pass; 90-day deletion; tax records kept 8 years.",
+     "s": "off",
+     "p": [
+      "P43"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "F17",
+   "name": "Health & Consult",
+   "color": "#0f7c4f",
+   "who": "Patients, doctors, consultants, pharmacies and — since 24-Dec — service shops (repairs, printing, tent house, events). ON on gokesari.com.",
+   "stages": [
+    {
+     "t": "Find & book",
+     "d": "Patient record + consent; find a doctor or consultant by specialty and distance; slot locked, no overlaps.",
+     "s": "on",
+     "p": [
+      "P45"
+     ],
+     "to": [
+      [
+       "F1.1",
+       "not signed in"
+      ]
+     ]
+    },
+    {
+     "t": "Pay or pay at visit",
+     "d": "Free / pay at visit, or online with a 10-minute hold; reminders 24 h and 1 h before.",
+     "s": "on",
+     "p": [
+      "P45"
+     ],
+     "to": [
+      [
+       "F11.1",
+       "consult fee"
+      ]
+     ]
+    },
+    {
+     "t": "Visit & e-prescription",
+     "d": "Check-in by QR or code; doctor's pad (vitals, ICD-10, medicines, safety checks); signed, encrypted prescription PDF with a verify link.",
+     "s": "on",
+     "p": [
+      "P45"
+     ]
+    },
+    {
+     "t": "Medicine order",
+     "d": "Sent to a verified pharmacy; quote (substitutes allowed) within 15 min; approve, pay, pack, pickup or delivery; bill with batch + expiry; 2% commission.",
+     "s": "on",
+     "p": [
+      "P45",
+      "P06"
+     ],
+     "to": [
+      [
+       "F11.2",
+       "2% commission"
+      ]
+     ]
+    },
+    {
+     "t": "Service shops take appointments",
+     "d": "Mobile repair, printing / photocopy, tent house and event management shops show 'Book an appointment' on the shop page (services, duration, fee incl. deposit, modes); Book opens the free times for that service; no live booking page → Call / WhatsApp to book. Owners see 'Take bookings online → Set up appointments' on Seller Central. Four new booking categories (SAC codes to confirm with the CA).",
+     "s": "on",
+     "p": [
+      "P49",
+      "P50"
+     ],
+     "to": [
+      [
+       "F17.1",
+       "Book → free times for the chosen service"
+      ]
+     ],
+     "n24": 1
+    }
+   ],
+   "us": [
+    {
+     "as": "patient",
+     "want": "to book a doctor and get an e-prescription I can verify",
+     "ac": "Slot locked; reminders; PDF with verify link e-mailed.",
+     "s": "on",
+     "p": [
+      "P45"
+     ]
+    },
+    {
+     "as": "pharmacy",
+     "want": "to quote a prescription with substitutes",
+     "ac": "15-minute window; patient approves before paying.",
+     "s": "on",
+     "p": [
+      "P45"
+     ]
+    },
+    {
+     "as": "customer of a repair, printing, tent-house or events shop",
+     "want": "to book an appointment from the shop page",
+     "ac": "Services with duration and fee; Book opens free times for that service; otherwise Call / WhatsApp.",
+     "s": "on",
+     "p": [
+      "P49",
+      "P50"
+     ],
+     "n24": 1
+    },
+    {
+     "as": "service shop owner",
+     "want": "to be told to set up online bookings",
+     "ac": "Seller Central shows 'Take bookings online → Set up appointments' until the booking page is LIVE.",
+     "s": "on",
+     "p": [
+      "P50"
+     ],
+     "n24": 1
+    }
+   ]
+  },
+  {
+   "id": "F18",
+   "name": "Other services",
+   "color": "#9a3412",
+   "who": "Customers and shops using subscriptions, smart shopping, purchase lists, Puja and WhatsApp alerts (23-Nov atlas, chapter 15).",
+   "stages": [
+    {
+     "t": "Subscriptions",
+     "d": "Milk, bread, newspapers: daily / weekly / monthly; order made 05.00 IST from the wallet; low wallet = payment pending; skip, pause, change quantity.",
+     "s": "chk",
+     "p": [],
+     "to": [
+      [
+       "F4.4",
+       "daily order to the shop"
+      ],
+      [
+       "F11.1",
+       "wallet debit"
+      ]
+     ]
+    },
+    {
+     "t": "Smart shopping",
+     "d": "Photo or voice list in any language read by AI, matched to products, compared across up to 15 shops within 3 km, then a normal cart. 40 AI calls per user a day; photos deleted after 30 days.",
+     "s": "chk",
+     "p": [],
+     "to": [
+      [
+       "F2.3",
+       "re-priced into the cart"
+      ]
+     ]
+    },
+    {
+     "t": "Purchase lists",
+     "d": "Weekly / monthly lists for one shop; prices checked like the cart; daily reminders.",
+     "s": "chk",
+     "p": [],
+     "to": [
+      [
+       "F2.3",
+       "list confirmed into the cart"
+      ]
+     ]
+    },
+    {
+     "t": "Puja Samagri & Event Management",
+     "d": "Puja is a shop category with a 499-item master (EN/HI/MR); festival collections; Event Management advert page.",
+     "s": "on",
+     "p": [
+      "P08"
+     ]
+    }
+   ],
+   "us": [
+    {
+     "as": "customer",
+     "want": "my milk delivered every morning from my wallet",
+     "ac": "05.00 IST order; low wallet tells me before it fails.",
+     "s": "chk",
+     "p": []
+    },
+    {
+     "as": "customer",
+     "want": "to photograph my handwritten list and see the cheapest shop",
+     "ac": "Lines read, matched, compared within 3 km, moved to cart.",
+     "s": "chk",
+     "p": []
+    }
+   ]
+  }
+ ],
+ "decisions": [
+  {
+   "id": "D1",
+   "t": "Switch on the new delivery-fee slabs?",
+   "q": "Rules deliveryFees + fulfilmentOptions on gokesari.com. Defaults that need your OK: GoKesari bears a trip dearer than quoted once the shop's 5% / 15% limit is reached, and a trip that cannot be priced counts as ₹40.",
+   "w": "Built in #871/#881, OFF on gokesari.com.",
+   "f": "F11.4"
+  },
+  {
+   "id": "D2",
+   "t": "Recover GST on delivery from the shop?",
+   "q": "The customer's delivery charge includes GST; GoKesari's GST on it is charged to the shop. Needs the CA's confirmation of the invoice wording.",
+   "w": "Built in #888, rule recoverDeliveryGst OFF.",
+   "f": "F11.4"
+  },
+  {
+   "id": "D3",
+   "t": "TDS rate on dealer commission",
+   "q": "You said 20%; section 194H is 2% with PAN (20% without). Which should the payout run use?",
+   "w": "The CA should confirm before the first SBI run.",
+   "f": "F11.7"
+  },
+  {
+   "id": "D4",
+   "t": "Upgrade the SBI account for bulk payouts",
+   "q": "YONO Business is on Saral (one user). Bulk upload needs Vyapaar or Vistaar with a maker and an authoriser, plus SBI's file template.",
+   "w": "Rule dealerBankRun stays OFF until then.",
+   "f": "F7.6"
+  },
+  {
+   "id": "D5",
+   "t": "Turn on online GST / PAN checks via Cashfree",
+   "q": "Once Cashfree activates PAN, GSTIN, Udyam and FSSAI checks and the wallet is topped up: set cashfreeDocTypes on gokesari.com and switch identity verification back ON?",
+   "w": "Cashfree KYC form resubmitted 15-Dec (Ecomed for pharmacy).",
+   "f": "F3.4"
+  },
+  {
+   "id": "D6",
+   "t": "Shop referrals ON on gokesari.com",
+   "q": "You said yes on 15-Dec once the fee-quote fix (#870) was live. #870 is merged; I have not re-checked whether the rule is ON. Confirm it should be ON.",
+   "w": "10% off for the new shop, ₹200 to the referring shop, max 20 a year.",
+   "f": "F4.10"
+  },
+  {
+   "id": "D7",
+   "t": "Role of GoKesari's own riders",
+   "q": "Since partner-first (11-Dec) riders get no offers. Keep them on standby, use them as fallback after partners, or before partners in Kharadi?",
+   "w": "A setting change only (channel order).",
+   "f": "F6.3"
+  },
+  {
+   "id": "D8",
+   "t": "Fix the Seller SLA wording",
+   "q": "SLA v1.0 §9 says '2% of the order value'; the rule is item value only. Approve the change after your advocate's review?",
+   "w": "Shops accept the SLA at registration.",
+   "f": "F3.3"
+  },
+  {
+   "id": "D9",
+   "t": "Adloggs: resume talks?",
+   "q": "The 3-day hold ended 17-Dec. Reply to Adloggs (₹5,000 + ₹499/month) or keep it on hold?",
+   "w": "Shiprocket Quick is the only partner ON; Borzo waits for its live token.",
+   "f": "F10.6"
+  },
+  {
+   "id": "D10",
+   "t": "Borzo live token",
+   "q": "Move the two Borzo test orders through their stages on Borzo's test page and e-mail api.in@borzodelivery.com for the live token, then add Borzo on gokesari.com as a fallback (priority 50)?",
+   "w": "Connector is live (#866).",
+   "f": "F5.3"
+  },
+  {
+   "id": "D11",
+   "t": "Cashfree split at source for shops",
+   "q": "Plan Cashfree Easy Split so the shop's share goes straight to its bank? It needs Cashfree activation first.",
+   "w": "Today GoKesari settles shops weekly.",
+   "f": "F11.3"
+  },
+  {
+   "id": "D12",
+   "t": "Petpooja go-live",
+   "q": "Ask Petpooja for staging and production keys so the real order test can run, then switch it ON for restaurants on your word.",
+   "w": "Built (#833), ON on staging only.",
+   "f": "F4.3"
+  },
+  {
+   "id": "D13",
+   "t": "Shop settlement: weekly or next working day?",
+   "q": "The 27-Nov flow spec default (which you accepted) says shops are settled the next working day; the 07-Dec flows and gokesari.com settle weekly with a 3-day hold. Which is the rule?",
+   "w": "Found while comparing with the older files.",
+   "f": "F11.3"
+  },
+  {
+   "id": "D14",
+   "t": "Confirm the SAC codes of the four new booking categories",
+   "q": "Mobile Phone Repair 998714, Printing / Photocopy 998912, Tent House / Decoration 997329, Event Management 998596 were set as defaults; the CA should confirm them before invoices are filed.",
+   "w": "Migration 0264, live 24-Dec.",
+   "f": "F17.5"
+  },
+  {
+   "id": "D15",
+   "t": "Keep the 0.01 layout-shift target (D-137)?",
+   "q": "The nearby-shops page is now 0.0108 CLS (Google 'good' is ≤ 0.1). Keep the test suite's stricter 0.01 target, or accept ≤ 0.1?",
+   "w": "Release #929 review, 24-Dec.",
+   "f": "F12.6"
+  },
+  {
+   "id": "D16",
+   "t": "Start the home-page speed pass (D-138)?",
+   "q": "Customer home LCP 5.1 s on a mid-range Android over 4G (target ≤ 2.5 s). Needs a measured pass on staging; proposed as its own task.",
+   "w": "Release #929 review, 24-Dec.",
+   "f": "F12.6"
+  },
+  {
+   "id": "D17",
+   "t": "Owner / design decisions left open in release #929",
+   "q": "E-02, E-30, E-34 (test-site and mailbox items), D-143, D-153 (owner to confirm), D-136 (design), D-144 (not built). Which should be built next?",
+   "w": "Skipped in #929 as briefed.",
+   "f": "F12.6"
+  }
+ ],
+ "policies": [
+  {
+   "id": "P58",
+   "d": "24-Dec-2026",
+   "t": "Release queue: add 'ready-for-staging' only after the PR's own CI checks are green (labelling while they run gets 'staging-blocked'). Only 'Production database' (prod-db) is required to merge; the 'staging-queue' status may stay pending.",
+   "r": "CLAUDE.md, staging queue"
+  },
+  {
+   "id": "P57",
+   "d": "24-Dec-2026",
+   "t": "The three new switches went ON for all of India on gokesari.com on the owner's word, after release #925 passed on test.gokesari.com; each change recorded with its reason in Admin → Feature flags.",
+   "r": "Admin → Feature flags"
+  },
+  {
+   "id": "P56",
+   "d": "24-Dec-2026",
+   "t": "Owner may say 'release now': #925 and #929 went to gokesari.com the same evening as soon as staging passed, one at a time, outside the 23.00 window.",
+   "r": "release process"
+  },
+  {
+   "id": "P55",
+   "d": "24-Dec-2026",
+   "t": "An old order that a delivery partner still holds (offered, accepted or picked up) cannot be closed this way; operations close it from Help.",
+   "r": "close_old_orders_enabled (built default)"
+  },
+  {
+   "id": "P54",
+   "d": "24-Dec-2026",
+   "t": "First one is final: whoever closes an old order first decides; the other side cannot change it afterwards (owner).",
+   "r": "close_old_orders_enabled"
+  },
+  {
+   "id": "P53",
+   "d": "24-Dec-2026",
+   "t": "An old order closed as Rejected goes through the normal shop / operator cancel: anything paid online or by wallet is refunded in full and stock is restored (owner: 'Paid ones refund').",
+   "r": "close_old_orders_enabled; cancelOrder"
+  },
+  {
+   "id": "P52",
+   "d": "24-Dec-2026",
+   "t": "An old order closed as Completed moves no money: no payment, no cash-on-delivery record, no shop payout, no commission, no shop-wallet charge, no referral or dealer reward, no invoice. The other side is told and can raise a dispute.",
+   "r": "close_old_orders_enabled; orders.closed_as_old_*"
+  },
+  {
+   "id": "P51",
+   "d": "24-Dec-2026",
+   "t": "An order placed more than 1 day ago and still open (Pending … Out for delivery, Failed) may be closed by its customer or its shop (owner, staff with orders.edit, operations) as Completed or Rejected. Shops see an 'Old open orders' card on Seller Central → Orders.",
+   "r": "flag close_old_orders_enabled (ON on gokesari.com since 20:15 IST 24-Dec)"
+  },
+  {
+   "id": "P50",
+   "d": "24-Dec-2026",
+   "t": "Service shops take appointments through the consultant booking engine: 'Book an appointment' on the shop page (services, duration, fee incl. deposit, modes; Book opens the free times for that service); shops without a live booking page show Call / WhatsApp to book; owners are prompted 'Take bookings online → Set up appointments'. Four booking categories added (SAC 998714, 998912, 997329, 998596 — to be confirmed by the CA).",
+   "r": "flag service_booking_enabled (ON on gokesari.com since 20:15 IST 24-Dec) + rule consultBooking"
+  },
+  {
+   "id": "P49",
+   "d": "24-Dec-2026",
+   "t": "The slim header and the delivery choice apply only to food and goods shops. Service shops (mobile repair, printing / photocopy, tent house, event management) and consultants get appointment booking instead.",
+   "r": "categoryGroupOf(shopType) = SHOPPING"
+  },
+  {
+   "id": "P48",
+   "d": "24-Dec-2026",
+   "t": "Pickup: no delivery address and no delivery fee; the wallet is not offered; pay online (when rule uxAudit2026.checkoutPayments is ON) or in cash at the shop; the pickup time reaches the shop as 'Pickup: …'.",
+   "r": "flag shop_order_choice_enabled"
+  },
+  {
+   "id": "P47",
+   "d": "24-Dec-2026",
+   "t": "Cart delivery choice for food and goods shops: 'Now' = delivered within the next hour; 'Schedule' = the shop delivers at a booked time, or the customer picks up at the store at a chosen time. Shown only when every shop in the cart delivers.",
+   "r": "flag shop_order_choice_enabled"
+  },
+  {
+   "id": "P46",
+   "d": "24-Dec-2026",
+   "t": "Food and goods shops (shopping group) open with a slim shop header: logo, name, open / closed, 'Delivery within 1 hour' (or 'Delivery from …' / 'Pickup only'), minimum order, rating and a Call icon. Hours, delivery hours, payments, WhatsApp / Message, Directions, fees, reviews and address move under 'Shop info'. Products start on the first screen.",
+   "r": "flag shop_order_choice_enabled (ON on gokesari.com since 20:14 IST 24-Dec)"
+  },
+  {
+   "id": "P01",
+   "d": "22-Dec-2026",
+   "t": "Orders can be placed while a shop is closed; an order never expires unless the shop or an admin rejects it.",
+   "r": "rule shopAcceptance stays OFF"
+  },
+  {
+   "id": "P02",
+   "d": "10-Dec-2026",
+   "t": "Every commission and TDS deduction is kept in the database; monthly statement shows both; the CA files 26Q / Form 16A.",
+   "r": "tax/commission-tds"
+  },
+  {
+   "id": "P03",
+   "d": "10 & 20-Dec-2026",
+   "t": "Dealer commission is paid monthly from GoKesari's own SBI account by bulk file: close on the 1st, owner approves in the app, bank checker approves, paid on the 5th. No Cashfree Payouts or RazorpayX for commission.",
+   "r": "rule dealerBankRun (OFF)"
+  },
+  {
+   "id": "P04",
+   "d": "22-Dec-2026",
+   "t": "Admin may bulk-import a shop's POS list; SKUs keep the shop's POS code; non-products are left out with reasons.",
+   "r": "/admin/product-import"
+  },
+  {
+   "id": "P05",
+   "d": "23-Dec-2026 (replaces 16 & 17-Dec)",
+   "t": "Delivery fee by distance: order below ₹200, the customer pays the actual trip cost; ₹200 and above, the shop pays up to 5% of the order (food shops, restaurants, cloud kitchens 15%) and the customer the rest; platform fee ₹5 flat on every order; the shop pays 2% platform charges on products, hidden from the customer, and gets a daily e-mail (none on a day without orders); GST on delivery recovered from the shop. Policy: GOKESARI_DELIVERY_CHARGES_POLICY_2026-12-23.",
+   "r": "rules deliveryFees, recoverDeliveryGst (OFF)"
+  },
+  {
+   "id": "P06",
+   "d": "17-Dec-2026",
+   "t": "The 2% commission (+GST) is charged on item value only, not on delivery or platform fee. Owner wants Cashfree split at source.",
+   "r": "order_financials"
+  },
+  {
+   "id": "P07",
+   "d": "12-Dec-2026",
+   "t": "PAN, GSTIN, Udyam and FSSAI checks move to Cashfree (pay per use); FSSAI release held until Cashfree activates.",
+   "r": "rule sellerVerification.cashfreeDocTypes"
+  },
+  {
+   "id": "P08",
+   "d": "13-Dec-2026",
+   "t": "Puja Samagri is a shop category, not a menu item; Event Management has its own advert page.",
+   "r": "#858, #860"
+  },
+  {
+   "id": "P09",
+   "d": "11-Dec-2026",
+   "t": "Partner first: ready orders go to delivery partners unless the shop chose its own delivery; GoKesari riders are not offered orders by default; 3 tries then the shop delivers.",
+   "r": "rule deliveryAllocation.channelOrder"
+  },
+  {
+   "id": "P10",
+   "d": "15 & 16-Dec-2026",
+   "t": "Menus show 'Invite friends' (customer code); dealers, franchisees and super franchisees also get 'Invite shop' that opens shop registration with their code.",
+   "r": "#867, #873"
+  },
+  {
+   "id": "P11",
+   "d": "15-Dec-2026",
+   "t": "Shop referrals: new shop 10% off the fee, referring shop ₹200 wallet credit, max 20 a year.",
+   "r": "rule shopReferrals (check)"
+  },
+  {
+   "id": "P12",
+   "d": "09 & 16-Dec-2026",
+   "t": "Photos are saved even if the AI fails; customers swipe and zoom photos; seller screens should match or beat the best seller dashboards.",
+   "r": "#822, #877, #878"
+  },
+  {
+   "id": "P13",
+   "d": "16-Dec-2026",
+   "t": "All of a shop's products on one page with in-shop search and filters; no pagers on customer product lists.",
+   "r": "#875, #876"
+  },
+  {
+   "id": "P14",
+   "d": "08 & 11 & 14-Dec-2026",
+   "t": "Each shop sets delivery hours separate from opening hours; a day may have two opening windows; closed-for-delivery shops take booked-time orders.",
+   "r": "shops.delivery_hours; #842, #863"
+  },
+  {
+   "id": "P15",
+   "d": "13-Dec-2026",
+   "t": "Shops can add a single own product; Excel rows with unknown Product IDs become own products.",
+   "r": "#858"
+  },
+  {
+   "id": "P16",
+   "d": "14-Dec-2026",
+   "t": "Cash on delivery and advance booking are on for every shop (COD up to ₹2,000).",
+   "r": "#864"
+  },
+  {
+   "id": "P17",
+   "d": "10-Dec-2026",
+   "t": "Restaurants on Petpooja receive GoKesari orders in their POS; ON on staging only; prod on the owner's word.",
+   "r": "#833"
+  },
+  {
+   "id": "P18",
+   "d": "11-Dec-2026",
+   "t": "Pilot area is Kharadi, Pune; Maharashtra later; partner coverage is checked for Kharadi pins first.",
+   "r": "—"
+  },
+  {
+   "id": "P19",
+   "d": "14-Dec-2026",
+   "t": "Adloggs on hold (3 days); Borzo added as connector, live token after two test orders.",
+   "r": "#866"
+  },
+  {
+   "id": "P20",
+   "d": "11-Dec-2026",
+   "t": "Partner priority decides: Shiprocket Quick first (10), the rest fallback.",
+   "r": "delivery_providers.priority"
+  },
+  {
+   "id": "P21",
+   "d": "07-Dec-2026",
+   "t": "Rider sign-up: 12 items in 2 steps; police verification off; emergency contact after approval.",
+   "r": "#808"
+  },
+  {
+   "id": "P22",
+   "d": "06-Dec-2026",
+   "t": "Agreements accepted with one tick and a typed name on the same screen; no SMS code.",
+   "r": "—"
+  },
+  {
+   "id": "P23",
+   "d": "25-Nov & 06-Dec-2026",
+   "t": "Switches: test ON, prod OFF until the owner says; test site has relaxed sign-in.",
+   "r": "platform_settings + four-eye"
+  },
+  {
+   "id": "P24",
+   "d": "27 & 30-Nov-2026",
+   "t": "One-factor sign-in by default; periodic second check by role; staff every time; big-order code.",
+   "r": "flag dual_auth ON"
+  },
+  {
+   "id": "P25",
+   "d": "29-Nov-2026",
+   "t": "Identity verification switched OFF on gokesari.com (owner).",
+   "r": "identity verification switch"
+  },
+  {
+   "id": "P26",
+   "d": "21-Nov-2026",
+   "t": "Wizard food shops can go live without FSSAI for 90 days; admin may give a 30-day override.",
+   "r": "DI-14"
+  },
+  {
+   "id": "P27",
+   "d": "19-Nov & 01-Dec-2026",
+   "t": "Production gateway is Cashfree; online payments ON.",
+   "r": "PAYMENT_GATEWAY=CASHFREE"
+  },
+  {
+   "id": "P28",
+   "d": "21 & 22-Nov-2026",
+   "t": "Must-have before live: GST or PAN, FSSAI for food; admin sets must-have / promise / optional per shop type.",
+   "r": "/admin document rules"
+  },
+  {
+   "id": "P29",
+   "d": "28-Nov-2026",
+   "t": "Registration fee can be paid later, approved by the code's dealer (admin fallback).",
+   "r": "pay later (OFF)"
+  },
+  {
+   "id": "P30",
+   "d": "20–27-Nov-2026",
+   "t": "Free dealer 20% one-time (no monthly); franchise 25% own / 4% / 3% team + 20% of GoKesari's 2% in zone; super dealer extra 3% team fees + 2% of commission.",
+   "r": "dealer scheme engine"
+  },
+  {
+   "id": "P31",
+   "d": "27-Nov-2026",
+   "t": "Sign-in is one mobile/e-mail box + I agree + Get code; no Google or link.",
+   "r": "/signin"
+  },
+  {
+   "id": "P32",
+   "d": "01-Dec-2026",
+   "t": "Dealer statements every Monday (even ₹0) and on the 1st with FY-to-date; copies to ceo@gokesari.com.",
+   "r": "cron"
+  },
+  {
+   "id": "P33",
+   "d": "05-Dec-2026",
+   "t": "Grocery supermarket sections: 33 sections at /grocery.",
+   "r": "#797"
+  },
+  {
+   "id": "P34",
+   "d": "30-Nov-2026",
+   "t": "Franchise fee in full or 25% + 3/6 EMIs; 7 days late suspended, 30 days zone released.",
+   "r": "#728"
+  },
+  {
+   "id": "P35",
+   "d": "23-Nov-2026",
+   "t": "Guests build a browser cart; sign-in only at Place order.",
+   "r": "#504"
+  },
+  {
+   "id": "P36",
+   "d": "Oct-2026",
+   "t": "Rider cash-out ₹100–₹10,000, weekly or monthly, no fee; TDS 194C.",
+   "r": "gig payouts"
+  },
+  {
+   "id": "P37",
+   "d": "Nov-2026",
+   "t": "Finished PRs go through the staging queue; never merge into staging by hand.",
+   "r": "ready-for-staging"
+  },
+  {
+   "id": "P38",
+   "d": "12-Dec-2026",
+   "t": "The same PR number carries a change from CI to production.",
+   "r": "#850"
+  },
+  {
+   "id": "P39",
+   "d": "25-Nov & 17-Dec-2026",
+   "t": "Production database check migrates before merge; post-deploy check compares the exact commit served.",
+   "r": "prod-db, #883, #900"
+  },
+  {
+   "id": "P40",
+   "d": "20-Nov-2026",
+   "t": "Production releases once a day at 23.00 IST unless the owner says release now.",
+   "r": "—"
+  },
+  {
+   "id": "P41",
+   "d": "27-Nov-2026",
+   "t": "Returns within 2 days; food and medicines not returnable; ₹0 cancellation charge after packing; commission held until the return window + 1 day and reversed on refund (clawback).",
+   "r": "spec v3 F16, F22"
+  },
+  {
+   "id": "P42",
+   "d": "27-Nov-2026",
+   "t": "Free dealer scheme valid 12 months, no tail; paid franchise 1 year + 2-year tail; a second buyer of a zone inherits no shops; buyers after the first 25 get the same recurring rate.",
+   "r": "spec v3 S8, S9, Q6"
+  },
+  {
+   "id": "P43",
+   "d": "23 & 27-Nov-2026",
+   "t": "No society fee; account deletion after 90 days; tax records kept 8 years, the rest anonymised.",
+   "r": "spec v3 S11, S12; #518"
+  },
+  {
+   "id": "P44",
+   "d": "27-Nov-2026",
+   "t": "First support reply within 4 working hours; fee for paid support services decided later (switch OFF).",
+   "r": "spec v3 S7, Q12"
+  },
+  {
+   "id": "P45",
+   "d": "20-Nov-2026",
+   "t": "GoKesari Health ON in production at launch; Prime listing free (₹999 + 2% later); medical shops pay the same 2%.",
+   "r": "Health module"
+  }
+ ],
+ "money": [
+  [
+   "Shop owner pays",
+   "Registration fee",
+   "₹999 + 18% GST = ₹1,178.82; yearly renewal",
+   "on",
+   "F3.7 F11.1"
+  ],
+  [
+   "New shop (shop-referred) pays",
+   "Shop-referral discount",
+   "10% off the fee",
+   "wait",
+   "F3.7"
+  ],
+  [
+   "Referring shop earns",
+   "Shop referral",
+   "₹200 wallet credit, max 20 a year",
+   "wait",
+   "F4.10"
+  ],
+  [
+   "Shop owner pays",
+   "Order commission",
+   "2% (+GST) of item value; not on delivery or platform fee",
+   "on",
+   "F4.7 F11.2"
+  ],
+  [
+   "Shop owner receives",
+   "Weekly settlement",
+   "Item value − commission, 3-day hold",
+   "on",
+   "F4.7 F11.3"
+  ],
+  [
+   "Customer pays",
+   "Delivery fee today",
+   "The shop's own flat fee (₹0 at most shops)",
+   "on",
+   "F2.5"
+  ],
+  [
+   "Customer pays",
+   "Delivery fee by distance",
+   "Below ₹200: actual trip cost · ₹200+: trip cost − shop share (5%, food 15%)",
+   "off",
+   "F11.4"
+  ],
+  [
+   "Customer pays",
+   "Platform fee",
+   "₹5 flat on every order",
+   "off",
+   "F11.4"
+  ],
+  [
+   "Shop owner pays",
+   "Delivery share + GST on delivery",
+   "From ₹200: trip cost up to 5% of the order (food 15%); GoKesari's GST on delivery",
+   "off",
+   "F11.4"
+  ],
+  [
+   "Customer limit",
+   "Cash on delivery",
+   "Up to ₹2,000 an order, every shop",
+   "on",
+   "F2.6"
+  ],
+  [
+   "Customer earns",
+   "Refer a friend",
+   "₹50 each side, max 20",
+   "on",
+   "F2.10"
+  ],
+  [
+   "Free dealer earns",
+   "Registration commission",
+   "20% of fee = ₹199.80 once per shop",
+   "on",
+   "F7.4"
+  ],
+  [
+   "Dealer receives",
+   "Payout",
+   "Monthly on the 5th via SBI bulk file; TDS per D3",
+   "wait",
+   "F7.6 F11.7"
+  ],
+  [
+   "Franchise owner pays",
+   "Zone fee",
+   "₹1,50,000 + GST per zone / 12 months, or 25% + 3/6 EMIs",
+   "on",
+   "F8.3"
+  ],
+  [
+   "Franchise owner earns",
+   "Own / team / zone",
+   "25% · 4% / 3% · 20% of GoKesari's 2% monthly",
+   "on",
+   "F8.5"
+  ],
+  [
+   "Super dealer earns",
+   "Team extra",
+   "3% of team fees + 2% of GoKesari's commission",
+   "on",
+   "F9.3"
+  ],
+  [
+   "Rider earns",
+   "Delivery pay",
+   "₹20 + ₹8/km; TDS 1% (20% without PAN)",
+   "on",
+   "F6.5"
+  ],
+  [
+   "GoKesari pays",
+   "Partner delivery",
+   "Partner's quote (e.g. Shiprocket Quick ₹97 for one Shidori order)",
+   "on",
+   "F5.4"
+  ],
+  [
+   "Shop owner pays",
+   "Free-trial coupon",
+   "₹0 for N days (1–366), then ₹999 + GST; one trial per owner and PAN",
+   "on",
+   "F3.7 F4.8"
+  ],
+  [
+   "Customer pays",
+   "Pickup order",
+   "Order value at the shop (cash) or online",
+   "on",
+   "F2.5 F2.6"
+  ],
+  [
+   "GoKesari pays (rule 'Pune default')",
+   "Partner booking quote",
+   "₹20 first 2 km + ₹8/km; +₹5/kg over 5 kg; peak 8–10 and 18–21 +₹10; free for the customer at ₹499+",
+   "chk",
+   "F5.3 F5.4"
+  ],
+  [
+   "Rider earns",
+   "Rider referral",
+   "₹500 when the referred rider does 20 deliveries in 30 days",
+   "on",
+   "F6.5"
+  ],
+  [
+   "Franchise owner",
+   "Launch offer",
+   "₹1.5 lakh price until 25 owners or 25 zones; later buyers: same recurring rate",
+   "on",
+   "F8.3 F8.5"
+  ],
+  [
+   "Tiered dealer",
+   "20 / 4 / 3 % + renewals 10 / 2 / 1 %",
+   "Rule OFF on gokesari.com",
+   "off",
+   "F7.4"
+  ],
+  [
+   "Business / Growth partner",
+   "₹11,000 / ₹21,000 schemes",
+   "Suspended",
+   "off",
+   "F7.1"
+  ],
+  [
+   "Patient pays",
+   "Consult fee / medicines",
+   "Doctor's fee; pharmacy bill; 2% commission on medicines",
+   "on",
+   "F17.2 F17.4"
+  ],
+  [
+   "Customer (pickup)",
+   "Delivery fee on a pickup order",
+   "₹0 — no delivery fee, no address",
+   "on",
+   "F2.5 F2.6"
+  ],
+  [
+   "Customer / shop",
+   "Old order closed as Completed",
+   "₹0 — no payment, payout, commission, wallet charge or reward",
+   "on",
+   "F2.9 F4.5"
+  ],
+  [
+   "Customer",
+   "Old order closed as Rejected",
+   "Full refund of anything paid online or by wallet",
+   "on",
+   "F2.9 F11.5"
+  ]
+ ],
+ "changes": [
+  [
+   "24-Dec",
+   "Slim shop header (food & goods shops)",
+   "Products on the first screen; hours, payments, contact and directions under 'Shop info'. Release #925, ON on gokesari.com.",
+   "F2.2"
+  ],
+  [
+   "24-Dec",
+   "Now or Schedule in the cart",
+   "Now = within 1 hour; Schedule → shop delivers at a booked time or pick up at a chosen time.",
+   "F2.5"
+  ],
+  [
+   "24-Dec",
+   "Appointments for service shops",
+   "Repair, printing, tent house, events book through the consultant engine.",
+   "F17.5"
+  ],
+  [
+   "24-Dec",
+   "Close old orders",
+   "Over 1 day old: customer or shop marks Completed (no money) or Rejected (refund); first one is final.",
+   "F2.9"
+  ],
+  [
+   "24-Dec",
+   "14 defects fixed (release #929)",
+   "Plus 6 found already fixed, 1 not a defect (D-184); defect list updated (#930).",
+   "F12.6"
+  ],
+  [
+   "24-Dec",
+   "Release queue rules",
+   "Label only after CI is green; only prod-db is required; owner 'release now' used.",
+   "F12.1"
+  ],
+  [
+   "11-Dec",
+   "Partner first",
+   "Ready orders go to delivery partners; Shiprocket Quick first; GoKesari riders on standby.",
+   "F5"
+  ],
+  [
+   "16-Dec",
+   "Delivery fee slabs + ₹5 platform fee",
+   "Built, switched OFF; GST on delivery recovered from shop (17-Dec).",
+   "F11"
+  ],
+  [
+   "17-Dec",
+   "2% on items only",
+   "Commission never on delivery or platform fee.",
+   "F11"
+  ],
+  [
+   "20-Dec",
+   "Dealer payout through SBI",
+   "Owner approves, bank authorises, paid on the 5th; OFF until SBI upgrade.",
+   "F7"
+  ],
+  [
+   "22-Dec",
+   "Orders never expire",
+   "Closed shops take orders; only shop or admin rejects.",
+   "F4"
+  ],
+  [
+   "08–14-Dec",
+   "Delivery hours, split shift, booked times",
+   "Shops deliver at set times; two windows a day; booked slots.",
+   "F4"
+  ],
+  [
+   "16-Dec",
+   "One-page shop + in-shop search",
+   "No pagers; photo swipe and zoom; new seller home.",
+   "F2"
+  ],
+  [
+   "15–16-Dec",
+   "Invite friends / Invite shop",
+   "One referral entry; dealers get an Invite shop link.",
+   "F1"
+  ],
+  [
+   "12-Dec",
+   "KYC moving to Cashfree",
+   "PAN/GSTIN/Udyam/FSSAI; prod waits for Cashfree activation.",
+   "F3"
+  ],
+  [
+   "13-Dec",
+   "Catalogue",
+   "Add one own product; unknown Excel IDs become own products; admin bulk import.",
+   "F4"
+  ],
+  [
+   "14-Dec",
+   "COD + booking for every shop",
+   "Cash on delivery up to ₹2,000 at all shops.",
+   "F2"
+  ],
+  [
+   "07-Dec",
+   "Rider sign-up 12 items",
+   "Two steps; emergency contact after approval.",
+   "F6"
+  ],
+  [
+   "10-Dec",
+   "Petpooja connector",
+   "Restaurants' POS; staging only, waits for keys.",
+   "F4"
+  ],
+  [
+   "12-Dec",
+   "Same PR number to prod",
+   "Plus exact-commit post-deploy check (17-Dec).",
+   "F12"
+  ],
+  [
+   "27-Nov → 22-Dec",
+   "Order timeouts replaced",
+   "Spec v3 auto-cancel after 10 min and rider-first search replaced by 'never expire' (22-Dec) and partner first (11-Dec).",
+   "F4"
+  ]
+ ],
+ "examples": [
+  {
+   "t": "A shop registers with Dolke's code (Dolke is in Deepak's team)",
+   "path": "F7.3 F3.7 F11.2 F7.4 F9.3",
+   "rows": [
+    [
+     "Shop pays",
+     "₹999 + ₹179.82 GST = ₹1,178.82"
+    ],
+    [
+     "Dolke (free dealer, 20%)",
+     "₹199.80"
+    ],
+    [
+     "Deepak (super dealer, 3%, extra)",
+     "₹29.97"
+    ],
+    [
+     "GST to government",
+     "₹179.82"
+    ],
+    [
+     "GoKesari keeps",
+     "₹769.23"
+    ]
+   ],
+   "note": "Unchanged from 07-Dec."
+  },
+  {
+   "t": "A shop registers with a franchise owner's code in his zone",
+   "path": "F8.4 F3.7 F11.2 F8.5",
+   "rows": [
+    [
+     "Shop pays",
+     "₹1,178.82"
+    ],
+    [
+     "Franchise owner (25%)",
+     "₹249.75"
+    ],
+    [
+     "GoKesari keeps",
+     "₹749.25"
+    ]
+   ],
+   "note": "Unchanged from 07-Dec."
+  },
+  {
+   "t": "A ₹1,000 order (items) at a shop registered by Dolke, inside a franchise zone",
+   "path": "F2.6 F4.4 F5.4 F11.2 F11.3 F11.6",
+   "rows": [
+    [
+     "Customer pays",
+     "₹1,000 + the shop's delivery fee (₹0 at most shops)"
+    ],
+    [
+     "GoKesari commission (2% of items, + GST)",
+     "₹20 + ₹3.60 GST"
+    ],
+    [
+     "Shop settlement",
+     "₹980 − ₹3.60 GST, weekly, 3-day hold"
+    ],
+    [
+     "Franchise owner(s) (20% of ₹20)",
+     "₹4 a month, split"
+    ],
+    [
+     "Deepak (2% of ₹20, extra)",
+     "₹0.40 a month"
+    ],
+    [
+     "Delivery",
+     "Partner's quote, paid by GoKesari (07-Dec showed a GoKesari rider: ₹20 + 3 × ₹8 = ₹44)"
+    ]
+   ],
+   "note": "Changed: commission on item value + GST shown; partner first replaces the rider line."
+  },
+  {
+   "t": "Same ₹1,000 grocery order with the 23-Dec delivery fee ON (not yet), trip ₹60",
+   "path": "F11.4",
+   "rows": [
+    [
+     "Customer pays",
+     "₹1,000 + ₹10 delivery (₹60 trip − shop's ₹50) + ₹20 platform fee (2%)"
+    ],
+    [
+     "Shop pays",
+     "₹50 (its 5% limit), plus GoKesari's GST on delivery"
+    ],
+    [
+     "Commission",
+     "Still 2% of ₹1,000 only"
+    ]
+   ],
+   "note": "New. Applies only after D1 and D2."
+  },
+  {
+   "t": "A shop registers with Dolke's code using a 60-day free trial",
+   "path": "F3.7 F3.8 F4.8 F11.2 F7.4",
+   "rows": [
+    [
+     "Day 0",
+     "Shop ₹0 · Dolke ₹0 · Deepak ₹0"
+    ],
+    [
+     "Day 60, fee paid",
+     "₹1,178.82; Dolke ₹199.80; Deepak ₹29.97"
+    ],
+    [
+     "Not paid after grace",
+     "Shop suspended; live again once paid"
+    ]
+   ],
+   "note": "Unchanged from 07-Dec."
+  },
+  {
+   "t": "A franchise owner buys one zone: 25% + 6 instalments",
+   "path": "F8.1 F8.2 F8.3 F11.1 F8.4 F8.5",
+   "rows": [
+    [
+     "Zone total",
+     "₹1,50,000 + ₹27,000 GST = ₹1,77,000"
+    ],
+    [
+     "Advance (25%), zone live",
+     "₹44,250"
+    ],
+    [
+     "6 instalments",
+     "6 × ₹22,125 = ₹1,32,750"
+    ],
+    [
+     "His own shop in the zone",
+     "₹249.75, held until the last instalment"
+    ],
+    [
+     "Late 7 / 30 days",
+     "Suspended / zone released, money paid kept"
+    ]
+   ],
+   "note": "Unchanged from 07-Dec."
+  }
+ ],
+ "files": [
+  [
+   "Interlocked flows v2026.12.07",
+   "07-Dec-2026",
+   "Doc_GoKesari/Devlopment_Trackers/GOKESARI_INTERLOCKED_FLOWS_v2026.12.07_2026-12-07.html",
+   "11 flows, 71 stages, 43 links, money sheet, 5 examples",
+   "All 71 stages kept (F2, F4, F5, F11 renumbered where stages were added). All 43 links present. All money rows kept, 10 added. All 5 examples kept, 1 updated, 1 added."
+  ],
+  [
+   "Approved flow spec v3, F1–F22 + owner answers",
+   "27-Nov-2026",
+   "Doc_GoKesari/Devlopment_Trackers/flow-spec-v3-2026-11-27.md and GOKESARI_FLOWS_V3_OPEN_DECISIONS_2026-11-27.md",
+   "22 flows, section-8 defaults S1–S12, Q6, Q11, Q12, Q14",
+   "All 22 flows mapped (table below). 4 that were missing were added: F13 Team lead & agent, F14 Society, F15 Support, F16 Recovery & closure; clawback added as F11.8; multi-shop cart added to F2.3. Two spec rules are replaced by later decisions (see 'Changed on purpose'). One conflict found: D13."
+  ],
+  [
+   "Flow Atlas",
+   "23-Nov-2026",
+   "docs/gokesari-audit/GOKESARI_FEATURE_FLOW_ATLAS_2026-11-23.html (also on the Mac)",
+   "18 chapters from the code",
+   "Every product chapter mapped. Added F17 Health & Consult and F18 Other services. Chapter 16 (events and jobs) is plumbing, not a user flow. Chapter 18 (risk register) stays off this page on purpose."
+  ],
+  [
+   "Master flows: money",
+   "28-Nov-2026",
+   "Doc_GoKesari/Devlopment_Trackers/GOKESARI_MASTER_FLOWS_MONEY_2026-11-28.html",
+   "Money flows",
+   "Already replaced by the 07-Dec version; nothing extra found."
+  ],
+  [
+   "Shop onboarding v3 flows",
+   "28-Nov-2026",
+   "Doc_GoKesari/Devlopment_Trackers/GOKESARI_ONBOARDING_V3_FLOWS_2026-11-28.html",
+   "Registration order",
+   "Same order as F3: referral → identity → agreements → GST/PAN → type & licences → address → fee → live → products."
+  ],
+  [
+   "Franchisee model flow",
+   "27-Nov-2026",
+   "Doc_GoKesari/Devlopment_Trackers/GOKESARI_FRANCHISEE_MODEL_FLOW_2026-11-27.html",
+   "Free dealer, paid franchise, super franchisee",
+   "In F7, F8, F9 with the later EMI (30-Nov) and Invite shop (16-Dec) changes."
+  ],
+  [
+   "Current flows",
+   "26-Nov-2026",
+   "Doc_GoKesari/Devlopment_Trackers/GOKESARI_CURRENT_FLOWS_2026-11-26.md",
+   "Customer order, onboarding, product upload, rider",
+   "In F2, F3, F4.2, F6; its gaps list was answered by spec v3."
+  ]
+ ],
+ "specmap": [
+  [
+   "F1 Dual verification",
+   "F1.2–F1.4"
+  ],
+  [
+   "F2 Customer order",
+   "F2"
+  ],
+  [
+   "F3 Order fulfilment",
+   "F4.4–F4.6, F5"
+  ],
+  [
+   "F4 Shop onboarding",
+   "F3"
+  ],
+  [
+   "F5 Licence reminders",
+   "F4.8"
+  ],
+  [
+   "F6 Shop subscription",
+   "F3.7, F4.8"
+  ],
+  [
+   "F7 Franchise",
+   "F8"
+  ],
+  [
+   "F8 Team lead / agent",
+   "F13 (added)"
+  ],
+  [
+   "F9 Commission and payout",
+   "F11.2, F11.6, F11.7"
+  ],
+  [
+   "F10 Franchise renewal",
+   "F8.6"
+  ],
+  [
+   "F11 Delivery partner",
+   "F6"
+  ],
+  [
+   "F12 Referral sharing",
+   "F1.7, F2.10, F4.10"
+  ],
+  [
+   "F13 Product and inventory setup",
+   "F4.2"
+  ],
+  [
+   "F14 Shop wallet and settlements",
+   "F4.7, F11.3"
+  ],
+  [
+   "F15 Society onboarding",
+   "F14 (added)"
+  ],
+  [
+   "F16 Cancellations, refunds, returns",
+   "F2.9, F11.5"
+  ],
+  [
+   "F17 Support and admin review",
+   "F15 (added)"
+  ],
+  [
+   "F18 Account recovery and closure",
+   "F16 (added)"
+  ],
+  [
+   "F19 Order timeouts",
+   "F2.5, F4.5, F5.4 (partly replaced)"
+  ],
+  [
+   "F20 Multi-shop cart",
+   "F2.3 (added)"
+  ],
+  [
+   "F21 Zone booking hold",
+   "F8.1"
+  ],
+  [
+   "F22 Clawback and tax",
+   "F11.8 (added), F11.7"
+  ]
+ ],
+ "superseded": [
+  [
+   "07 & 23-Dec flows: shop page shows hours, delivery hours, payments and contact on the first screen",
+   "Food and goods shops: slim header; details under 'Shop info'",
+   "24-Dec",
+   "F2.2"
+  ],
+  [
+   "23-Dec F2.5: the customer picks a delivery window (Express / Standard / Scheduled)",
+   "Food and goods shops: 'Now' or 'Schedule' → shop delivers / pick up, then a time",
+   "24-Dec",
+   "F2.5"
+  ],
+  [
+   "Spec v3 F19 (27-Nov): shop must accept within 10 min, else auto-cancel",
+   "Orders never expire; only the shop or an admin rejects",
+   "22-Dec",
+   "F4.5"
+  ],
+  [
+   "Spec v3 F19 (27-Nov): GoKesari rider first, search widens after 5 min, gives up after 20",
+   "Partner first: Shiprocket Quick, then other partners; 3 tries then the shop delivers",
+   "11-Dec",
+   "F5.2"
+  ],
+  [
+   "07-Dec F4.6: settlement = order value − 2%",
+   "Item value − 2% (+GST); not on delivery or platform fee",
+   "17-Dec",
+   "F4.7"
+  ],
+  [
+   "07-Dec F3.4: GST/PAN via Sandbox.co.in",
+   "Moving to Cashfree; gokesari.com waits for activation",
+   "12-Dec",
+   "F3.4"
+  ],
+  [
+   "07-Dec F7.6: payout on the 5th to the verified bank",
+   "Same date, now through GoKesari's own SBI bulk file (OFF until SBI upgrade)",
+   "20-Dec",
+   "F7.6"
+  ],
+  [
+   "07-Dec F2.4 / spec S10: the shop's own flat delivery fee",
+   "Still today's rule; slab fees decided 16-Dec are built but OFF (D1)",
+   "16-Dec",
+   "F2.5"
+  ],
+  [
+   "07-Dec F2.5: COD at shops that turned it on",
+   "COD and advance booking on for every shop",
+   "14-Dec",
+   "F2.6"
+  ],
+  [
+   "07-Dec F7.3 / 09-Dec menu: 'My referral code'",
+   "'Invite friends' for everyone + 'Invite shop' for dealers",
+   "15–16-Dec",
+   "F1.7"
+  ],
+  [
+   "07-Dec F5.3: GoKesari rider offer (first accept wins)",
+   "Riders on standby; offers only if added back to the channel order (D7)",
+   "11-Dec",
+   "F6.3"
+  ],
+  [
+   "Atlas 23-Nov risk: dealers could be paid without PAN / verified bank",
+   "PAN and verified bank required for dealer payouts",
+   "04-Dec",
+   "F7.6"
+  ]
+ ]
+}/*END*/</script>
+<script>
+{
+const D=JSON.parse(document.getElementById('data').textContent.replace('/*DATA*/','').replace('/*END*/',''));
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const F={};D.flows.forEach(f=>F[f.id]=f);
+const ST={on:['p-on','ON'],off:['p-off','OFF'],stg:['p-stg','Staging'],wait:['p-wait','Waiting'],chk:['p-chk','Not re-checked']};
+const pill=s=>`<span class="pill ${ST[s][0]}">${ST[s][1]}</span>`;
+const stageName=ref=>{const [fid,n]=ref.split('.');const s=F[fid]?.stages[n-1];return s?s.t:''};
+const chip=ref=>{const fid=ref.split('.')[0];return `<a class="chip" style="background:${F[fid].color}" href="#${fid}-${ref.split('.')[1]||1}">${esc(ref)}</a>`};
+const links=[];D.flows.forEach(f=>f.stages.forEach((s,i)=>(s.to||[]).forEach(([to,when])=>links.push({from:`${f.id}.${i+1}`,to,when}))));
+const into={};links.forEach(l=>(into[l.to]=into[l.to]||[]).push(l));
+const nStages=D.flows.reduce((a,f)=>a+f.stages.length,0),nNew=D.flows.reduce((a,f)=>a+f.stages.filter(s=>s.n).length,0),nUS=D.flows.reduce((a,f)=>a+f.us.length,0);
+document.getElementById('figs').innerHTML=[[D.flows.length,'flows'],[nStages,'stages'],[links.length,'links between flows'],[nUS,'user stories'],[D.policies.length,'policies'],[D.decisions.length,'decisions for you']].map(([n,l])=>`<div><b>${n}</b><span>${l}</span></div>`).join('');
+document.querySelector('header h1').textContent=`GoKesari product flows, 24-Dec-2026: ${D.flows.length} flows, ready for your approval`;
+document.querySelector('header .hero p').textContent=`Every flow is checked against the decisions you made up to today. ${nNew} stages changed since the 07-Dec version (${D.flows.reduce((a,f)=>a+f.stages.filter(s=>s.n24).length,0)} of them on 24-Dec: slim shop header, Now / Schedule in the cart, appointments for service shops, closing old orders, release rules), and ${D.decisions.length} decisions still need your answer before some switches can go ON on gokesari.com.`;
+document.getElementById('jump').innerHTML=[['changes','What changed'],['compare','Compared with old'],['decide','Decisions'],...D.flows.map(f=>[f.id,`${f.id} ${f.name}`]),['links','Links'],['policies','Policies'],['money','Money'],['examples','Examples'],['review','Your review']].map(([h,t])=>`<a href="#${h}">${esc(t)}</a>`).join('');
+document.getElementById('chg').innerHTML=D.changes.map(([d,t,x,f])=>`<li><b>${esc(t)}</b> ${chip(f)}<br>${esc(x)}<small>${esc(d)}</small></li>`).join('');
+// review state
+const KEY='gk-flows-review-v20261224';let R={flows:{},dec:{}};
+try{const x=JSON.parse(localStorage.getItem(KEY));if(x)R=x}catch(e){}
+if(window.claude?.hot?.data?.R)R=window.claude.hot.data.R;
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(R))}catch(e){};summary()};
+window.claude?.hot?.snapshot?.(()=>({R}));
+const seg=(kind,id,opts,cur)=>`<div class="seg" role="group">${opts.map(([v,l,c])=>`<button type="button" class="${c||''}" data-k="${kind}" data-id="${id}" data-v="${v}" aria-pressed="${cur===v}">${l}</button>`).join('')}</div>`;
+document.getElementById('dec').innerHTML=D.decisions.map(d=>{const r=R.dec[d.id]||{};return `<div class="dq" id="${d.id}"><div><h3>${d.id}. ${esc(d.t)}</h3><p>${esc(d.q)}</p><div class="why">${esc(d.w)} Stage ${chip(d.f)}</div></div>${seg('dec',d.id,[['yes','Yes','ok'],['no','No'],['later','Later']],r.v)}<textarea id="n-${d.id}" data-k="decn" data-id="${d.id}" aria-label="Note on ${d.id}" placeholder="Note (optional)">${esc(r.note||'')}</textarea></div>`}).join('');
+// flows
+document.getElementById('flowlist').innerHTML=D.flows.map(f=>{
+ const ins=[...new Set(f.stages.flatMap((s,i)=>(into[`${f.id}.${i+1}`]||[]).map(l=>l.from)))];
+ const outs=[...new Set(f.stages.flatMap(s=>(s.to||[]).map(t=>t[0].split('.')[0])))];
+ const r=R.flows[f.id]||{};
+ return `<article class="flow" id="${f.id}">
+ <div class="fhead"><span class="fid" style="background:${f.color}">${f.id}</span><h2 style="margin:0">${esc(f.name)}</h2></div>
+ <p class="who">${esc(f.who)}</p>
+ <div class="io"><div><b>Started by</b> ${ins.length?ins.map(chip).join(''):'<span class="pol">direct entry</span>'}</div><div><b>Starts</b> ${outs.length?outs.map(o=>`<a class="chip" style="background:${F[o].color}" href="#${o}">${o} ${esc(F[o].name)}</a>`).join(''):'<span class="pol">—</span>'}</div></div>
+ <ol class="stages">${f.stages.map((s,i)=>{const ref=`${f.id}.${i+1}`;const inn=into[ref]||[];return `<li id="${f.id}-${i+1}"><span class="no" style="background:${f.color}">${i+1}</span><div><h4>${esc(s.t)} ${pill(s.s)} ${s.n?'<span class="pill p-new">New</span>':''}${s.n24?' <span class="pill p-new" style="background:#0b6e8a;color:#fff">24-Dec</span>':''}</h4><p>${esc(s.d)}</p>${s.p.length?`<div class="pol">Policies: ${s.p.map(p=>`<a href="#policies" data-p="${p}">${p}</a>`).join(', ')}</div>`:''}</div><div class="trig">${inn.length?`<div><span class="lbl">Entered from</span>${inn.map(l=>`${chip(l.from)} <small>${esc(l.when)}</small>`).join('<br>')}</div>`:''}${(s.to||[]).length?`<div><span class="lbl">Can start</span>${s.to.map(([t,w])=>`${chip(t)} ${esc(stageName(t))} <small>· ${esc(w)}</small>`).join('<br>')}</div>`:''}</div></li>`}).join('')}</ol>
+ <details class="us"><summary>User stories for ${f.id} (${f.us.length})</summary><div class="scroll" style="padding:0 12px 12px"><table class="stack"><thead><tr><th>ID</th><th>Story</th><th>Accepted when</th><th>Status</th></tr></thead><tbody>${f.us.map((u,i)=>`<tr><td>US-${f.id}-${String(i+1).padStart(2,'0')}</td><td>As a ${esc(u.as)}, I want ${esc(u.want)}.${u.n?' <span class="pill p-new">New</span>':''}${u.n24?' <span class="pill p-new" style="background:#0b6e8a;color:#fff">24-Dec</span>':''}</td><td>${esc(u.ac)} ${u.p.length?`<small>(${u.p.join(', ')})</small>`:''}</td><td>${pill(u.s)}</td></tr>`).join('')}</tbody></table></div></details>
+ <div class="rev"><label>Review ${f.id}</label>${seg('flow',f.id,[['ok','Approve','ok'],['chg','Needs change']],r.v)}<textarea id="n-${f.id}" data-k="flown" data-id="${f.id}" aria-label="What to change in ${f.id}" placeholder="What should change? (optional)">${esc(r.note||'')}</textarea></div>
+ </article>`}).join('');
+document.addEventListener('click',e=>{const b=e.target.closest('button[data-k]');if(b){const k=b.dataset.k==='dec'?'dec':'flows',id=b.dataset.id;R[k][id]=R[k][id]||{};R[k][id].v=R[k][id].v===b.dataset.v?undefined:b.dataset.v;b.parentElement.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.v===R[k][id].v));save();return}
+ const a=e.target.closest('a[data-p]');if(a){const ps=document.getElementById('ps');ps.value=a.dataset.p;drawP()}});
+document.addEventListener('input',e=>{const t=e.target;if(t.dataset.k==='decn'||t.dataset.k==='flown'){const k=t.dataset.k==='decn'?'dec':'flows';R[k][t.dataset.id]=R[k][t.dataset.id]||{};R[k][t.dataset.id].note=t.value;save()}});
+// links table
+const lf=document.getElementById('lf');lf.innerHTML='<option value="">All flows</option>'+D.flows.map(f=>`<option value="${f.id}">${f.id} ${esc(f.name)}</option>`).join('');
+const drawL=()=>{const v=lf.value;const rows=links.filter(l=>!v||l.from.split('.')[0]===v||l.to.split('.')[0]===v);document.querySelector('#ltab tbody').innerHTML=rows.map((l,i)=>`<tr><td>${i+1}</td><td>${chip(l.from)} ${esc(stageName(l.from))}</td><td>${chip(l.to)} ${esc(stageName(l.to))}</td><td>${esc(l.when)}</td></tr>`).join('');document.getElementById('lcount').textContent=`${rows.length} links`};
+lf.addEventListener('change',drawL);drawL();
+// policies
+const used={};D.flows.forEach(f=>f.stages.forEach((s,i)=>s.p.forEach(p=>(used[p]=used[p]||[]).push(`${f.id}.${i+1}`))));
+const drawP=()=>{const q=document.getElementById('ps').value.trim().toLowerCase();const rows=D.policies.filter(p=>!q||(p.id+' '+p.t+' '+p.r+' '+p.d).toLowerCase().includes(q));document.querySelector('#ptab tbody').innerHTML=rows.map(p=>`<tr><td><b>${p.id}</b></td><td>${esc(p.d)}</td><td>${esc(p.t)}</td><td><small>${esc(p.r)}</small></td><td>${(used[p.id]||[]).map(chip).join('')}</td></tr>`).join('');document.getElementById('count').textContent=`${rows.length} of ${D.policies.length}`};
+document.getElementById('ps').addEventListener('input',drawP);drawP();
+// money
+document.querySelector('#mtab tbody').innerHTML=D.money.map(([w,x,a,s,st])=>`<tr><td>${esc(w)}</td><td>${esc(x)}</td><td>${esc(a)}</td><td>${pill(s)}</td><td>${st.split(' ').map(chip).join('')}</td></tr>`).join('');
+// comparison + examples
+document.querySelector('#ftab tbody').innerHTML=D.files.map(([n,dt,path,c,r])=>`<tr><td><b>${esc(n)}</b><br><small>${esc(path)}</small></td><td>${esc(dt)}</td><td>${esc(c)}</td><td>${esc(r)}</td></tr>`).join('');
+const chips=s=>s.split(/[ ,]+/).filter(x=>/^F\d+\.\d+$/.test(x)).map(chip).join('');
+document.querySelector('#stab tbody').innerHTML=D.superseded.map(([o,n,dt,f])=>`<tr><td>${esc(o)}</td><td>${esc(n)}</td><td>${esc(dt)}</td><td>${chip(f)}</td></tr>`).join('');
+document.querySelector('#mapt tbody').innerHTML=D.specmap.map(([a,b])=>`<tr><td>${esc(a)}</td><td>${esc(b)} ${chips(b.replace(/–/g,' '))}</td></tr>`).join('');
+document.getElementById('ex').innerHTML=D.examples.map((x,i)=>`<li><b>${i+1}. ${esc(x.t)}</b><div style="margin:4px 0">${x.path.split(' ').map(chip).join('')}</div><table>${x.rows.map(([a,b])=>`<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</table><small>${esc(x.note)}</small></li>`).join('');
+// summary
+function summary(){const fa=D.flows.filter(f=>R.flows[f.id]?.v==='ok').length,fc=D.flows.filter(f=>R.flows[f.id]?.v==='chg').length,da=D.decisions.filter(d=>R.dec[d.id]?.v).length;
+ document.getElementById('tally').innerHTML=`<div><b>${fa}</b>flows approved</div><div><b>${fc}</b>need change</div><div><b>${D.flows.length-fa-fc}</b>not reviewed</div><div><b>${da} / ${D.decisions.length}</b>decisions answered</div>`;
+ const L={ok:'APPROVED',chg:'NEEDS CHANGE',yes:'YES',no:'NO',later:'LATER'};
+ const lines=['GoKesari product flows v2026.12.24 — my review',''];
+ lines.push('Flows:');D.flows.forEach(f=>{const r=R.flows[f.id]||{};lines.push(`- ${f.id} ${f.name}: ${L[r.v]||'not reviewed'}${r.note?' — '+r.note:''}`)});
+ lines.push('','Decisions:');D.decisions.forEach(d=>{const r=R.dec[d.id]||{};lines.push(`- ${d.id} ${d.t}: ${L[r.v]||'no answer'}${r.note?' — '+r.note:''}`)});
+ document.getElementById('sum').textContent=lines.join('\n');}
+summary();
+document.getElementById('copy').addEventListener('click',async()=>{const o=document.getElementById('copied');try{await navigator.clipboard.writeText(document.getElementById('sum').textContent);o.textContent='Copied. Paste it into the chat.'}catch(e){o.textContent='Copy was blocked: select the text below and copy it.'}});
+document.getElementById('reset').addEventListener('click',()=>{R={flows:{},dec:{}};save();document.querySelectorAll('button[data-k]').forEach(b=>b.setAttribute('aria-pressed','false'));document.querySelectorAll('textarea').forEach(t=>t.value='')});
+// map
+const svg=document.getElementById('map');
+const pairs={};links.forEach(l=>{const a=l.from.split('.')[0],b=l.to.split('.')[0];if(a!==b){const k=a+'>'+b;pairs[k]=(pairs[k]||0)+1}});
+const draw=()=>{const W=svg.clientWidth||600,H=svg.clientHeight||440,cx=W/2,cy=H/2,rad=Math.min(W,H)/2-44,nr=Math.max(22,Math.min(32,W/22));
+ const P={};D.flows.forEach((f,i)=>{const a=-Math.PI/2+i*2*Math.PI/D.flows.length;P[f.id]=[cx+rad*Math.cos(a),cy+rad*Math.sin(a)]});
+ let s=`<defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8a6a58"/></marker></defs>`;
+ Object.entries(pairs).forEach(([k,n])=>{const [a,b]=k.split('>');const [x1,y1]=P[a],[x2,y2]=P[b];const dx=x2-x1,dy=y2-y1,L=Math.hypot(dx,dy);const ux=dx/L,uy=dy/L;const mx=(x1+x2)/2-uy*18,my=(y1+y2)/2+ux*18;
+  s+=`<path d="M${x1+ux*nr} ${y1+uy*nr} Q${mx} ${my} ${x2-ux*(nr+3)} ${y2-uy*(nr+3)}" fill="none" stroke="${F[a].color}" stroke-opacity=".55" stroke-width="${1.2+n*.6}" marker-end="url(#ah)"/>`});
+ D.flows.forEach(f=>{const [x,y]=P[f.id];const short=f.name.split(/[ ,(&]/)[0];s+=`<g class="n" tabindex="0" role="link" aria-label="${f.id} ${esc(f.name)}" data-f="${f.id}"><circle cx="${x}" cy="${y}" r="${nr}" fill="${f.color}" stroke="#fff" stroke-width="3"/><text x="${x}" y="${y+5}" text-anchor="middle" fill="#fff" font-size="${nr*.62}" font-weight="700">${f.id}</text><text x="${x}" y="${y+(y<cy?-nr-6:nr+16)}" text-anchor="middle" fill="#22140e" font-size="13">${esc(short)}</text></g>`});
+ svg.innerHTML=s};
+const ro=new ResizeObserver(draw);ro.observe(svg);
+const go=e=>{const g=e.target.closest('g.n');if(g)location.hash=g.dataset.f};
+svg.addEventListener('click',go);svg.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();go(e)}});
+addEventListener('claude:export',e=>e.detail.setRows('#ltab',links.map((l,i)=>({'#':i+1,From:`${l.from} ${stageName(l.from)}`,Starts:`${l.to} ${stageName(l.to)}`,When:l.when}))));
+}
+</script>
+</body>
+</html>

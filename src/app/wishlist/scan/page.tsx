@@ -23,15 +23,10 @@ export default async function ScanListPage() {
         title="Scan my shopping list"
         description="Take a photo of your handwritten or printed list — Marathi, Hindi, English, Gujarati and more. We read it, you check it, then compare prices at shops near you."
       />
-      {ai ? (
-        <ScanCapture lang={lang} maxPages={rule.maxPagesPerScan} lowConfidenceBelow={rule.lowConfidenceBelow} />
-      ) : (
-        <p className="rounded-xl bg-amber-50 p-4 text-amber-900" data-testid="scan-unavailable">
-          Reading photos is not available right now. Please try again later.
-        </p>
-      )}
+      {/* 24-Dec-2026: without the AI reader the phone reads the photo itself, or the customer types the list. */}
+      <ScanCapture lang={lang} maxPages={rule.maxPagesPerScan} lowConfidenceBelow={rule.lowConfidenceBelow} aiAvailable={Boolean(ai)} />
       <p className="mt-6 text-xs text-ink-500">
-        Your list photos are stored privately and deleted automatically after {rule.photoRetentionDays} days. They are read by an AI service only to make your list.
+        Your list photos are stored privately and deleted automatically after {rule.photoRetentionDays} days.{ai ? " They are read by an AI service only to make your list." : " Without the AI reader, your phone reads them itself."}
       </p>
     </>
   );

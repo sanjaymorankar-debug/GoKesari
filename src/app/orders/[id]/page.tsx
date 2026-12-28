@@ -4,6 +4,8 @@ import { notFound, redirect } from "next/navigation";
 import { RefundTimeline } from "@/components/aftercare/refund-timeline";
 import { TicketList, toRowView } from "@/components/aftercare/ticket-views";
 import { CancelOrderButton } from "@/components/cancel-order-button";
+import { CloseOldOrder } from "@/components/close-old-order";
+import { closeOldOrdersOn, isClosableOldOrder, isPrepaid } from "@/server/services/old-orders";
 import { FlowsV3OrderActions } from "@/components/flows-v3/order-actions";
 import { Alert, Card, LinkButton, Money, PageHeader, StatusBadge } from "@/components/ui";
 import { formatQuantity } from "@/lib/money";
@@ -17,9 +19,11 @@ import { assertOrderViewer, listChargesForOrder } from "@/server/aftercare/order
 import { listRefundsForOrder } from "@/server/aftercare/refunds";
 import { listTicketsForOrder } from "@/server/aftercare/support-tickets";
 import { invoiceKindsForOrders, orderInvoiceLabel } from "@/server/services/invoices";
+import { getOrderPlatformFee } from "@/server/services/delivery-groups";
 import { getOrder } from "@/server/services/orders";
 import { platformInvoiceLabel, platformInvoicesForOrders } from "@/server/tax/delivery-invoice";
 import { getRule } from "@/server/services/settings";
+import { returnedDeliveryFees } from "@/server/services/delivery-fee-return";
 import { afterPackingCancellationRule, cancellationRule as effectiveCancellationRule } from "@/server/flows/wave2-rules";
 
 export const metadata = { title: "Order details" };
@@ -37,6 +41,13 @@ const T = {
   payment: L(" · Payment: ", " · भुगतान: ", " · पेमेंट: "),
   items: L("Items", "सामान", "वस्तू"),
   deliveryFee: L("Delivery fee", "डिलीवरी शुल्क", "डिलिव्हरी शुल्क"),
+  ownDeliveryRefundNote: L(
+    "If the shop delivers your order itself, these delivery charges are refunded to you (only the delivery charges you paid).",
+    "अगर दुकान खुद आपका ऑर्डर पहुँचाती है, तो यह डिलीवरी शुल्क आपको लौटा दिया जाएगा (केवल आपके द्वारा दिया गया डिलीवरी शुल्क)।",
+    "दुकानाने स्वतः तुमची ऑर्डर पोहोचवली तर हे डिलिव्हरी शुल्क तुम्हाला परत केले जाईल (फक्त तुम्ही दिलेले डिलिव्हरी शुल्क).",
+  ),
+  ownDeliveryRefunded: L("Delivery charges refunded: the shop delivered your order itself", "डिलीवरी शुल्क लौटाया गया: दुकान ने खुद ऑर्डर पहुँचाया", "डिलिव्हरी शुल्क परत: दुकानाने स्वतः ऑर्डर पोहोचवली"),
+  platformFee: L("Platform fee", "प्लेटफ़ॉर्म शुल्क", "प्लॅटफॉर्म शुल्क"),
   discount: L("Discount", "छूट", "सूट"),
   cancellationFee: L("Cancellation fee (kept from the refund)", "रद्द करने का शुल्क (रिफंड से काटा गया)", "रद्द करण्याचे शुल्क (परताव्यातून कापले)"),
   refunds: L("Refunds", "रिफंड", "परतावे"),
@@ -66,7 +77,7 @@ export default async function OrderDetailPage({
   const [query, lang] = await Promise.all([searchParams, getBoardLang()]);
   const viewed = await assertOrderViewer(id, user).catch(() => null);
   if (!viewed) notFound();
-  const [order, refunds, charges, tickets, cancellationRule, afterPackingRule, invoicingRule, invoiceKinds, gokesariInvoices] = await Promise.all([
+  const [order, refunds, charges, tickets, cancellationRule, afterPackingRule, invoicingRule, invoiceKinds, gokesariInvoices, platformFeePaise] = await Promise.all([
     getOrder(id),
     listRefundsForOrder(id),
     listChargesForOrder(id),
@@ -77,9 +88,16 @@ export default async function OrderDetailPage({
     // Billing v2 (QA D-112, D-113): the invoice's own kind, and GoKesari's s.9(5) invoices.
     invoiceKindsForOrders([id]),
     platformInvoicesForOrders([id]),
+    getOrderPlatformFee(id), // docs/delivery-groups-2026-12: 0 for orders placed before the rule
   ]);
   if (!order) notFound();
+  // docs/delivery-groups-2026-12 (owner, 23-Dec-2026): the own-delivery refund promise, and the refund once made.
+  const [deliveryRule, feeReturns] = await Promise.all([getRule("deliveryFees"), returnedDeliveryFees([order.id])]);
+  const deliveryRefunded = feeReturns.get(order.id) ?? 0;
+  const showRefundPromise =
+    platformFeePaise > 0 && deliveryRule.refundOwnDelivery && order.deliveryFeePaise > 0 && deliveryRefunded === 0 && !["DELIVERED", "CANCELLED", "REJECTED", "REFUNDED"].includes(order.status);
   const isBuyer = order.userId === user.id;
+  const closeOld = isBuyer && (await closeOldOrdersOn());
   // GoKesari's own invoices are the customer's (and operations'): the shop cannot open them.
   const ownInvoices = isBuyer || user.role === "ADMIN" || user.role === "OPERATOR" ? (gokesariInvoices.get(order.id) ?? []) : [];
   // TC-ORD-008: the server's own D10 rule, shared with My Orders.
@@ -159,6 +177,25 @@ export default async function OrderDetailPage({
                   </dd>
                 </div>
               ) : null}
+              {showRefundPromise ? (
+                <p className="text-xs text-leaf-700" data-testid="own-delivery-refund-note">{tr(T.ownDeliveryRefundNote, lang)}</p>
+              ) : null}
+              {deliveryRefunded > 0 ? (
+                <div className="flex justify-between text-leaf-700" data-testid="own-delivery-refunded">
+                  <dt>{tr(T.ownDeliveryRefunded, lang)}</dt>
+                  <dd>
+                    −<Money paise={deliveryRefunded} />
+                  </dd>
+                </div>
+              ) : null}
+              {platformFeePaise > 0 ? (
+                <div className="flex justify-between">
+                  <dt className="text-ink-600">{tr(T.platformFee, lang)}</dt>
+                  <dd>
+                    <Money paise={platformFeePaise} />
+                  </dd>
+                </div>
+              ) : null}
               {order.discountPaise > 0 ? (
                 <div className="flex justify-between">
                   <dt className="text-ink-600">{tr(T.discount, lang)}</dt>
@@ -192,6 +229,10 @@ export default async function OrderDetailPage({
             ) : null}
             {isBuyer && order.source !== "SUBSCRIPTION" && cancellable.includes(order.status) ? (
               <CancelOrderButton orderId={order.id} orderNumber={order.orderNumber} lang={lang} />
+            ) : null}
+            {/* docs/close-old-orders-2026-12 (flag close_old_orders_enabled): an order over a day old can be closed. */}
+            {isBuyer && closeOld && isClosableOldOrder(order) ? (
+              <CloseOldOrder orderId={order.id} orderNumber={order.orderNumber} side="CUSTOMER" paid={isPrepaid(order)} lang={lang} />
             ) : null}
             {/* docs/flows-v3/wave2.md: ask the shop to cancel (F16), cancel the rest (F20), referral after payment (F2). */}
             {isBuyer ? <FlowsV3OrderActions order={order} userId={user.id} /> : null}

@@ -171,7 +171,7 @@ describe("permission filtering", () => {
   it("shows a customer all six tiles and every submenu", () => {
     const menus = visibleMenus(CUSTOMER_MENUS, "CUSTOMER");
     expect(menus.map((m) => m.key)).toEqual(["shops", "orders", "subscriptions", "wallet", "tracking", "profile"]);
-    // 20: Orders → "My lists" (docs/purchase-lists-2026-10). 21: Subscriptions → "Newspapers" (docs/newspaper-subscriptions-2026-11).
+    // 20: Orders → "My wishlist" (docs/purchase-lists-2026-10). 21: Subscriptions → "Newspapers" (docs/newspaper-subscriptions-2026-11).
     // 23: Shops → "Consultants", Orders → "Appointments" (docs/consult-booking-2026-11).
     // 25: Shops → "Doctors", Profile → "My Health" (docs/health/; no 7th tile — one screen on a phone).
     // 26: Subscriptions → "Plans" (docs/subscription-plans-2026-11).

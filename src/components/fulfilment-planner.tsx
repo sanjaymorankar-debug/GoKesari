@@ -16,6 +16,15 @@ import {
   type SlotDay,
 } from "@/lib/fulfilment-options";
 
+/** docs/delivery-groups-2026-12: GET /api/orders/[id]/delivery-choices — what the shop receives or pays per option. */
+export interface DeliveryChoices {
+  customerFeePaise: number;
+  actualCostPaise: number | null;
+  walletBalancePaise: number;
+  walletShort: boolean;
+  choices: { option: "PICKUP" | "SHOP_DELIVERY" | "GOKESARI_DELIVERY"; label: string; shopReceivesPaise: number; shopPaysPaise: number; enabled: boolean; disabledReason: string | null }[];
+}
+
 /** What the shop's order card knows about an order's plan (services/fulfilment-options.ts ShopFulfilmentView). */
 export interface PlannerPlan {
   option: FulfilmentOptionKey;
@@ -88,6 +97,24 @@ export function FulfilmentPlanner({
   const [notice, setNotice] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [cash, setCash] = useState(false);
+  // docs/delivery-groups-2026-12: amounts per option while the shop is choosing or changing (404 = an older order: none).
+  const [choices, setChoices] = useState<DeliveryChoices | null>(null);
+  const formOpen = choosing || editing;
+  useEffect(() => {
+    if (!formOpen) return;
+    let live = true;
+    fetch(`/api/orders/${orderId}/delivery-choices`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((payload) => {
+        if (live) setChoices(payload?.data ?? payload ?? null);
+      })
+      .catch(() => {
+        if (live) setChoices(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [formOpen, orderId]);
 
   async function post(url: string, body: unknown, fallback: string) {
     setBusy(true);
@@ -175,6 +202,7 @@ export function FulfilmentPlanner({
 
       {showForm ? (
         <PlanForm
+          choices={choices}
           initial={plan}
           days={days}
           staff={staff}
@@ -254,6 +282,7 @@ export function FulfilmentPlanner({
 }
 
 function PlanForm({
+  choices,
   initial,
   days,
   staff,
@@ -268,6 +297,7 @@ function PlanForm({
   onCancel,
   onSubmit,
 }: {
+  choices: DeliveryChoices | null;
   initial: PlannerPlan | null;
   days: SlotDay[];
   staff: PlannerStaff[];
@@ -296,6 +326,14 @@ function PlanForm({
     if (!hasAddress && !addressPending) return "No delivery address on this order.";
     if (option === "SHOP_DELIVERY" && staff.length === 0) return "Add your delivery people first (My Shop → Delivery staff).";
     if (option === "GOKESARI_PARTNER" && !shopDelivers) return "Switch on delivery in your shop settings to use GoKesari partners.";
+    if (option === "GOKESARI_PARTNER" && choices?.walletShort) return choices.choices.find((c) => c.option === "GOKESARI_DELIVERY")?.disabledReason ?? "Your wallet cannot cover the delivery share.";
+    return null;
+  };
+  // The exact amounts, before the shop selects (orders placed under the delivery-fee rules only).
+  const amountLine = (key: FulfilmentOptionKey): string | null => {
+    if (!choices) return null;
+    if (key === "SHOP_DELIVERY") return choices.choices.find((c) => c.option === "SHOP_DELIVERY")?.label ?? null;
+    if (key === "GOKESARI_PARTNER") return choices.choices.find((c) => c.option === "GOKESARI_DELIVERY")?.label ?? null;
     return null;
   };
   const firstOption = FULFILMENT_OPTION_KEYS.find((o) => !unavailable(o)) ?? "PICKUP";
@@ -357,6 +395,9 @@ function PlanForm({
                 <span>
                   <span className="block font-medium text-ink-900">{FULFILMENT_OPTION_LABELS[key]}</span>
                   <span className="block text-xs text-ink-500">{why ?? FULFILMENT_OPTION_HINTS[key]}</span>
+                  {amountLine(key) ? (
+                    <span className="mt-0.5 block text-xs font-semibold text-ink-800" data-testid={`amount-${key}`}>{amountLine(key)}</span>
+                  ) : null}
                 </span>
               </label>
             );

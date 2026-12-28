@@ -34,15 +34,15 @@
  *  - Delete deactivates the listing (hidden, stock 0) — never a hard delete,
  *    never the master product.
  */
-import { normalisePacks, parsePackList, type PackOption } from "@/lib/pack-options";
+import { normalisePacks, packSizeText, rowPackList, type PackOption } from "@/lib/pack-options";
 import { applyListingPacks } from "./listing-packs";
-import { shopSellsFood } from "./seller-verification";
 import { newListingStockDefaults } from "@/server/ux-audit/stock-defaults";
 import { createHash } from "node:crypto";
 
 import { and, asc, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 
 import { AppError, conflict, forbidden, notFound, validationFailed } from "@/lib/errors";
+import { cleanLocalName, MAX_LOCAL_NAME } from "@/lib/local-names";
 import { roundStock } from "@/lib/stock-quantity";
 import {
   EMPTY_COUNTS,
@@ -63,6 +63,7 @@ import {
   productCategories,
   productImportJobs,
   productImportRows,
+  productLocalNames,
   products,
   productSubcategories,
   shopListingDetails,
@@ -398,8 +399,8 @@ function planRow(f: ImportFields, mergedFields: ImportFields[], ctx: PlanContext
     messages.push("This product was removed from your shop earlier; it will be listed again.");
   }
   if (!f.sku) messages.push("No SKU: one will be generated (GK-…).");
-  const packList = parsePackList(f.packSize);
-  if (packList) messages.push(`Will be sold in packs: ${packList.map((p) => p.label).join(", ")} (food shops; prices can be set later).`);
+  const packList = rowPackList(f.packSize, f.options);
+  if (packList) messages.push(`Will be sold in packs: ${packList.map((p) => p.label).join(", ")}${packList.every((p) => p.pricePaise != null) ? "" : " (prices can be set later)"}.`);
   else if (q.last == null) messages.push("No quantity: the product is not orderable until stock is set.");
   return { ...base, matchType: res.product ? res.matchType : "NEW", plan: { ...plan, outcome: "create", currentQty: listing?.deleted ? listing.onlineStock : null }, status: "ready", sku: f.sku ?? null, messages };
 }
@@ -486,7 +487,7 @@ export async function runParse(jobId: string): Promise<void> {
       if (planned.plan?.outcome === "create") {
         const virtualProduct: ProductRef = planned.productId
           ? { id: planned.productId, code: "", name: fields.name ?? "", categoryId: "", brand: fields.brand ?? null, variant: null, approvalStatus: "APPROVED" }
-          : { id: `new:${g.row.rowNumber}`, code: "", name: fields.name ?? "", categoryId: "", brand: fields.brand ?? null, variant: [fields.size ?? fields.packSize, fields.color, fields.style].filter(Boolean).join(" / ") || null, approvalStatus: "PENDING_APPROVAL", virtual: true };
+          : { id: `new:${g.row.rowNumber}`, code: "", name: fields.name ?? "", categoryId: "", brand: fields.brand ?? null, variant: [fields.size ?? packSizeText(fields.packSize), fields.color, fields.style].filter(Boolean).join(" / ") || null, approvalStatus: "PENDING_APPROVAL", virtual: true };
         if (!planned.productId) matcher.addProduct(virtualProduct, { gtin: fields.gtin14 ? gtinDigits(fields.gtin14) : null, barcode: fields.gtin14 ? null : (fields.barcode ?? null) });
         matcher.addListing({
           id: `new:${g.row.rowNumber}`,
@@ -776,8 +777,6 @@ interface CommitContext {
   carried: Set<string>;
   priceProposals: ProposedChange[];
   brandIds: Map<string, string>;
-  /** docs/food-pack-sizes-2026-12: whether the shop sells food (pack rows), read on the first pack row. */
-  foodShop?: boolean;
 }
 
 interface RowOutcome {
@@ -997,7 +996,7 @@ async function createProduct(tx: DbClient, ctx: CommitContext, f: ImportFields, 
   const category = resolveCategory(f, ctx);
   const name = f.name ?? `Unnamed product ${f.sku ?? f.barcode ?? ""}`.trim();
   const brandId = await brandIdFor(tx, ctx, f.brand);
-  const variant = [f.size ?? f.packSize, f.color, f.style].filter(Boolean).join(" / ") || null;
+  const variant = [f.size ?? packSizeText(f.packSize), f.color, f.style].filter(Boolean).join(" / ") || null;
   const gtin = f.gtin14 ? gtinDigits(f.gtin14) : null;
   const [product] = await tx
     .insert(products)
@@ -1165,6 +1164,43 @@ async function categoryOf(tx: DbClient, productId: string): Promise<string> {
 
 /** The commit of one row, inside its own savepoint. */
 async function commitRow(tx: DbClient, ctx: CommitContext, row: ProductImportRow): Promise<RowOutcome> {
+  const outcome = await commitListing(tx, ctx, row);
+  if (outcome.productId && (outcome.status === "created" || outcome.status === "updated")) {
+    const { fields } = row.parsedJson as { fields: ImportFields };
+    await applyLocalNames(tx, ctx, outcome.productId, fields, outcome.messages);
+  }
+  return outcome;
+}
+
+/**
+ * The row's Marathi and Hindi names (and its Keywords, as search words). They belong to the shared
+ * catalogue product, so an operator or admin may set them for any product, a shop only for one it
+ * added itself. A blank cell keeps what the product has.
+ */
+async function applyLocalNames(tx: DbClient, ctx: CommitContext, productId: string, f: ImportFields, messages: string[]): Promise<void> {
+  if (!f.nameMr && !f.nameHi) return;
+  const nameMr = cleanLocalName(f.nameMr);
+  const nameHi = cleanLocalName(f.nameHi);
+  if ((f.nameMr && !nameMr) || (f.nameHi && !nameHi)) messages.push(`Marathi / Hindi name: write it in Devanagari, up to ${MAX_LOCAL_NAME} letters; not changed.`);
+  if (!nameMr && !nameHi) return;
+  const [product] = await tx.select({ name: products.name, createdBy: products.createdBy }).from(products).where(eq(products.id, productId));
+  if (!product) return;
+  if (!can(ctx.actor.role, PERMISSIONS.EXCEL_UPLOAD_ANY) && product.createdBy !== ctx.actor.id) {
+    messages.push("Marathi / Hindi name: this product is shared with other shops, so only GoKesari can change its names.");
+    return;
+  }
+  const [before] = await tx.select().from(productLocalNames).where(eq(productLocalNames.productId, productId));
+  const added = (f.keywords ?? "").split(/[,;|]/).map((w) => w.trim().toLowerCase()).filter((w) => w && w.length <= MAX_LOCAL_NAME);
+  const synonyms = [...new Set([...(before?.synonyms ?? []), ...added])].slice(0, 40);
+  const names = { nameMr: nameMr ?? before?.nameMr ?? null, nameHi: nameHi ?? before?.nameHi ?? null };
+  // What the search already found it by (a catalogue's product type names) is kept.
+  const words = [product.name, names.nameHi, names.nameMr, ...(before?.searchText.split(" | ") ?? []), ...synonyms];
+  const searchText = [...new Set(words.map((w) => (w ?? "").trim().toLowerCase()).filter(Boolean))].join(" | ");
+  const values = { ...names, synonyms, searchText, updatedBy: ctx.actor.id, updatedAt: new Date() };
+  await tx.insert(productLocalNames).values({ productId, ...values }).onConflictDoUpdate({ target: productLocalNames.productId, set: values });
+}
+
+async function commitListing(tx: DbClient, ctx: CommitContext, row: ProductImportRow): Promise<RowOutcome> {
   const parsed = row.parsedJson as { fields: ImportFields; attributes: Record<string, Record<string, unknown>>; mergedQuantities?: (number | null)[] };
   const f = parsed.fields;
   const messages: string[] = [];
@@ -1251,7 +1287,8 @@ async function commitRow(tx: DbClient, ctx: CommitContext, row: ProductImportRow
 /**
  * docs/food-pack-sizes-2026-12: a row whose Pack Size lists several weights ("250 g, 500 g, 1 kg")
  * sells the product in those packs. A pack the listing already has keeps its price and In stock
- * state (a re-upload never wipes the shop's prices); a new pack starts with the row's Selling
+ * state (a re-upload never wipes the shop's prices) unless the cell gives that pack a price
+ * ("1 kg @ 75 MRP 90"), which then replaces price and MRP; a new pack starts with the row's Selling
  * Price only when there is one pack, else unpriced ("Price coming soon"). Stock Qty 0 marks new
  * packs Out of stock. Returns false (an ordinary row) when the cell is not a pack list or the
  * shop does not sell food.
@@ -1264,21 +1301,16 @@ async function applyPackRow(
   quantity: number | null,
   messages: string[],
 ): Promise<boolean> {
-  const list = parsePackList(f.packSize);
+  const list = rowPackList(f.packSize, f.options);
   if (!list) return false;
-  if (ctx.foodShop === undefined) {
-    const [shop] = await tx.select({ id: shops.id, shopType: shops.shopType }).from(shops).where(eq(shops.id, ctx.shop.id));
-    ctx.foodShop = shop ? await shopSellsFood(shop) : false;
-  }
-  if (!ctx.foodShop) {
-    messages.push("Pack sizes are for food shops; the product was added as one item.");
-    return false;
-  }
   const [current] = await tx.select({ packOptions: shopProducts.packOptions }).from(shopProducts).where(eq(shopProducts.id, listingId));
   const before = normalisePacks(current?.packOptions) ?? [];
   const packs: PackOption[] = list.map((p) => {
-    const kept = before.find((b) => b.grams === p.grams);
-    return kept ?? { ...p, pricePaise: null, inStock: quantity == null || quantity > 0 };
+    const kept = before.find((b) => b.key === p.key);
+    // A pack's photo comes from the cell ("… photo 2"), else stays what it was.
+    const photo = p.photo ?? kept?.photo;
+    if (kept && p.pricePaise == null) return { ...kept, ...(photo ? { photo } : {}) };
+    return { ...p, pricePaise: p.pricePaise ?? null, inStock: kept?.inStock ?? (quantity == null || quantity > 0), ...(photo ? { photo } : {}) };
   });
   await applyListingPacks(listingId, packs, tx);
   const unpriced = packs.filter((p) => p.pricePaise == null).map((p) => p.label);
@@ -1703,6 +1735,8 @@ export async function exportShopCatalogue(
       maxQty: shopProducts.maximumOrderQuantity,
       sku: shopListingDetails.sellerSku,
       shopMrp: shopListingDetails.mrpPaise,
+      nameMr: productLocalNames.nameMr,
+      nameHi: productLocalNames.nameHi,
     })
     .from(shopProducts)
     .innerJoin(products, eq(products.id, shopProducts.productId))
@@ -1710,6 +1744,7 @@ export async function exportShopCatalogue(
     .leftJoin(productCategories, eq(productCategories.id, products.categoryId))
     .leftJoin(productSubcategories, eq(productSubcategories.id, products.subcategoryId))
     .leftJoin(shopListingDetails, eq(shopListingDetails.shopProductId, shopProducts.id))
+    .leftJoin(productLocalNames, eq(productLocalNames.productId, products.id))
     .where(and(eq(shopProducts.shopId, shopId), isNull(shopProducts.deletedAt)))
     .orderBy(asc(products.name));
   const rows: TemplateRow[] = listed.map((l) => {
@@ -1733,6 +1768,8 @@ export async function exportShopCatalogue(
       Description: l.description,
       "Max Order Qty": l.maxQty,
       Action: "Upsert",
+      "Marathi Name": l.nameMr,
+      "Hindi Name": l.nameHi,
       "GoKesari Product ID": l.code,
     };
   });

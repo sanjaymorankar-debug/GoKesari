@@ -160,7 +160,7 @@ export function ShopRegistrationsTable({ rows, linkValidityDays, newFeePaise = 0
               </th>
               <th className="px-2 py-2">Shop</th>
               <th className="px-2 py-2">Owner</th>
-              <th className="px-2 py-2">Type · dealer</th>
+              <th className="px-2 py-2">Category · dealer</th>
               <th className="px-2 py-2">Registered</th>
               <th className="px-2 py-2">Expiry</th>
               <th className="px-2 py-2">Days left</th>

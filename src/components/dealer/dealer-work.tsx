@@ -179,7 +179,7 @@ export function DealerWork({
               <Field label="Shop name">
                 <input className={inputClass} value={shop.name} onChange={(e) => setShop((s) => ({ ...s, name: e.target.value }))} maxLength={120} />
               </Field>
-              <Field label="Shop type">
+              <Field label="Shop category">
                 <select className={inputClass} value={shop.shopType} onChange={(e) => setShop((s) => ({ ...s, shopType: e.target.value }))}>
                   <option value="">Choose…</option>
                   {shopTypes.map((t) => (

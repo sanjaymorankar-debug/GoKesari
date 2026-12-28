@@ -3,6 +3,7 @@ import Link from "next/link";
 
 import { Card, PageHeader } from "@/components/ui";
 import { LEGAL_ENTITY } from "@/lib/legal-docs";
+import { placeName, pageMeta } from "@/lib/seo";
 import { isFoodBusinessShopType } from "@/lib/shop-types";
 import { loadShopTypeRegistry } from "@/server/services/shop-types";
 import { getPublicVerifiedDocuments } from "@/server/services/seller-verification";
@@ -15,7 +16,12 @@ export async function generateMetadata({
 }) {
   const { slug } = await params;
   const shop = await getPublicShopBySlug(slug);
-  return { title: shop ? `Seller information — ${shop.name}` : "Shop" };
+  if (!shop) return { title: "Shop" };
+  return pageMeta({
+    path: `/shops/${shop.slug}/contact`,
+    title: `Seller information — ${shop.name}`,
+    description: `Contact and seller details of ${shop.name}, ${placeName(shop)}, on GoKesari: address, customer care contact and verified documents.`,
+  });
 }
 
 /**
@@ -35,7 +41,7 @@ export default async function ShopContactPage({
   if (!shop) notFound();
   await loadShopTypeRegistry();
   const verified = await getPublicVerifiedDocuments(shop.id);
-  // C1: only the numbers the shopkeeper entered for customers (rule shopContact).
+  // C1 (rule shopContact): the number entered for customers, else the registration mobile.
   const contact = await shopCustomerContact(shop);
 
   return (
@@ -67,36 +73,39 @@ export default async function ShopContactPage({
               {[shop.area, shop.city].filter(Boolean).join(", ")} — {shop.pincode}
             </dd>
           </div>
-          <div data-testid="shop-customer-care">
-            <dt className="font-medium text-ink-700">Customer care</dt>
+          <div data-testid="shop-contact-mobile">
+            <dt className="font-medium text-ink-700">Mobile</dt>
             <dd className="text-ink-500">
-              {contact.phone ? <a href={`tel:+91${contact.phone}`} className="hover:underline">{contact.phone}</a> : null}
+              {contact.phone ? (
+                <a href={`tel:+91${contact.phone}`} className="text-kesari-600 hover:underline">{contact.phone}</a>
+              ) : (
+                "Not added by the shop yet"
+              )}
               {contact.whatsapp ? (
                 <>
-                  {contact.phone ? <br /> : null}
-                  <a
-                    href={`https://wa.me/91${contact.whatsapp}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-kesari-600 hover:underline"
-                  >
+                  <br />
+                  <a href={`https://wa.me/91${contact.whatsapp}`} target="_blank" rel="noopener noreferrer" className="text-kesari-600 hover:underline">
                     WhatsApp {contact.whatsapp}
                   </a>
                 </>
               ) : null}
-              {contact.usePlatformCare ? (
-                <>
-                  GoKesari customer care: {LEGAL_ENTITY.supportEmail}
-                </>
-              ) : null}
-              {shop.email ? (
-                <>
-                  <br />
-                  {shop.email}
-                </>
-              ) : null}
             </dd>
           </div>
+          <div data-testid="shop-contact-email">
+            <dt className="font-medium text-ink-700">Email</dt>
+            <dd className="break-words text-ink-500">
+              {shop.email ? <a href={`mailto:${shop.email}`} className="text-kesari-600 hover:underline">{shop.email}</a> : "Not added by the shop yet"}
+            </dd>
+          </div>
+          {contact.usePlatformCare ? (
+            <div data-testid="shop-customer-care">
+              <dt className="font-medium text-ink-700">Customer care</dt>
+              <dd className="text-ink-500">
+                GoKesari customer care:{" "}
+                <a href={`mailto:${LEGAL_ENTITY.supportEmail}`} className="text-kesari-600 hover:underline">{LEGAL_ENTITY.supportEmail}</a>
+              </dd>
+            </div>
+          ) : null}
           {shop.gstin ? (
             <div>
               <dt className="font-medium text-ink-700">GSTIN</dt>

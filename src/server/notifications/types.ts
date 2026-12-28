@@ -40,6 +40,8 @@ export const NOTIFICATION_TYPES = {
   SHOP_ORDER_WHILE_CLOSED: "shop.order_while_closed",
   /** To the shop, once: it is open again and these queued orders are waiting for acceptance. */
   SHOP_OPENED_ORDERS_WAITING: "shop.opened_orders_waiting",
+  /** To the shop, once per order: a delivery the customer booked in advance is due in about two hours. */
+  SHOP_SCHEDULED_DELIVERY_DUE: "shop.scheduled_delivery_due",
   /** To the customer: order placed, shop closed, it will be processed when the shop opens. */
   ORDER_QUEUED_SHOP_CLOSED: "order.queued_shop_closed",
   /** To the customer, once: the shop has opened and can now accept the order. */
@@ -444,6 +446,8 @@ export const NOTIFICATION_TYPES = {
   SHOP_REFERRAL_REWARDED: "shop.referral_rewarded",
   /** Shop-refers-shop (0137): to the shop owner — a referral reward was taken back after a review; push too. */
   SHOP_REFERRAL_REVERSED: "shop.referral_reversed",
+  /** Owner 23-Dec-2026 (rule deliveryFees.shopDailyEmail): to the shop owner — yesterday's delivered orders with delivery and platform charges and the amount to receive; none on a day without orders. */
+  SHOP_DAILY_STATEMENT: "shop.daily_statement",
   /** To the shop owner: approved instantly on GST/PAN verification + payment — ready for product upload (email). */
   SHOP_READY_FOR_PRODUCT_UPLOAD: "shop.ready_for_product_upload",
   /* <<< end dealer programme */

@@ -27,8 +27,8 @@ import { listUserRoles } from "@/server/services/roles";
 import { listShopsWhereStaff } from "@/server/services/shop-staff";
 import { getWalletByUserId } from "@/server/services/wallet";
 import { getDealerForUser } from "@/server/dealers/service";
-import { shouldAskSignupReferral } from "@/server/services/customer-signup-referrals";
 import { getRule } from "@/server/services/settings";
+import { shopInviteTarget } from "@/server/services/referral-links";
 import { getReconsentState } from "@/server/services/policy-versions";
 import { LoginSheetProvider } from "@/components/onboarding-v2/login-sheet";
 import { isGuestCartOn, onboardingV2Enabled } from "@/server/onboarding-v2/customer";
@@ -39,15 +39,16 @@ import { headers } from "next/headers";
 import { DualAuthBanner } from "@/components/dual-verify/dual-auth-banner";
 import { DualAuthFetchGuard } from "@/components/dual-verify/fetch-guard";
 import { dualAuthInForce, missingFactorsForBanner } from "@/server/dual-auth/policy";
+import { shareMeta, siteOrigin } from "@/lib/seo";
 import "./globals.css";
 
-export const metadata: Metadata = {
+const metadata: Metadata = {
   title: {
     default: "GoKesari — Everything for Everyone, Everywhere",
     template: "%s · GoKesari",
   },
   description:
-    "Every local shop near you, in one directory. Wallet payments and flexible daily subscriptions.",
+    "Shop online from local stores near you on GoKesari: groceries, snacks, sweets, puja items and daily needs, for home delivery or pickup.",
   // Added to the iPhone home screen, the site opens full-screen like an app
   // (with src/app/manifest.ts); the status bar stays light, above the page.
   applicationName: "GoKesari",
@@ -55,6 +56,15 @@ export const metadata: Metadata = {
   // Next emits the standard mobile-web-app-capable tag; iOS before 16.4 reads only Apple's own.
   other: { "apple-mobile-web-app-capable": "yes" },
 };
+
+/** The base for every page's canonical address (docs/seo-2026-12), read per request: one build may serve either site. */
+export function generateMetadata(): Metadata {
+  return {
+    metadataBase: new URL(siteOrigin()),
+    ...metadata,
+    ...shareMeta({ title: "GoKesari — Local shops, groceries & daily needs near you", description: String(metadata.description) }),
+  };
+}
 
 export const viewport: Viewport = {
   width: "device-width",
@@ -105,13 +115,12 @@ export default async function RootLayout({
         listAddresses(user.id).catch(() => []),
         // Module 1: shops this user may edit product photos for as staff.
         listShopsWhereStaff(user.id).catch(() => []),
-        // Referral links (docs/four-features-2026-10) for every signed-in user, when their rules are on.
-        // Owner, 09-Dec-2026: one referral item, not two. "My referral code" (enter someone's code) only while
-        // this customer still has to give one (no code, no order yet); otherwise just "Invite friends".
-        Promise.all([shouldAskSignupReferral(user.id), getRule("customerReferrals")])
-          .then(([signup, friends]) => [
-            ...(signup || !friends.enabled ? [{ href: "/referral", key: "referral" as const }] : []),
+        // Owner, 15-Dec-2026: one referral item, "Invite friends" (rule customerReferrals) — no "My referral code".
+        // Owner, 15-Dec-2026 (later): dealers, franchisees and super franchisees also get "Invite shop" (their dealer code).
+        Promise.all([getRule("customerReferrals"), shopInviteTarget(user.id).catch(() => null)])
+          .then(([friends, shopInvite]) => [
             ...(friends.enabled ? [{ href: "/refer", key: "invite" as const }] : []),
+            ...(shopInvite ? [{ href: "/refer/shop", key: "inviteShop" as const }] : []),
           ])
           .catch(() => []),
         // Owner, 09-Dec-2026: a franchisee (or one whose request is waiting) sees "My franchise", not "Become a franchisee".

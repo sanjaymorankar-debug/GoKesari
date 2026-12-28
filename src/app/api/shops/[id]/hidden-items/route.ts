@@ -10,6 +10,7 @@ import { z } from "zod";
 import { notFound } from "@/lib/errors";
 import { ok, parseBody, route, type RouteContext } from "@/server/api/handler";
 import { requireUser } from "@/server/authz/guards";
+import { assertCanManageShopCategories } from "@/server/services/product-categories";
 import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { markHiddenItemsInStock, undoMarkInStock } from "@/server/ux-audit/hidden-items";
 
@@ -24,6 +25,8 @@ export const POST = route(async (request: NextRequest, context: RouteContext<{ i
   const user = await requireUser();
   if (!(await uxAuditFlags()).stockSwitch) throw notFound("This feature");
   const shopId = z.string().uuid().parse((await context.params).id);
+  // D-183: the shop check comes before the body is read (403, not 422, for another shop's owner).
+  await assertCanManageShopCategories(shopId, user);
   const input = await parseBody(request, body);
   if (input.action === "undo") return ok(await undoMarkInStock(shopId, user));
   return ok(await markHiddenItemsInStock(shopId, user, input.shopProductIds));

@@ -54,6 +54,8 @@ const schema = z.object({
   acknowledgeClosedShopIds: z.array(z.string().uuid()).max(20).optional(),
   /** F7: order-level coupon code; validated and priced server-side. */
   couponCode: z.string().trim().max(32).nullish(),
+  /** The total on the customer's screen, only compared with the server's own; never used as a price. */
+  expectedCartTotalPaise: z.number().int().min(0).max(1_000_000_000).nullish(),
   /** Billing v2: the customer's GSTIN for a B2B invoice. */
   buyerGstin: z.string().trim().max(20).nullish(),
 });
@@ -90,6 +92,7 @@ export const POST = route(async (request: NextRequest) => {
     acknowledgeClosedShopIds: body.acknowledgeClosedShopIds,
     couponCode: body.couponCode ?? null,
     buyerGstin: body.buyerGstin ?? null,
+    expectedCartTotalPaise: body.expectedCartTotalPaise ?? null,
     ...(v2 && !body.addressId && body.pickupAtShop !== true && (body.orderType ?? "PERSONAL") === "PERSONAL"
       ? { addressAfterPayment: true, addressLaterLocation: await bestKnownLocation(user.id) }
       : {}),

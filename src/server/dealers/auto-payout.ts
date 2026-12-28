@@ -40,9 +40,9 @@ const SYSTEM = { id: null as string | null, role: null as UserRole | null };
 
 const rupees = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN", { minimumFractionDigits: paise % 100 ? 2 : 0, maximumFractionDigits: 2 })}`;
 /** The transfer: gross + GST (0 unless flag flow_f22 drafted it, docs/flows-v3/wave4.md) − TDS. */
-const net = (b: Pick<DealerPayoutBatch, "totalPaise" | "tdsPaise" | "gstPaise">) => b.totalPaise + (b.gstPaise ?? 0) - b.tdsPaise;
+export const net = (b: Pick<DealerPayoutBatch, "totalPaise" | "tdsPaise" | "gstPaise">) => b.totalPaise + (b.gstPaise ?? 0) - b.tdsPaise;
 
-interface Beneficiary {
+export interface Beneficiary {
   name: string;
   accountNumber: string;
   ifsc: string;
@@ -50,7 +50,7 @@ interface Beneficiary {
 }
 
 /** The payee's verified bank account now (the dealer's or the member's), or null. */
-async function beneficiaryFor(b: Pick<DealerPayoutBatch, "dealerId" | "memberId">): Promise<Beneficiary | null> {
+export async function beneficiaryFor(b: Pick<DealerPayoutBatch, "dealerId" | "memberId">): Promise<Beneficiary | null> {
   if (b.memberId) {
     const [m] = await db.select().from(dealerSalespeople).where(eq(dealerSalespeople.id, b.memberId));
     if (!m || m.bankStatus !== "VERIFIED" || !m.bankAccountEnc || !m.bankIfsc) return null;
@@ -61,7 +61,7 @@ async function beneficiaryFor(b: Pick<DealerPayoutBatch, "dealerId" | "memberId"
   return { name: d.bankHolderName ?? d.legalName, accountNumber: decryptSecret(d.bankAccountEnc), ifsc: d.bankIfsc, userId: d.userId };
 }
 
-async function payeeUser(b: Pick<DealerPayoutBatch, "dealerId" | "memberId">): Promise<string | null> {
+export async function payeeUser(b: Pick<DealerPayoutBatch, "dealerId" | "memberId">): Promise<string | null> {
   const [row] = b.memberId
     ? await db.select({ userId: dealerSalespeople.userId }).from(dealerSalespeople).where(eq(dealerSalespeople.id, b.memberId))
     : await db.select({ userId: dealers.userId }).from(dealers).where(eq(dealers.id, b.dealerId));
@@ -334,6 +334,8 @@ export async function retryFlaggedPayout(batchId: string, actor: Actor): Promise
  */
 export async function dealerBankFile(actor: Actor): Promise<{ csv: string; count: number }> {
   if (actor.role !== "ADMIN" && !can(actor.role, PERMISSIONS.DEALER_PAYOUT_APPROVE)) throw forbidden("Only an admin can download the bank file.");
+  // This list repeats a payout on every download; with payment files on, a payout goes to the bank in one file only.
+  if ((await getRule("dealerBankRun")).enabled) throw conflict("Make the payment file on Pay through SBI (Admin → Dealers → Commission).");
   const rows = await db
     .select()
     .from(dealerPayoutBatches)

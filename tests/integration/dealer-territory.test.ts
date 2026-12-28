@@ -25,6 +25,7 @@ import {
   financialAdjustments,
   orderFinancials,
   orders,
+  paymentIntents,
 } from "@/server/db/schema";
 import { setCommissionSettings } from "@/server/dealers/commission";
 import { closeCommissionMonth, dealerMonthStatement } from "@/server/dealers/monthly-payout";
@@ -34,6 +35,7 @@ import {
   createTerritory,
   istDay,
   onTerritoryFeeCaptured,
+  payTerritoryFeeOnline,
   rateTerritory,
   recordOfflineFee,
   runTerritoryDaily,
@@ -316,5 +318,49 @@ describe("order income at the month close", () => {
     await close(thisMonth());
     expect(await db.select().from(dealerCommissionLedger).where(eq(dealerCommissionLedger.entryType, "TERRITORY"))).toHaveLength(0);
     expect(await db.select().from(dealerTerritoryOrderShares)).toHaveLength(0);
+  });
+});
+
+describe("QA D-156 / D-158 / D-157: paying a territory fee online", () => {
+  async function onlinePaymentsOn() {
+    await setRule("onlinePayments", { enabled: true }, admin);
+    clearRuleCache();
+  }
+
+  it("D-156: a cancelled territory is refused 'This territory is cancelled.' (not 'released after the grace period')", async () => {
+    await onlinePaymentsOn();
+    const d = await tieredDealer();
+    const t = await createTerritory({ dealerId: d.id, name: "Kothrud", pincodes: ["411038"], feePaise: 5_000_000 }, admin);
+    await cancelTerritory(t.id, "dealer left (test)", admin);
+    await expect(payTerritoryFeeOnline(t.id, { id: d.user.id, role: "DEALER" })).rejects.toThrow("This territory is cancelled.");
+  });
+
+  it("D-158: after a failed (or expired) attempt, Pay starts a new attempt instead of reopening the failed one", async () => {
+    await onlinePaymentsOn();
+    const d = await tieredDealer();
+    const dealerUser = { id: d.user.id, role: "DEALER" as const };
+    const t = await createTerritory({ dealerId: d.id, name: "Kothrud", pincodes: ["411038"], feePaise: 5_000_000 }, admin);
+    const first = await payTerritoryFeeOnline(t.id, dealerUser);
+    // Asking again while the attempt is open gives the same attempt.
+    expect((await payTerritoryFeeOnline(t.id, dealerUser)).intent.id).toBe(first.intent.id);
+    await db.update(paymentIntents).set({ status: "FAILED" }).where(eq(paymentIntents.id, first.intent.id));
+    const second = await payTerritoryFeeOnline(t.id, dealerUser);
+    expect(second.intent.id).not.toBe(first.intent.id);
+    expect(second.intent.status).not.toBe("FAILED");
+    await db.update(paymentIntents).set({ status: "EXPIRED" }).where(eq(paymentIntents.id, second.intent.id));
+    const third = await payTerritoryFeeOnline(t.id, dealerUser);
+    expect(new Set([first.intent.id, second.intent.id, third.intent.id]).size).toBe(3);
+    // The fee points at the latest attempt, so its capture is accepted.
+    const [fee] = await db.select().from(dealerTerritoryFees).where(eq(dealerTerritoryFees.territoryId, t.id));
+    expect(fee.paymentIntentId).toBe(third.intent.id);
+  });
+
+  it("D-157: in the 30-day renewal window the dealer can pay even with no open fee yet (canPay)", async () => {
+    const d = await tieredDealer();
+    const t = await createTerritory({ dealerId: d.id, name: "Kothrud", pincodes: ["411038"], feePaise: 5_000_000 }, admin);
+    await recordOfflineFee(t.id, { reference: "NEFT-1 (test)" }, admin);
+    await db.update(dealerExclusiveTerritories).set({ paidUntil: new Date(Date.now() + 29 * DAY) }).where(eq(dealerExclusiveTerritories.id, t.id));
+    const [view] = await territoryViews(d.id);
+    expect(view).toMatchObject({ canPay: true, openFee: null, feePaise: 5_000_000 });
   });
 });

@@ -14,6 +14,7 @@ import { LocationPanel, OPEN_LOCATION_EVENT } from "@/components/location-picker
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { RoleSwitcher } from "@/components/role-switcher";
 import { SearchBox } from "@/components/home/search-box";
+import { showsShoppingNav } from "@/components/home/mobile-shop-nav";
 import { StandaloneBackButton } from "@/components/standalone-back-button";
 import { BrandTagline, BrandWordmark } from "@/components/brand-wordmark";
 import { L, LANG_TAG, tr, UI, type Lang, type Text } from "@/lib/board/i18n";
@@ -40,7 +41,7 @@ interface Props {
   /** Module 1: the user is staff of at least one shop (edits its product photos and descriptions). */
   helpsShops?: boolean;
   /** Referral links (docs/four-features-2026-10): only those whose rule is switched on. */
-  referralLinks?: { href: string; key: "referral" | "invite" }[];
+  referralLinks?: { href: string; key: "invite" | "inviteShop" }[];
   /** docs/search-brand-barcode-favourites-2026-11: the search box's scan button (flag on). */
   barcodeScan?: boolean;
   /** docs/onboarding-v2-2026-11: "Become a franchisee" in the account menu (signed in, flag onboarding_v2 on). */
@@ -62,7 +63,7 @@ const ACCOUNT_NAV: { href: string; label: Text }[] = [
   { href: "/wallet", label: L("My wallet", "मेरा वॉलेट", "माझे वॉलेट") },
   { href: "/orders", label: L("My orders", "मेरे ऑर्डर", "माझ्या ऑर्डर") },
   { href: "/subscriptions", label: L("My subscriptions", "मेरे सब्सक्रिप्शन", "माझी सदस्यता") },
-  { href: "/lists", label: L("My lists", "मेरी सूचियाँ", "माझ्या याद्या") },
+  { href: "/lists", label: L("My wishlist", "मेरी विशलिस्ट", "माझी विशलिस्ट") },
   { href: "/society", label: L("My society", "मेरी सोसाइटी", "माझी सोसायटी") },
   { href: "/profile/bank-account", label: L("Bank account", "बैंक खाता", "बँक खाते") },
 ];
@@ -172,7 +173,7 @@ export function SiteHeader({
     ...(shopsForThem ? ACCOUNT_NAV : ACCOUNT_NAV.filter((i) => i.href === "/profile")),
     ...(isRider ? RIDER_NAV : []),
     ...(helpsShops ? [{ href: "/shop/staff-access", label: UI.shopsIHelp }] : []),
-    ...referralLinks.map((r) => ({ href: r.key === "referral" ? "/referral" : "/refer", label: r.key === "referral" ? UI.myReferralCode : UI.inviteFriends })),
+    ...referralLinks.map((r) => ({ href: r.href, label: r.key === "inviteShop" ? UI.inviteShop : UI.inviteFriends })),
     ...(hasFranchise
       ? [{ href: "/franchise/my", label: L("My franchise", "मेरी फ्रैंचाइज़ी", "माझी फ्रँचायझी") }]
       : franchiseEntry
@@ -200,6 +201,28 @@ export function SiteHeader({
             <BrandTagline className="text-xs leading-tight" />
           </span>
         </Link>
+
+        {/*
+          Owner, 24-Dec-2026: "from any place I should be able to go to home screen". The logo above
+          already leads home, but people do not all know that; a labelled Home button sits beside it on
+          every page but the home page itself. Phones and tablets on shopping pages already have Home in
+          the bottom bar, so there it stays out of the way.
+        */}
+        {pathname !== "/" ? (
+          <Link
+            href="/"
+            prefetch={false}
+            data-testid="header-home"
+            aria-label={tr(UI.home, lang)}
+            className={clsx(
+              "flex h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-xl px-2 text-sm font-bold text-kesari-800 hover:bg-kesari-50",
+              showsShoppingNav(pathname) && "max-lg:hidden",
+            )}
+          >
+            <Icon name="house" size={24} className="shrink-0" />
+            <span className="hidden lg:inline">{tr(UI.home, lang)}</span>
+          </Link>
+        ) : null}
 
         {boardLink ? (
           <Link

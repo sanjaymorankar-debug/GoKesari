@@ -57,6 +57,7 @@ import {
   type UserRole,
 } from "@/server/db/schema";
 import { AUDIT_ACTIONS, recordAudit } from "./audit";
+import { loadFeeContext, quotedFees, recordOrderFees, repriceFees, type QuotedFees } from "./delivery-groups";
 import { computeDeliveryFee, getCart, lockCartLinesForShop, removeCartLines, type CartLine, type LockedCartLine } from "./cart";
 import { consumeOnlineStock, loadPurchasableShopProduct, restockOnline } from "./catalogue";
 import { COD_LIMITS, assertCodAllowedForOrder, getCodEligibility, recordCodCollection } from "./cod";
@@ -177,6 +178,8 @@ export const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
 /* ------------------------------------------------------------ checkout */
 
 export interface CheckoutInput {
+  /** The cart total the customer was looking at; a different delivery price is shown again instead of charged (rule deliveryFees). */
+  expectedCartTotalPaise?: number | null;
   userId: string;
   addressId?: string | null;
   /**
@@ -559,6 +562,32 @@ export async function checkout(input: CheckoutInput): Promise<CheckoutResult> {
       )
     : null;
 
+  // docs/delivery-groups-2026-12: the fees, from the customer's quote for this place. Asked here because a small order's
+  // actual delivery cost may come from a delivery partner, which must not happen inside the order's transaction.
+  const feeQuotes = new Map<string, QuotedFees>();
+  const feeCtx = await loadFeeContext(purchasableGroups.map((g) => g.shop.id));
+  if (feeCtx.enabled) {
+    const drop = addressSnapshot
+      ? { latitude: addressSnapshot.latitude ? Number(addressSnapshot.latitude) : null, longitude: addressSnapshot.longitude ? Number(addressSnapshot.longitude) : null, pincode: addressSnapshot.pincode, city: addressSnapshot.city }
+      : { latitude: laterLocation?.latitude ?? null, longitude: laterLocation?.longitude ?? null, pincode: laterLocation?.pincode ?? null };
+    let totalPaise = 0;
+    for (const group of purchasableGroups) {
+      const delivers = Boolean(cartShopById.get(group.shop.id)?.deliveryAvailable) && !input.pickupAtShop;
+      const quote = await quotedFees(input.userId, group.shop.id, delivers, group.subtotalPaise, { lock: true, ctx: feeCtx, drop: delivers ? drop : null });
+      if (!quote) continue;
+      // Owner, 23-Dec-2026: a delivery is priced from the map point; without one the order is not placed (as with the
+      // address-later checkout above): the customer sets the location, or chooses pickup at the shop.
+      if (delivers && quote.pending) {
+        throw validationFailed("This delivery address has no map location. Edit the address and set its location on the map (GPS or pin) so we can work out the delivery charge, or choose pickup at the shop.", { missing: "location" });
+      }
+      feeQuotes.set(group.shop.id, quote);
+      totalPaise += group.subtotalPaise + quote.deliveryFeePaise + quote.platformFeePaise;
+    }
+    if (input.expectedCartTotalPaise != null && !input.pickupAtShop && feeQuotes.size === purchasableGroups.length && totalPaise !== input.expectedCartTotalPaise) {
+      throw conflict(`The total is now ${formatPaise(totalPaise)}: the delivery charge or your cart changed. Check it and place the order again.`, { priceChanged: true, totalPaise });
+    }
+  }
+
   // F6: a cart spanning several shops gets one parent reference over all its orders.
   // batch-2026-10 WS-A: an online payment covers every shop's order at once, so it always needs the group.
   const orderGroup =
@@ -688,7 +717,7 @@ export async function checkout(input: CheckoutInput): Promise<CheckoutResult> {
           quantityUnits: line.quantity,
           quantityMilli,
           lineTotalPaise: lineTotalPaise(unitPricePaise, quantityMilli),
-          mrpPaise: loaded.product.mrpPaise ?? null,
+          mrpPaise: loaded.pack ? (loaded.pack.mrpPaise ?? null) : (loaded.product.mrpPaise ?? null),
         });
       }
 
@@ -699,14 +728,23 @@ export async function checkout(input: CheckoutInput): Promise<CheckoutResult> {
       const subtotalPaise = sumPaise(lines.map((l) => l.lineTotalPaise));
       // Again on the lines ordered: the cart may have changed since the check above.
       assertMinimumOrder(shopRow, subtotalPaise, addressSnapshot != null || (addressLater && shopRow.deliveryAvailable));
-      const deliveryFeePaise = computeDeliveryFee(shopRow, subtotalPaise);
+      // docs/delivery-groups-2026-12: with the rule `deliveryFees` on, the fees are the shop's group fee by order value (0 on pickup)
+      // plus the platform fee, from the customer's locked quote; off → the old per-shop fee, no platform fee.
+      const feeQuote = feeQuotes.get(group.shop.id);
+      const newFees = feeQuote ? repriceFees(feeQuote, shopRow.deliveryAvailable && !input.pickupAtShop, subtotalPaise, feeQuote.quotePlatformFeePaise) : null;
+      if (newFees?.pending) {
+        // The cart shrank into the small-order slab after the price above was asked.
+        throw conflict("Your cart changed while this order was being placed. Check the delivery charge and place the order again.", { priceChanged: true });
+      }
+      const deliveryFeePaise = newFees ? newFees.deliveryFeePaise : computeDeliveryFee(shopRow, subtotalPaise);
+      const platformFeePaise = newFees ? newFees.platformFeePaise : 0;
       // Prices INCLUDE GST. orders.tax_paise is tax charged on top of them and stays 0 — never put
       // the included GST there or into the total (it would charge GST twice). The included GST is
       // recorded separately below (taxIncludedPaise), for the e-mail, the invoice and the TCS base.
       const addedTaxPaise = 0;
       const couponShare = couponQuote?.shares.find((sh) => sh.shopId === group.shop.id)?.discountPaise ?? 0;
       const discountPaise = Math.min(couponShare, subtotalPaise);
-      const totalPaise = subtotalPaise + deliveryFeePaise - discountPaise;
+      const totalPaise = subtotalPaise + deliveryFeePaise + platformFeePaise - discountPaise;
 
       // Tax snapshot: the GST included in each line, split the way the shop's invoice splits it.
       const unresolved = lines.map((l) => l.shopProductId).filter((id) => !taxClasses.has(id));
@@ -810,6 +848,8 @@ export async function checkout(input: CheckoutInput): Promise<CheckoutResult> {
           })),
         ),
       ]);
+
+      if (newFees) await recordOrderFees(tx, { orderId: orderRow.id, shopId: group.shop.id, itemValuePaise: subtotalPaise, fees: newFees });
 
       if (couponQuote) {
         await redeemCouponForOrder(tx, {
@@ -1862,6 +1902,24 @@ export async function listOrdersForShop(
   return attachItems(rows);
 }
 
+/**
+ * Owner 25-Dec-2026 (reprint any order): the shop's orders whose number contains `query` (letters and digits only,
+ * upper case, as normaliseOrderQuery gives it), searched over the shop's whole history, not only the latest 100
+ * the order board loads. Newest first, at most `limit`.
+ */
+export async function searchShopOrdersByNumber(shopId: string, query: string, limit = 20): Promise<OrderDetail[]> {
+  const q = query.replace(/[^0-9A-Z]/g, "");
+  if (!q) return [];
+  const rows = await db
+    .select({ order: orders, shopName: shops.name, shopSlug: shops.slug })
+    .from(orders)
+    .innerJoin(shops, eq(orders.shopId, shops.id))
+    .where(and(eq(orders.shopId, shopId), sql`upper(regexp_replace(${orders.orderNumber}, '[^0-9A-Za-z]', '', 'g')) like ${`%${q}%`}`))
+    .orderBy(desc(orders.createdAt))
+    .limit(Math.min(Math.max(limit, 1), 50));
+  return attachItems(rows);
+}
+
 async function attachItems(
   rows: { order: Order; shopName: string; shopSlug: string }[],
 ): Promise<OrderDetail[]> {
@@ -2049,6 +2107,9 @@ export async function listOrdersForMonitoring(filters: {
   shopId?: string;
   dateFrom?: string;
   dateTo?: string;
+  /** QA D-141: rows to skip and to return (default: the first 100). */
+  offset?: number;
+  limit?: number;
 }): Promise<MonitoredOrder[]> {
   const conditions = [];
 
@@ -2093,8 +2154,9 @@ export async function listOrdersForMonitoring(filters: {
     .leftJoin(deliveryPartners, eq(deliveryOrders.deliveryPartnerId, deliveryPartners.id))
     .leftJoin(riderUser, eq(deliveryPartners.userId, riderUser.id))
     .where(conditions.length > 0 ? and(...conditions) : undefined)
-    .orderBy(desc(orders.createdAt))
-    .limit(100);
+    .orderBy(desc(orders.createdAt), desc(orders.id))
+    .limit(Math.min(Math.max(Math.floor(filters.limit ?? 100), 1), 500))
+    .offset(Math.max(Math.floor(filters.offset ?? 0), 0));
 }
 
 export function orderStatusOptions(): Array<{ value: string; label: string }> {

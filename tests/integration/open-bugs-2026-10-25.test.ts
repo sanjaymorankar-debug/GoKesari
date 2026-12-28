@@ -104,7 +104,7 @@ describe("GAP-016: the integrations 'listed' flag", () => {
 });
 
 describe("GAP-014: /orders?tab=returns", () => {
-  it("opens the Returns page, and My lists for tab=lists", async () => {
+  it("opens the Returns page, and My wishlist for tab=lists", async () => {
     const customer = await createUser({ role: "CUSTOMER" });
     nav.session = { user: { id: customer.id, email: customer.email, name: null, image: null, role: "CUSTOMER", status: "ACTIVE" } };
     await expect(OrdersPage({ searchParams: Promise.resolve({ tab: "returns" }) })).rejects.toThrow("REDIRECT /returns");

@@ -59,6 +59,7 @@ export async function listShopCategories(
       description: shopCategories.description,
       groupName: shopCategories.groupName,
       status: shopCategories.status,
+      shopTypeKey: shopCategories.shopTypeKey,
       createdAt: shopCategories.createdAt,
       updatedAt: shopCategories.updatedAt,
       shopCount:
@@ -246,7 +247,10 @@ export async function setShopCategories(
   if (shop.ownerId !== actor.id && !isStaff(actor.role)) throw forbidden("This shop does not belong to you.");
 
   const before = await getShopCategories(shopId);
-  const change = await db.transaction((tx) => applyShopCategories(tx, shopId, categoryIds));
+  const change = await db.transaction(async (tx) => {
+    const applied = await applyShopCategories(tx, shopId, categoryIds);
+    return { ...applied, shopType: await syncShopTypeFromCategories(tx, shopId, categoryIds) };
+  });
   if (change.added.length || change.removed.length) {
     await recordAudit({
       actorId: actor.id,
@@ -254,7 +258,13 @@ export async function setShopCategories(
       action: AUDIT_ACTIONS.SHOP_CATEGORIES_CHANGED,
       entityType: "shop",
       entityId: shopId,
-      newValue: { added: change.added, removed: change.removed, byOwner: shop.ownerId === actor.id },
+      previousValue: change.shopType ? { shopType: change.shopType.from } : undefined,
+      newValue: {
+        added: change.added,
+        removed: change.removed,
+        byOwner: shop.ownerId === actor.id,
+        ...(change.shopType ? { shopType: change.shopType.to } : {}),
+      },
     });
   }
   const categories = await getShopCategories(shopId);
@@ -263,6 +273,83 @@ export async function setShopCategories(
     added: categories.filter((c) => change.added.includes(c.id)).map((c) => c.name),
     removed: before.filter((c) => change.removed.includes(c.id)).map((c) => c.name),
   };
+}
+
+/* ------------------------------------- category = type (0256, owner 17-Dec-2026) */
+
+/**
+ * Owners and staff choose only categories; `shops.shop_type` (licences, FSSAI, commission, delivery
+ * groups) follows them. The type stays while the category standing for it is still chosen; otherwise
+ * it becomes the type of the first chosen category that stands for one. A selection with no such
+ * category leaves the type as it was. Returns the change, or null when the type stayed.
+ */
+export async function syncShopTypeFromCategories(
+  client: DbClient,
+  shopId: string,
+  orderedCategoryIds: readonly string[],
+): Promise<{ from: string; to: string } | null> {
+  const [shop] = await client.select({ shopType: shops.shopType }).from(shops).where(eq(shops.id, shopId));
+  if (!shop || orderedCategoryIds.length === 0) return null;
+  const chosen = await client
+    .select({ id: shopCategories.id, shopTypeKey: shopCategories.shopTypeKey })
+    .from(shopCategories)
+    .where(inArray(shopCategories.id, [...orderedCategoryIds]));
+  if (chosen.some((c) => c.shopTypeKey === shop.shopType)) return null;
+  const keyOf = new Map(chosen.map((c) => [c.id, c.shopTypeKey]));
+  const next = orderedCategoryIds.map((id) => keyOf.get(id)).find((k): k is string => Boolean(k));
+  if (!next || next === shop.shopType) return null;
+  await client.update(shops).set({ shopType: next, updatedAt: new Date() }).where(eq(shops.id, shopId));
+  return { from: shop.shopType, to: next };
+}
+
+/** The category that stands for a shop type, if any. */
+export async function categoryForShopType(client: DbClient, shopType: string): Promise<ShopCategory | null> {
+  const [row] = await client.select().from(shopCategories).where(eq(shopCategories.shopTypeKey, shopType));
+  return row ?? null;
+}
+
+/**
+ * A shop registered (or re-typed) as `shopType` carries that type's category. When `previousType` is
+ * given, the old type's category is taken off, so the category list never shows a type the shop left.
+ */
+export async function ensureShopTypeCategory(
+  client: DbClient,
+  shopId: string,
+  shopType: string,
+  previousType?: string | null,
+): Promise<void> {
+  if (previousType && previousType !== shopType) {
+    const old = await categoryForShopType(client, previousType);
+    if (old) {
+      await client
+        .delete(shopCategoryMapping)
+        .where(and(eq(shopCategoryMapping.shopId, shopId), eq(shopCategoryMapping.categoryId, old.id)));
+    }
+  }
+  const category = await categoryForShopType(client, shopType);
+  if (category) await client.insert(shopCategoryMapping).values({ shopId, categoryId: category.id }).onConflictDoNothing();
+}
+
+/**
+ * A shop type staff add (Admin → Shop types) gets its category straight away, so it can be chosen as a
+ * category. An existing category of the same name is linked instead of duplicated.
+ */
+export async function linkCategoryToShopType(client: DbClient, key: string, label: string): Promise<void> {
+  if (await categoryForShopType(client, key)) return;
+  const [byName] = await client
+    .select()
+    .from(shopCategories)
+    .where(and(sql`lower(${shopCategories.name}) = ${label.toLowerCase()}`, isNull(shopCategories.shopTypeKey)));
+  if (byName) {
+    await client.update(shopCategories).set({ shopTypeKey: key, updatedAt: new Date() }).where(eq(shopCategories.id, byName.id));
+    return;
+  }
+  const slug = slugify(label) || key.toLowerCase().replace(/_/g, "-");
+  const [taken] = await client.select({ id: shopCategories.id }).from(shopCategories).where(eq(shopCategories.slug, slug));
+  await client
+    .insert(shopCategories)
+    .values({ name: label, slug: taken ? `${slug}-shop-type` : slug, shopTypeKey: key })
+    .onConflictDoNothing();
 }
 
 /* ------------------------------------------------------------- reporting */

@@ -443,8 +443,9 @@ describe("auto-approval: GSTIN / PAN verified + fee paid (owner decision 29 Oct 
     expect(ready.body).toMatch(/Add your products now so customers can find them and place orders with you/);
 
     // After approval: the map pin (placed before payment) is on the shop; "live" with Add Products until products are in.
+    // 0256 (one field, 17-Dec-2026): the category chosen at the "Shop category" step is already on the shop.
     let view = (await getWizardDraft(owner))!;
-    expect(view).toMatchObject({ nextStep: "LIVE", setup: { location: true, categories: false, products: false } });
+    expect(view).toMatchObject({ nextStep: "LIVE", setup: { location: true, categories: true, products: false } });
     await setShopCategories(shopId, [categoryId], owner);
     view = (await getWizardDraft(owner))!;
     expect(view).toMatchObject({ nextStep: "LIVE", setup: { location: true, categories: true, products: false } });

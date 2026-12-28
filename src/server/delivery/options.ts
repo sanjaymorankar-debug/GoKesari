@@ -181,7 +181,7 @@ export async function optionsCompareEnabled(): Promise<boolean> {
 }
 
 /** What the rider pay plan (or the earnings engine) would pay a GoKesari rider for this trip. */
-async function ownRiderCostPaise(shop: { city: string; latitude: string | null; longitude: string | null }, legKm: number, subtotalPaise: number, riderPoint: { latitude: number; longitude: number } | null): Promise<number | null> {
+export async function ownRiderCostPaise(shop: { city: string; latitude: string | null; longitude: string | null }, legKm: number, subtotalPaise: number, riderPoint: { latitude: number; longitude: number } | null): Promise<number | null> {
   const { payPlansEnabled, loadQuoteKit, quoteWithKit } = await import("@/server/services/rider-pay-plans");
   if (await payPlansEnabled()) {
     const kit = await loadQuoteKit();

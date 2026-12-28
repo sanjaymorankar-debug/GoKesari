@@ -129,7 +129,7 @@ export default async function ShopRegistrationsPage({
       <form className="mb-4 flex flex-wrap items-end gap-2" action="/admin/shops/registrations">
         <input type="hidden" name="filter" value={filter} />
         <label className="min-w-0 max-w-full text-sm text-ink-700">
-          Shop type
+          Shop category
           <select name="shopType" defaultValue={params.shopType} className="ml-2 min-h-11 max-w-[calc(100%-0.5rem)] rounded border border-cream-300 px-2">
             <option value="">All</option>
             {SHOP_TYPES.map((t) => (

@@ -58,10 +58,11 @@ export function DealerTerritory({ territories, rule }: { territories: TerritoryV
           <p className="text-sm text-ink-700">
             This month so far: {t.monthSoFar.orders} orders · {rs(t.monthSoFar.commissionKeptPaise)} GoKesari commission · <strong>{rs(t.monthSoFar.incomePaise)}</strong> for you
           </p>
-          {t.canPay && t.openFee ? (
+          {t.canPay ? (
             <div className="flex flex-wrap items-center gap-2">
               <Button size="sm" disabled={busy !== null} onClick={() => pay(t.id)}>
-                {busy === t.id ? "Opening payment…" : `Pay ${rs(t.openFee.amountPaise)} ${t.status === "ACTIVE" ? "to renew" : "now"}`}
+                {/* D-157: in the renewal window there is no open fee until a payment starts; show the yearly fee. */}
+                {busy === t.id ? "Opening payment…" : `Pay ${rs(t.openFee?.amountPaise ?? t.feePaise)} ${t.status === "ACTIVE" ? "to renew" : "now"}`}
               </Button>
               <span className="text-xs text-ink-500">GST included. Covers 12 months from {t.status === "ACTIVE" ? "the paid-up date" : "the day you pay"}.</span>
             </div>

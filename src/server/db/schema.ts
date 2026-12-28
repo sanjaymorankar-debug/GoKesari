@@ -99,6 +99,7 @@ import {
   pgEnum,
   pgTable,
   primaryKey,
+  serial,
   smallint,
   text,
   timestamp,
@@ -884,7 +885,7 @@ export const shops = pgTable(
     name: text("name").notNull(),
     slug: text("slug").notNull(),
     ownerName: text("owner_name").notNull(),
-    /** Registration / owner contact — operations only; never shown to customers under rule shopContact. */
+    /** Registration / owner contact. Rule shopContact: shown to customers when the shop has no contactPhone (default). */
     phone: text("phone").notNull(),
     email: text("email"),
     /** C1: the shop's own customer contact number, entered by the shopkeeper for customers to see. */
@@ -925,8 +926,8 @@ export const shops = pgTable(
       .notNull()
       .default([]),
     deliveryAvailable: boolean("delivery_available").notNull().default(false),
-    /** The shop accepts cash on delivery (GS-030) — opt-in, within the platform's COD limits. */
-    codEnabled: boolean("cod_enabled").notNull().default(false),
+    /** The shop accepts cash on delivery (GS-030) — on by default since 14-Dec-2026 (owner), within the platform's COD limits. */
+    codEnabled: boolean("cod_enabled").notNull().default(true),
     /**
      * GS-010 delivery zone: straight-line km from the shop's pin within which
      * it delivers (see services/serviceability.ts). A radius, not a polygon,
@@ -1258,8 +1259,10 @@ export const shops = pgTable(
 
 /**
  * Shop categories — what kind of business a shop runs, chosen by the owner
- * (many per shop) and managed centrally by staff. NOT the same as:
- *   - `shops.shop_type`, the single business type that drives product suggestions;
+ * (many per shop) and managed centrally by staff. Since 0256 this is the only
+ * "kind of shop" field owners and staff see. NOT the same as:
+ *   - `shops.shop_type`, the internal type (licences, FSSAI, commission, product
+ *     suggestions); it follows the categories through `shop_type_key`;
  *   - `product_categories`, which classify the products a shop sells;
  *   - `shops.classification` (Kesari / Green), set by staff.
  * Customers do not browse by these; search and reporting use them internally.
@@ -1274,12 +1277,19 @@ export const shopCategories = pgTable(
     /** Heading the category is listed under in the picker ("Medical — doctors and clinics"); null → "Other". */
     groupName: text("group_name"),
     status: text("status", { enum: ["ACTIVE", "INACTIVE"] }).notNull().default("ACTIVE"),
+    /**
+     * 0256 (owner 17-Dec-2026, one field): the `shops.shop_type` this category stands for. Owners and staff
+     * only choose categories; the shop's internal type follows them (services/shop-categories.ts). At most
+     * one category per type.
+     */
+    shopTypeKey: text("shop_type_key"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("shop_categories_slug_unique").on(t.slug),
     uniqueIndex("shop_categories_name_unique").on(sql`lower(${t.name})`),
+    uniqueIndex("shop_categories_shop_type_key_unique").on(t.shopTypeKey).where(sql`${t.shopTypeKey} IS NOT NULL`),
   ],
 );
 
@@ -2164,6 +2174,15 @@ export const orders = pgTable(
     societyId: uuid("society_id").references(() => societies.id, { onDelete: "set null" }),
     /** 0121 (feature 11): the delivered order was confirmed complete; status stays DELIVERED. */
     completedAt: timestamp("completed_at", { withTimezone: true }),
+    /**
+     * docs/close-old-orders-2026-12 (0265): an order over a day old closed by its customer or its shop.
+     * COMPLETE = marked delivered with no money step (no cash-on-delivery collection, shop payout, commission,
+     * referral reward or invoice); REJECT = cancelled through the normal cancel (a paid order is refunded).
+     * Null for every other order.
+     */
+    closedAsOldAt: timestamp("closed_as_old_at", { withTimezone: true }),
+    closedAsOldBy: uuid("closed_as_old_by").references(() => users.id, { onDelete: "set null" }),
+    closedAsOldOutcome: text("closed_as_old_outcome", { enum: ["COMPLETE", "REJECT"] }),
     /** B2B only: the approved shop buying for its business. Null for PERSONAL. */
     buyerShopId: uuid("buyer_shop_id").references(() => shops.id, { onDelete: "restrict" }),
     /**
@@ -11283,7 +11302,7 @@ export const FEATURE_FLAG_KEYS = [
   "odoo_connector",
   // docs/shop-software-integration-2026-11/EVITAL.md (0240): eVitalRx pharmacy software, item sync over its API.
   "evital_connector",
-  // docs/petpooja-2026-12 (0254): restaurants on the Petpooja POS — menu in, orders out, status / stock / store on-off back.
+  // docs/petpooja-2026-12 (0250): restaurants on the Petpooja POS — menu in, orders out, status / stock / store on-off back.
   "petpooja_connector",
   "ondc_mode",
   // docs/delta CF-006: riders ask to join a society's rider list; the society admin approves. Off: no page, API answers 404.
@@ -11411,6 +11430,9 @@ export const FEATURE_FLAG_KEYS = [
   // docs/grocery-supermarket-2026-12 (0247): the /grocery storefront (33 sections in six zones, search in English,
   // Hindi, Marathi and Roman-letter words) and the section bar on grocery / supermarket shop pages.
   "grocery_sections_enabled",
+  "shop_order_choice_enabled",
+  "service_booking_enabled",
+  "close_old_orders_enabled",
 ] as const;
 export type FeatureFlagKey = (typeof FEATURE_FLAG_KEYS)[number];
 
@@ -12663,6 +12685,56 @@ export const dealerPayoutBatches = pgTable(
   ],
 );
 export type DealerPayoutBatch = typeof dealerPayoutBatches.$inferSelect;
+
+/** 0258 (docs/dealer-sbi-payout-2026-12): one payment file of dealer payouts given to GoKesari's own bank (SBI). */
+export const dealerBankRuns = pgTable("dealer_bank_runs", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  runNumber: serial("run_number").notNull().unique(),
+  status: text("status", { enum: ["WITH_BANK", "DONE", "CANCELLED"] }).notNull().default("WITH_BANK"),
+  payDate: date("pay_date").notNull(),
+  itemCount: integer("item_count").notNull(),
+  totalPaise: bigint("total_paise", { mode: "number" }).notNull(),
+  createdBy: uuid("created_by").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  cancelledBy: uuid("cancelled_by"),
+  cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
+  cancelReason: text("cancel_reason"),
+});
+export type DealerBankRun = typeof dealerBankRuns.$inferSelect;
+
+/** 0258: a payout in a payment file. The unique index keeps a payout out of a second file while one may still pay it. */
+export const dealerBankRunItems = pgTable(
+  "dealer_bank_run_items",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => dealerBankRuns.id, { onDelete: "restrict" }),
+    payoutId: uuid("payout_id")
+      .notNull()
+      .references(() => dealerPayoutBatches.id, { onDelete: "restrict" }),
+    /** Short reference printed in the file ("GKC00012003"): finds the payout again in the bank's result file. */
+    reference: text("reference").notNull().unique(),
+    amountPaise: bigint("amount_paise", { mode: "number" }).notNull(),
+    /** Encrypted JSON {name, accountNumber, ifsc} as it went to the bank. */
+    bankLineEnc: text("bank_line_enc").notNull(),
+    /** Fingerprint of account + IFSC: tells an account already paid before from a new beneficiary. */
+    bankKey: text("bank_key").notNull(),
+    accountLast4: text("account_last4").notNull(),
+    payeeName: text("payee_name").notNull(),
+    status: text("status", { enum: ["WITH_BANK", "PAID", "REJECTED", "CANCELLED"] }).notNull().default("WITH_BANK"),
+    utr: text("utr"),
+    failureReason: text("failure_reason"),
+    settledBy: uuid("settled_by"),
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("dealer_bank_run_items_payout_open").on(t.payoutId).where(sql`${t.status} IN ('WITH_BANK', 'PAID')`),
+    index("dealer_bank_run_items_run_idx").on(t.runId),
+    index("dealer_bank_run_items_bank_key_idx").on(t.bankKey).where(sql`${t.status} = 'PAID'`),
+  ],
+);
+export type DealerBankRunItem = typeof dealerBankRunItems.$inferSelect;
 
 /** Monthly payout (0116): one row per closed month — the guard that makes a close run once. */
 export const dealerCommissionMonths = pgTable("dealer_commission_months", {
@@ -14010,7 +14082,7 @@ export * from "./rbac-schema"; // docs/rbac (0170)
 export * from "./tax-register-schema"; // docs/tax-register (0187)
 export * from "./hdms-schema"; // docs/hdms-2026-11 (0189)
 export * from "./pico-schema"; // docs/pico-xpress-2026-11 (0228)
-export * from "./petpooja-schema"; // docs/petpooja-2026-12 (0254)
+export * from "./petpooja-schema"; // docs/petpooja-2026-12 (0250)
 export * from "./shop-gst-registrations-schema"; // many GSTINs per shop (0202)
 export * from "./referral-link-schema"; // docs/referral-sharing-2026-11 (0211)
 export * from "./rider-v2-schema"; // docs/rider-app-v2-2026-11 (0212)
@@ -14237,3 +14309,98 @@ export const dataFixProposals = pgTable(
 );
 export type DataFixProposal = typeof dataFixProposals.$inferSelect;
 /* <<< docs/ux-audit-2026-11 (0235) */
+
+/* >>> docs/delivery-groups-2026-12 (0254) — delivery groups, per-shop override, per-order delivery ledger */
+/** Exactly three groups (seeded); admin renames and changes the customer flat fee. Fees in paise. */
+export const deliveryGroups = pgTable("delivery_groups", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  description: text("description").notNull().default(""),
+  customerFlatFeePaise: bigint("customer_flat_fee_paise", { mode: "number" }).notNull(),
+  /** 0255: items up to this pay the actual delivery cost (null = no such slab). */
+  smallOrderMaxPaise: bigint("small_order_max_paise", { mode: "number" }),
+  /** 0255: items above this are delivered free to the customer, the shop pays the whole cost (null = never free). */
+  freeAbovePaise: bigint("free_above_paise", { mode: "number" }),
+  /** 0259: above the small-order limit the shop pays the trip up to this share of the items (500 = 5%); null = off. */
+  shopCapBp: integer("shop_cap_bp"),
+  isActive: boolean("is_active").notNull().default(true),
+  createdBy: uuid("created_by"),
+  updatedBy: uuid("updated_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** The shop-type default: every shop type maps to one group. A type with no row falls back to the first group. */
+export const deliveryGroupShopTypes = pgTable("delivery_group_shop_types", {
+  shopType: text("shop_type").primaryKey(),
+  groupId: text("group_id").notNull().references(() => deliveryGroups.id, { onDelete: "restrict" }),
+  updatedBy: uuid("updated_by"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Admin override for one shop; beats the shop-type default. */
+export const deliveryGroupShopOverrides = pgTable("delivery_group_shop_overrides", {
+  shopId: uuid("shop_id").primaryKey().references(() => shops.id, { onDelete: "cascade" }),
+  groupId: text("group_id").notNull().references(() => deliveryGroups.id, { onDelete: "restrict" }),
+  updatedBy: uuid("updated_by"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * One row per order placed under the delivery-groups rules (orders before release have none and are never
+ * recalculated). Written at checkout (customer lines, locked quote) and completed at delivery (the money lines).
+ */
+export const orderDeliveryFees = pgTable(
+  "order_delivery_fees",
+  {
+    orderId: uuid("order_id").primaryKey().references(() => orders.id, { onDelete: "restrict" }),
+    shopId: uuid("shop_id").notNull().references(() => shops.id, { onDelete: "restrict" }),
+    groupId: text("group_id").references(() => deliveryGroups.id, { onDelete: "restrict" }),
+    itemValuePaise: bigint("item_value_paise", { mode: "number" }).notNull(),
+    customerDeliveryFeePaise: bigint("customer_delivery_fee_paise", { mode: "number" }).notNull(),
+    platformFeePaise: bigint("platform_fee_paise", { mode: "number" }).notNull(),
+    /** 0255: which slab set the customer's fee (null on pickup), and the trip price it was based on (ACTUAL). */
+    feeSlab: text("fee_slab", { enum: ["ACTUAL", "FLAT", "FREE", "SHARED"] }),
+    quotedCostPaise: bigint("quoted_cost_paise", { mode: "number" }),
+    /** 0259, slab SHARED: the most the shop pays towards the trip (its % of the items at checkout). */
+    shopCapPaise: bigint("shop_cap_paise", { mode: "number" }),
+    quoteLockedAt: timestamp("quote_locked_at", { withTimezone: true }).notNull(),
+    quoteExpiresAt: timestamp("quote_expires_at", { withTimezone: true }).notNull(),
+    // Set when the shop picks how the order is delivered, and at delivery.
+    fulfilmentOption: text("fulfilment_option", { enum: ["PICKUP", "SHOP_DELIVERY", "GOKESARI_DELIVERY"] }),
+    commissionPaise: bigint("commission_paise", { mode: "number" }),
+    actualDeliveryCostPaise: bigint("actual_delivery_cost_paise", { mode: "number" }),
+    shopSharePaise: bigint("shop_share_paise", { mode: "number" }),
+    gokesariDeliveryMarginPaise: bigint("gokesari_delivery_margin_paise", { mode: "number" }),
+    /** 0256: GST GoKesari owes on the customer's fee, and the part of it the shop pays (null: not recovered). */
+    deliveryGstPaise: bigint("delivery_gst_paise", { mode: "number" }),
+    shopDeliveryGstPaise: bigint("shop_delivery_gst_paise", { mode: "number" }),
+    deliveredBy: text("delivered_by", { enum: ["NONE", "SHOP", "GOKESARI_RIDER", "COURIER"] }),
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("order_delivery_fees_shop_idx").on(t.shopId), index("order_delivery_fees_group_idx").on(t.groupId)],
+);
+/** The customer's locked fees per shop for `quoteLockMinutes` (rule deliveryFees). */
+export const cartFeeQuotes = pgTable(
+  "cart_fee_quotes",
+  {
+    userId: uuid("user_id").notNull(),
+    shopId: uuid("shop_id").notNull().references(() => shops.id, { onDelete: "cascade" }),
+    groupId: text("group_id").notNull().references(() => deliveryGroups.id, { onDelete: "restrict" }),
+    deliveryFeePaise: bigint("delivery_fee_paise", { mode: "number" }).notNull(),
+    platformFeePaise: bigint("platform_fee_paise", { mode: "number" }).notNull(),
+    /** 0255: the slabs in force when locked; the fee follows the cart's value by these until the quote ends. */
+    rates: jsonb("rates").$type<{ flatFeePaise: number; smallOrderMaxPaise: number | null; freeAbovePaise: number | null; shopCapBp?: number | null; platformFeeBp?: number } | null>(),
+    /** 0255: the trip price asked for the place `dropKey`. */
+    actualCostPaise: bigint("actual_cost_paise", { mode: "number" }),
+    dropKey: text("drop_key"),
+    lockedAt: timestamp("locked_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.shopId] })],
+);
+export type DeliveryGroup = typeof deliveryGroups.$inferSelect;
+export type OrderDeliveryFee = typeof orderDeliveryFees.$inferSelect;
+/* <<< docs/delivery-groups-2026-12 (0254) */

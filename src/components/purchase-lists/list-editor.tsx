@@ -646,7 +646,7 @@ function CheckDialog({
                   </div>
                   <div className="flex justify-between">
                     <span>Delivery</span>
-                    {group.deliveryFeePaise > 0 ? <Money paise={group.deliveryFeePaise} /> : <span>Free</span>}
+                    {group.deliveryFeePaise > 0 ? <Money paise={group.deliveryFeePaise} /> : <span>{group.deliveryFeePending ? "Actual cost" : "Free"}</span>}
                   </div>
                 </div>
               </div>

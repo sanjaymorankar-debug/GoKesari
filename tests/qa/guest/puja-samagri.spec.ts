@@ -6,24 +6,28 @@
 import { anonymous, call } from "../lib/http";
 import { expect, qa } from "../lib/record";
 
-qa("TC-PUJA-001", "the home page has the Puja Samagri tile, and /puja shows the 15 puja categories, the filters and Nearby", async ({ page }) => {
+qa("TC-PUJA-001", "the home page has the Puja Samagri tile, and /puja shows its products on one page, with search, filters and Nearby", async ({ page }) => {
   await page.goto("/");
   const tile = page.getByTestId("home-category").and(page.locator('[data-key="puja"]'));
   await expect(tile).toBeVisible();
   await expect(tile).toHaveAttribute("href", "/puja");
   await page.goto("/puja");
   await expect(page.getByRole("heading", { level: 1, name: /Puja Samagri/ })).toBeVisible();
-  const chips = page.getByTestId("puja-categories").getByRole("link");
-  await expect(chips).toHaveCount(16); // All + 15 categories
-  for (const name of ["Agarbatti & Dhoop", "Kapur (Camphor)", "Havan Samagri", "Ready Puja Kits", "Temple Bulk Supplies (B2B)"]) {
-    await expect(page.getByTestId("puja-categories").getByRole("link", { name: new RegExp(name.replace(/[()]/g, "\\$&")) })).toBeVisible();
+  // With puja products on the site: the one-page list. With none: a plain message.
+  const products = page.getByTestId("shop-products");
+  const listed = await products.isVisible();
+  if (listed) {
+    await expect(page.getByRole("searchbox", { name: /Search kapur/ })).toBeVisible();
+    await expect(page.getByTestId("shop-filters-open")).toBeVisible();
+    await expect(page.getByTestId("shop-view").getByRole("button")).toHaveCount(2);
+    await expect(page.getByRole("navigation", { name: /page/i }), "no pages to turn").toHaveCount(0);
+  } else {
+    await expect(page.getByText("No puja items near you yet.")).toBeVisible();
   }
-  const filters = page.getByTestId("puja-filters");
-  for (const label of ["Search", "Festival", "Loose / packed", "Min ₹", "Max ₹"]) await expect(filters.getByLabel(label)).toBeVisible();
   await expect(page.getByTestId("puja-nearby")).toHaveAttribute("href", "/shops/nearby?type=PUJA_SAMAGRI");
   const width = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(width, "no sideways scroll").toBeLessThanOrEqual(1);
-  return `tile → /puja; 15 category chips, 5 filters, Nearby link; ${await page.getByTestId("puja-result-count").innerText()}`;
+  return `tile → /puja; Nearby link; ${listed ? await page.getByTestId("shop-product-count").innerText() : "no puja products on this site"}`;
 }, { mobile: true });
 
 qa("TC-PUJA-002", "/puja search in English, Hindi and Marathi and every filter answer a page, never an error", async ({ page }) => {
@@ -31,12 +35,15 @@ qa("TC-PUJA-002", "/puja search in English, Hindi and Marathi and every filter a
   for (const query of ["kapur", "कपूर", "कापूर", "मोमबत्ती", "camphor", "agarbathi"]) {
     const res = await page.goto(`/puja?q=${encodeURIComponent(query)}`);
     expect(res?.status(), query).toBe(200);
-    seen.push(`${query}: ${(await page.getByTestId("puja-result-count").innerText()).split(" ")[0]}`);
+    const count = page.getByTestId("shop-product-count");
+    seen.push(`${query}: ${(await count.isVisible()) ? (await count.innerText()).split(" ")[0] : "no products on this site"}`);
   }
-  for (const qs of ["festival=diwali", "kind=loose", "kind=packed", "min=10&max=500", "stock=1", "cat=puja-kapur", "cat=puja-phool-patte&kind=loose"]) {
+  for (const qs of ["festival=diwali", "kind=loose", "kind=packed", "min=10&max=500", "stock=1", "cat=puja-kapur", "cat=puja-phool-patte&kind=loose", "type=kapur&sort=price_asc"]) {
     const res = await page.goto(`/puja?${qs}`);
     expect(res?.status(), qs).toBe(200);
-    await expect(page.getByTestId("puja-result-count")).toBeVisible();
+    await expect(page.getByTestId("puja-page")).toBeVisible();
+    const api = await call(await anonymous(), "GET", `/api/puja/browse?${qs}&offset=0`);
+    expect(api.status, `next products, ${qs}`).toBe(200);
   }
   return seen.join(" · ");
 }, { partial: "result contents depend on puja shops on the site; checked with data in tests/qa/signed-in/puja-samagri.spec.ts" });

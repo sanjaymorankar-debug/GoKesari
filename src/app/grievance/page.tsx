@@ -1,7 +1,13 @@
 import { GrievanceForm, GrievanceLookup } from "@/components/grievance-form";
 import { PageHeader } from "@/components/ui";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "Grievance Redressal" };
+export const metadata = pageMeta({
+  path: "/grievance",
+  title: "File a complaint",
+  description:
+    "File a complaint with GoKesari without an account. You get a ticket number to follow it, and the policy explains how soon we reply.",
+});
 
 export default function GrievancePage() {
   return (

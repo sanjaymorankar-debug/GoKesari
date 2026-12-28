@@ -12,16 +12,18 @@ import { getCurrentUser } from "@/server/authz/guards";
 import { getBoardLang } from "@/server/board-lang";
 import { getDeliveryOrdersForOrders, getRiderSearchStatus } from "@/server/services/delivery-assignment";
 import { listShopProducts } from "@/server/services/catalogue";
-import { listOrdersForShop } from "@/server/services/orders";
+import { listOrdersForShop, searchShopOrdersByNumber } from "@/server/services/orders";
 import { listShopsForOwner } from "@/server/services/shops";
 import { proofPhotosForOrders, signaturesForOrders } from "@/server/services/delivery-proofs";
 import { invoiceKindsForOrders, orderInvoiceLabel } from "@/server/services/invoices";
 import { getRule } from "@/server/services/settings";
+import { deliveryFeeReturnStates } from "@/server/services/delivery-fee-return";
 import { getShopWalletStatus } from "@/server/services/shop-wallet";
 import { getShopFulfilmentViews, listDeliveryStaff, plannerOptions } from "@/server/services/fulfilment-options";
 import { getPickupQrsForOrders, PICKUP_QR_ORDER_STATUSES } from "@/server/services/pickup-qr";
 import { getShopOrderPartners } from "@/server/services/society-partner-access";
 import { ShopOrderRequests } from "@/components/flows-v3/shop-order-requests";
+import { OldOpenOrders } from "@/components/old-open-orders";
 import { flowOn } from "@/server/flows/wave2-rules";
 import { ShopOrderBoard } from "@/components/shop-order-board";
 import { EmptyIllustration } from "@/components/empty-illustrations";
@@ -101,7 +103,7 @@ export default async function ShopOrdersPage({
   if (shops.length === 0) redirect("/shop");
   const shop = await activeShop(shops);
 
-  const [allOrders, onlineProducts, wallet, lang, query, boardOn] = await Promise.all([
+  const [latestOrders, onlineProducts, wallet, lang, query, boardOn] = await Promise.all([
     listOrdersForShop(shop.id, { limit: 100 }),
     listShopProducts(shop.id, { onlineOnly: true }),
     getShopWalletStatus(shop.id),
@@ -110,6 +112,13 @@ export default async function ShopOrdersPage({
     isFeatureEnabledForShop("shop_order_board_enabled", shop),
   ]);
 
+  // Owner 25-Dec-2026 (reprint any order): an order-number search looks through the shop's whole history, so an
+  // order older than the latest 100 can still be found, opened and printed again.
+  const searched = normaliseOrderQuery(query.q);
+  const older = searched ? await searchShopOrdersByNumber(shop.id, searched) : [];
+  const loaded = new Set(latestOrders.map((o) => o.id));
+  const allOrders = [...latestOrders, ...older.filter((o) => !loaded.has(o.id))];
+
   // Tabs = the board's Orders submenus (same status groups as its badges), plus Done and All.
   const inGroup = (tab: ShopOrderTab, status: string) =>
     tab === "all"
@@ -117,13 +126,13 @@ export default async function ShopOrdersPage({
       : tab === "done"
         ? !Object.values(SHOP_ORDER_TABS).some((g) => (g as readonly string[]).includes(status))
         : (SHOP_ORDER_TABS[tab] as readonly string[]).includes(status);
-  const countOf = (tab: ShopOrderTab) => allOrders.filter((o) => inGroup(tab, o.status)).length;
+  const countOf = (tab: ShopOrderTab) => latestOrders.filter((o) => inGroup(tab, o.status)).length;
   // No tab chosen: the first one with work waiting, else everything.
   const firstBusy = (["new", "packing", "ready", "out"] as const).find((t) => countOf(t) > 0) ?? "all";
   const tab = pickTab<ShopOrderTab>(query.status, TAB_KEYS, firstBusy);
   // docs/shop-order-board-2026-12 (flag shop_order_board_enabled): stage tabs + order search instead.
   const now = new Date();
-  const stageCounts = countByStage(allOrders, now);
+  const stageCounts = countByStage(latestOrders, now);
   const orderQuery = normaliseOrderQuery(query.q);
   const stage = pickTab<BoardStage>(query.stage, BOARD_STAGES, defaultStage(stageCounts));
   const boardRows = orderQuery
@@ -147,6 +156,8 @@ export default async function ShopOrdersPage({
   // NEW-007: invoice and delivery-photo links on delivered orders.
   const delivered = orders.filter((o) => o.status === "DELIVERED").map((o) => o.id);
   // QA D-121: invoiceKinds names the link by the document issued (a shop outside GST issues a bill of supply).
+  // docs/delivery-groups-2026-12: the "return delivery fee" button on the shop's own deliveries.
+  const feeReturns = await deliveryFeeReturnStates(orders.filter((o) => o.status === "DELIVERED").map((o) => ({ id: o.id, status: o.status })));
   const [proofPhotos, invoicingRule, invoiceKinds, signatures] = await Promise.all([
     proofPhotosForOrders(delivered),
     getRule("invoicing"),
@@ -225,10 +236,13 @@ export default async function ShopOrdersPage({
     packFromAccepted: packFromAccepted,
     deliveryPartner: partners.has(o.id) ? { label: partners.get(o.id)!.label, partner: partners.get(o.id)!.partner } : null,
     deliveryFeePaise: o.deliveryFeePaise,
+    subtotalPaise: o.subtotalPaise,
+    deliveryFeeReturn: feeReturns.has(o.id) ? { feePaise: feeReturns.get(o.id)!.feePaise, returnedPaise: feeReturns.get(o.id)!.returnedPaise, canReturn: feeReturns.get(o.id)!.reason === "OK" } : null,
     deliveryStatus: deliveryOrders.get(o.id)?.status ?? null,
     pickupCode: deliveryOrders.get(o.id)?.pickupCode ?? null,
     pickupQr: pickupQrs.has(o.id) ? { svg: pickupQrs.get(o.id)!.svg, expiresAt: pickupQrs.get(o.id)!.expiresAt } : null,
-    packingSlipUrl: pickupQrs.has(o.id) ? `/shop/orders/${o.id}/packing-slip` : null,
+    // Owner 25-Dec-2026: every order can be printed (and printed again), whatever its status.
+    packingSlipUrl: `/shop/orders/${o.id}/packing-slip`,
     riderSearch: searchByOrder.has(o.id)
       ? {
           state: searchByOrder.get(o.id)!.state,
@@ -267,6 +281,7 @@ export default async function ShopOrdersPage({
         <PageHeader title={tr(T.title, lang)} description={tr(T.description, lang).replace("{shop}", shop.name)} />
         <ShopWalletBanner {...wallet} lang={lang} />
         <ShopOrderRequests shopId={shop.id} />
+        <OldOpenOrders shopId={shop.id} lang={lang} />
         <form method="get" action="/shop/orders" role="search" className="mb-3 flex gap-2" data-testid="board-search">
           <input
             type="search"
@@ -326,6 +341,7 @@ export default async function ShopOrdersPage({
 
       {/* docs/flows-v3/wave2.md: cancel requests (flow_f16) and uncollected pickups (flow_f19); nothing while off. */}
       <ShopOrderRequests shopId={shop.id} />
+        <OldOpenOrders shopId={shop.id} lang={lang} />
       <ListTabs tabs={tabs} active={tab} label={tr(UI.orders, lang)} />
 
       {orders.length === 0 ? (

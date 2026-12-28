@@ -7,7 +7,7 @@ import { getCurrentUser } from "@/server/authz/guards";
 import { todayIn } from "@/lib/dates";
 import { getEnv } from "@/lib/env";
 import { getCommissionSettings, listCommissionRules, listLedger, listPayouts, listRatingSlabs } from "@/server/dealers/commission";
-import { listClosedMonths, monthLabel, previousMonth } from "@/server/dealers/monthly-payout";
+import { listClosedMonths, monthCloseDay, monthLabel, previousMonth } from "@/server/dealers/monthly-payout";
 import { isFeatureEnabled } from "@/server/services/feature-flags";
 import { listDistricts, listStates } from "@/server/services/geo-areas";
 
@@ -45,6 +45,13 @@ export default async function DealerCommissionPage() {
           TIERED model: team tree, promotions, target bonuses and TDS →
         </Link>
       </p>
+      {user.role === "ADMIN" ? (
+        <p className="mb-3 text-sm">
+          <Link href="/admin/dealers/commission/bank-run" className="font-semibold text-kesari-800 underline" data-testid="bank-run-link">
+            Pay through SBI: approve, payment file, bank result →
+          </Link>
+        </p>
+      ) : null}
       <CommissionAdmin
         isAdmin={user.role === "ADMIN"}
         rules={plain(rules)}
@@ -54,6 +61,7 @@ export default async function DealerCommissionPage() {
         payouts={plain(payouts)}
         months={plain(months)}
         closableMonth={closableMonth}
+        closeDay={await monthCloseDay()}
         // A rule may cover a whole state or one district.
         districts={[...states.map((s) => ({ code: s.code, name: `${s.name} (whole state)` })), ...districts.map((d) => ({ code: d.code, name: `${d.name} (${d.code.split("-")[0]})` }))]}
       />

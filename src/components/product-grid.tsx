@@ -1,7 +1,10 @@
 import { ProductCard } from "@/components/product-card";
+import { PriceOnConfirmationCard } from "@/components/puja/price-on-confirmation-card";
 import type { CartLineQuantity } from "@/server/services/cart";
 import type { listStorefrontProducts } from "@/server/services/catalogue";
 import type { Lang } from "@/lib/board/i18n";
+import type { ProductView } from "@/lib/shop-browse";
+import { localNamesLabel } from "@/lib/local-names";
 import { cartLineKey } from "@/lib/pack-options";
 
 /** Product cards grid shared by home, search, category, shop and product pages. */
@@ -14,13 +17,21 @@ export function ProductGrid({
   compareCounts,
   lang = "en",
   favourites = false,
+  view = "grid",
+  inShop = false,
 }: {
+  /** docs/shop-one-page-2026-12: icons (two a row on phones) or one product a line. */
+  view?: ProductView;
+  /** The products all belong to the shop whose page this is: the cards leave out what the page already says. */
+  inShop?: boolean;
   /** Module 6: the tiles' language. */
   lang?: Lang;
   /** F8: a product may carry a live shop offer's price and title. */
   products: (Awaited<ReturnType<typeof listStorefrontProducts>>[number] & {
     offerPricePaise?: number | null;
     offerTitle?: string | null;
+    /** /puja: no price yet — the card asks the shop for one. */
+    priceOnConfirmation?: boolean;
   })[];
   signedIn: boolean;
   /**
@@ -43,11 +54,15 @@ export function ProductGrid({
 }) {
   return (
     // Phones: two products a row (it was one, so a category ran to 13 screens).
-    <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
-      {products.map((p) => (
+    <div className={view === "list" ? "grid gap-2 lg:grid-cols-2 lg:gap-3" : "grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4"} data-view={view}>
+      {products.map((p) => p.priceOnConfirmation ? (
+        <PriceOnConfirmationCard key={p.shopProductId} product={p} signedIn={signedIn} lang={lang} view={view} />
+      ) : (
         <ProductCard
           key={p.shopProductId}
           signedIn={signedIn}
+          layout={view}
+          inShop={inShop}
           lang={lang}
           cartLine={cartLines?.get(p.shopProductId) ?? null}
           packCartLines={p.packOptions ? packLinesOf(cartLines, p.shopProductId, p.packOptions) : undefined}
@@ -55,6 +70,7 @@ export function ProductGrid({
             shopProductId: p.shopProductId,
             productName: p.productName,
             categoryName: p.categoryName,
+            department: p.department,
             unit: p.unit,
             imageUrl: p.imageUrl,
             onlinePricePaise: p.onlinePricePaise,
@@ -80,6 +96,8 @@ export function ProductGrid({
             detailsHref: `/products/${p.productId}?shop=${encodeURIComponent(p.shopSlug)}`,
             mrpPaise: p.mrpPaise ?? null,
             packOptions: p.packOptions ?? null,
+            photoCount: p.photoCount ?? 0,
+            localNames: localNamesLabel(p),
             ...(favourites ? { favouriteProductId: p.productId } : {}),
           }}
         />

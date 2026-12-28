@@ -13,11 +13,14 @@ import { SHOP_REMOVE_LINE_REASON } from "@/lib/order-line-removal";
 import { paymentMethodLabel } from "@/lib/payment-methods";
 import { formatScheduledSlot } from "@/lib/scheduled-slots";
 import { ConfirmButton } from "@/components/confirm-button";
+import { ReturnDeliveryFeeButton, type DeliveryFeeReturnView } from "@/components/return-delivery-fee-button";
 import { errorText } from "@/lib/board/error-text";
 import { L, tr, type Lang, type Text } from "@/lib/board/i18n";
 
 /** Module 6: Hindi / Marathi for the shop's order queue (English unchanged). */
 const T = {
+  // Owner 23-Dec-2026: the shop sees what the customer paid for products and delivery (not GoKesari's ₹5 platform fee).
+  moneySplit: L("Products {items} · delivery collected {delivery}", "सामान {items} · डिलीवरी शुल्क लिया {delivery}", "माल {items} · डिलिव्हरी शुल्क घेतले {delivery}"),
   outOwn: L("Out for delivery (own delivery)", "डिलीवरी के लिए निकला (अपनी डिलीवरी)", "डिलिव्हरीसाठी निघाली (स्वतःची डिलिव्हरी)"),
   handed: L("Handed to customer", "ग्राहक को सौंपा", "ग्राहकाला दिली"),
   markDelivered: L("Mark delivered", "डिलीवर हुआ मार्क करें", "पोहोचली म्हणून नोंदवा"),
@@ -54,7 +57,7 @@ const T = {
   pickupCode: L("Pickup code for the rider:", "राइडर के लिए पिकअप कोड:", "रायडरसाठी पिकअप कोड:"),
   qrTitle: L("Pickup QR — the rider scans it at handover", "पिकअप QR — सौंपते समय राइडर इसे स्कैन करेगा", "पिकअप QR — देताना रायडर हा स्कॅन करेल"),
   qrHint: L("Works once. The pickup code still works if the scan fails.", "एक बार ही चलेगा। स्कैन न हो तो पिकअप कोड काम करेगा।", "एकदाच चालतो. स्कॅन न झाल्यास पिकअप कोड चालेल."),
-  printSlip: L("Print packing slip", "पैकिंग स्लिप प्रिंट करें", "पॅकिंग स्लिप प्रिंट करा"),
+  printSlip: L("Print order", "ऑर्डर प्रिंट करें", "ऑर्डर प्रिंट करा"),
   accept: L("Accept order", "ऑर्डर स्वीकारें", "ऑर्डर स्वीकारा"),
   reject: L("Reject", "अस्वीकार करें", "नाकारा"),
   startPicking: L("Start picking", "सामान निकालना शुरू करें", "माल काढायला सुरुवात करा"),
@@ -174,6 +177,10 @@ export interface ShopOrderRow {
   addressPending?: boolean;
   /** The customer's delivery fee still on the order (pickup gives it back). */
   deliveryFeePaise?: number;
+  /** The products' value (the order's subtotal), shown with the delivery fee collected. */
+  subtotalPaise?: number;
+  /** docs/delivery-groups-2026-12: the shop may return the delivery fee of its own delivery (one button). */
+  deliveryFeeReturn?: DeliveryFeeReturnView | null;
   /** batch-2026-10 WS-B (rule pickupQr): the signed single-use pickup QR for a packed order (SVG markup from the server). */
   pickupQr?: { svg: string; expiresAt: string } | null;
   /** batch-2026-10 WS-B: printable packing slip with the QR. */
@@ -336,10 +343,18 @@ function OrderRow({
             </Badge>
           ) : null}
         </div>
-        <span className="font-semibold text-ink-900">
-          <Money paise={order.totalPaise} />
+        <span className="text-right">
+          <span className="block font-semibold text-ink-900">
+            <Money paise={order.totalPaise} />
+          </span>
+          {order.subtotalPaise != null && (order.deliveryFeePaise ?? 0) > 0 ? (
+            <span className="block text-xs text-ink-500" data-testid="shop-order-money-split">
+              <MoneySplit text={tr(T.moneySplit, lang)} items={order.subtotalPaise} delivery={order.deliveryFeePaise ?? 0} />
+            </span>
+          ) : null}
         </span>
       </div>
+      <ReturnDeliveryFeeButton orderId={order.id} view={order.deliveryFeeReturn} lang={lang} onChanged={onChanged} />
 
       {order.deliveryPartner ? (
         <div className="mt-2 flex items-center gap-3 rounded-lg bg-cream-100 px-3 py-2 text-sm" data-testid="shop-order-partner">
@@ -389,8 +404,13 @@ function OrderRow({
           ) : null}
         </p>
       ) : null}
-      {/* batch-2026-10 WS-C: raise a help desk ticket about this order. */}
-      <p className="mt-2 text-xs">
+      {/* batch-2026-10 WS-C: raise a help desk ticket about this order. Owner 25-Dec-2026: print / reprint any order. */}
+      <p className="mt-2 flex flex-wrap gap-3 text-xs">
+        {order.packingSlipUrl ? (
+          <a href={order.packingSlipUrl} className="font-medium text-kesari-700 hover:underline" data-testid="shop-order-print">
+            🖨 {tr(T.printSlip, lang)}
+          </a>
+        ) : null}
         <a href={`/shop/support?orderId=${order.id}#new`} className="font-medium text-kesari-700 hover:underline">
           {tr(T.help, lang)}
         </a>
@@ -408,11 +428,6 @@ function OrderRow({
           <div className="text-sm text-ink-700">
             <p className="font-medium">{tr(T.qrTitle, lang)}</p>
             <p className="text-xs text-ink-500">{tr(T.qrHint, lang)}</p>
-            {order.packingSlipUrl ? (
-              <a href={order.packingSlipUrl} className="mt-1 inline-block font-medium text-kesari-700 underline">
-                {tr(T.printSlip, lang)}
-              </a>
-            ) : null}
           </div>
         </div>
       ) : null}
@@ -662,5 +677,20 @@ function ItemRow({
         </div>
       ) : null}
     </li>
+  );
+}
+
+/** "Products ₹X · delivery collected ₹Y" with the amounts formatted as money. */
+export function MoneySplit({ text, items, delivery }: { text: string; items: number; delivery: number }) {
+  const [before, rest] = text.split("{items}");
+  const [middle, after] = (rest ?? "").split("{delivery}");
+  return (
+    <>
+      {before}
+      <Money paise={items} />
+      {middle}
+      <Money paise={delivery} />
+      {after}
+    </>
   );
 }

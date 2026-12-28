@@ -87,7 +87,7 @@ export function RegistrationPanel({
             <Field label="Mobile" value={details.phone} />
             <Field label="Email" value={details.email ?? "—"} />
             <Field label="Address" value={details.address} />
-            <Field label="Shop type" value={shopTypeLabel(details.shopType)} />
+            <Field label="Shop category" value={shopTypeLabel(details.shopType)} />
             <Field label="Referral code" value={details.referralCode ?? "—"} />
 
             <div>

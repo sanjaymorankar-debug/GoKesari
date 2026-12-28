@@ -50,7 +50,7 @@ function fulfilmentLine(shop: GridShop): string {
     // A paused shop is not "outside its delivery area"; its card carries the "not taking orders" notice.
     if (shop.ordersPaused) return `Home delivery${distance}`;
     if (shop.deliversHere === false) return `Pickup · outside its delivery area${distance}`;
-    return "Home delivery available";
+    return `Home delivery available${distance}`;
   }
   if (shop.subscriptionDelivery) return `Pickup for orders · subscriptions delivered${distance}`;
   const prep = shop.preparationTimeMinutes;

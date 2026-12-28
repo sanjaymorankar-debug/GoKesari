@@ -1044,7 +1044,7 @@ export async function heldPayoutView(dealerId: string, memberId: string | null):
  * The bank account a payout goes to, as a fingerprint (never the number): payees sharing a PAN are
  * paid together only when it is the same account. Null when it cannot be read.
  */
-function bankKeyOf(accountEnc: string | null, ifsc: string | null): string | null {
+export function bankKeyOf(accountEnc: string | null, ifsc: string | null): string | null {
   if (!accountEnc || !ifsc) return null;
   try {
     return createHash("sha256").update(`${ifsc.toUpperCase()}:${decryptSecret(accountEnc)}`).digest("hex");
@@ -1102,7 +1102,8 @@ export async function staleTds(tx: DbClient, b: DealerPayoutBatch): Promise<stri
  * up to the batch total. The payee needs PAN and a verified bank account; the
  * transfer is the net (gross less TDS).
  */
-export async function markPayoutPaid(batchId: string, paymentReference: string, actor: Actor, options: { viaProvider?: boolean } = {}) {
+export async function markPayoutPaid(batchId: string, paymentReference: string, actor: Actor, options: { viaProvider?: boolean; viaBankFile?: boolean } = {}) {
+  // viaBankFile (bank-run.ts): an admin records the bank's answer for a payout that is in a payment file.
   // The payout provider's webhook (rule dealerAutoPayout) records its UTR the same way.
   if (!options.viaProvider) requireAdmin(actor, "record payouts");
   const ref = paymentReference.trim().slice(0, 120);
@@ -1110,15 +1111,15 @@ export async function markPayoutPaid(batchId: string, paymentReference: string, 
   const batch = await db.transaction(async (tx) => {
     const [b] = await tx.select().from(dealerPayoutBatches).where(eq(dealerPayoutBatches.id, batchId)).for("update");
     if (!b) throw notFound("Payout");
-    const open = options.viaProvider ? ["APPROVED", "PROCESSING", "FAILED"] : ["APPROVED", "FAILED"];
+    const open = options.viaProvider ? ["APPROVED", "PROCESSING", "FAILED"] : options.viaBankFile ? ["PROCESSING"] : ["APPROVED", "FAILED"];
     if (!open.includes(b.status)) {
       throw conflict(
-        b.status === "PROCESSING" ? "This payout is with the bank; wait for its answer." : b.status === "DRAFT" ? "This payout is not approved yet: another admin approves it first." : "This payout is already closed.",
+        b.status === "PROCESSING" ? (b.provider === "BANK_FILE" ? "This payout is in a payment file at the bank: record its UTR on Pay through SBI." : "This payout is with the bank; wait for its answer.") : b.status === "DRAFT" ? "This payout is not approved yet: another admin approves it first." : "This payout is already closed.",
         b.status === "DRAFT" ? { reason: "NOT_APPROVED" } : undefined,
       );
     }
     // The bank's answer (viaProvider) records a transfer already made; it was checked when approved and sent.
-    if (!options.viaProvider) {
+    if (!options.viaProvider && !options.viaBankFile) {
       // Paying by hand needs the second admin's approval (maker-checker), whatever the payout's history.
       if (!b.approvedBy) throw conflict("This payout is not approved yet: another admin approves it first.", { reason: "NOT_APPROVED" });
       const status = await payeeStatus(tx, b.dealerId, b.memberId);
@@ -1161,7 +1162,7 @@ export async function markPayoutPaid(batchId: string, paymentReference: string, 
     : await db.select({ userId: dealers.userId }).from(dealers).where(eq(dealers.id, batch.dealerId));
   if (payee?.userId) {
     const net = batch.totalPaise + batch.gstPaise - batch.tdsPaise;
-    await notify({ userId: payee.userId, type: NOTIFICATION_TYPES.DEALER_PAYOUT_PAID, vars: { amount: `₹${(net / 100).toLocaleString("en-IN")}`, reference: ref }, actionUrl: "/dealer", channels: ["PUSH"], dedupeKey: `dealer-payout:${batchId}` });
+    await notify({ userId: payee.userId, type: NOTIFICATION_TYPES.DEALER_PAYOUT_PAID, vars: { amount: `₹${(net / 100).toLocaleString("en-IN")}`, reference: ref }, actionUrl: "/dealer", channels: ["PUSH"], dedupeKey: options.viaBankFile ? `dealer-payout:${batchId}:${ref}` : `dealer-payout:${batchId}` });
   }
   return batch;
 }

@@ -1059,12 +1059,12 @@ export async function saveDraftShopType(input: { actor: Actor; shopType: string 
   if (draft?.flowVersion === "v2") {
     if (draft.feePaidAt === null && draft.feeDeferredAt === null) throw conflict("Please pay the registration fee first.", { reason: "STEP_OPEN", nextStep: "FEE" });
     if (draft.feeKind === "WHOLESALE" && shopType !== WHOLESALE_SHOP_TYPE) {
-      throw conflict("You paid the wholesale shop fee, so your shop type is Wholesale store.", { reason: "SHOP_TYPE_FIXED_BY_FEE", fields: { shopType: "Wholesale store" } });
+      throw conflict("You paid the wholesale shop fee, so your shop category is Wholesale store.", { reason: "SHOP_TYPE_FIXED_BY_FEE", fields: { shopType: "Wholesale store" } });
     }
     if (draft.feeKind === "SHOP" && shopType === WHOLESALE_SHOP_TYPE) {
       throw conflict("A wholesale store pays the wholesale fee. Please choose another shop type, or contact support to change the fee.", {
         reason: "SHOP_TYPE_FIXED_BY_FEE",
-        fields: { shopType: "Choose a retail shop type." },
+        fields: { shopType: "Choose a retail shop category." },
       });
     }
   }
@@ -1744,6 +1744,7 @@ function v2PrepaidFee(open: ShopRegistrationDraft): PrepaidRegistrationFee {
     // 0242: a ₹0 fee step (a free-trial or 100% coupon) is settled under the coupon's lock (onboarding-v2/shop-flow.ts),
     // and a settled draft counts as a use from then on, so a free coupon's last use cannot be taken twice.
     discountPaise: quote.discountPaise ?? 0,
+    referralDiscountPaise: quote.referralDiscountPaise ?? 0,
     couponId: quote.couponId ?? null,
     couponCode: quote.couponCode ?? null,
     trialDays: quote.trialDays ?? null,

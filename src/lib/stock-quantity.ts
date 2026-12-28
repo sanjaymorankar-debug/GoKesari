@@ -120,3 +120,76 @@ export function cartQuantityStep(product: CartQuantityProduct & { unit: string }
   const step = base / product.unitSizeMilli;
   return hasMilliPrecision(step) ? roundStock(step) : 1;
 }
+
+/* ------------------------------------------------- loose goods by weight (owner, 23-Dec-2026) */
+
+/** Grams (or ml) in one whole products.unit; other units are not sold by weight. */
+const BASE_PER_UNIT: Record<string, number> = { kg: 1000, L: 1000, g: 1, ml: 1 };
+
+/**
+ * How a loose good is offered, by its price per kg / litre: the weight it opens on and the
+ * one-tap weights, in g / ml. Everyday staples (sugar, rice, dal) go by the kilo, costly spices
+ * by the 100 g.
+ */
+const LOOSE_BANDS = [
+  { uptoPaise: 20_000, usual: 1000, choices: [250, 500, 1000, 2000, 5000] },
+  { uptoPaise: 100_000, usual: 250, choices: [100, 250, 500, 1000] },
+  { uptoPaise: Infinity, usual: 100, choices: [50, 100, 250, 500] },
+] as const;
+
+type LooseProduct = CartQuantityProduct & { unit: string };
+
+/** Grams / ml in one sellable unit of a loose good; null when it is not sold by weight or volume. */
+function looseUnitSize(product: LooseProduct): number | null {
+  const base = product.kind === "LOOSE" ? BASE_PER_UNIT[product.unit] : undefined;
+  const size = base ? (base * product.unitSizeMilli) / 1000 : 0;
+  return size > 0 ? size : null;
+}
+
+/** 250 (g) of a 1 kg listing → 0.25; null when the cart cannot hold that amount of it exactly. */
+function looseQuantity(amount: number, product: LooseProduct): number | null {
+  const size = looseUnitSize(product);
+  if (!size) return null;
+  const quantity = roundStock(amount / size);
+  return Math.abs(quantity * size - amount) < 1e-6 && cartQuantityProblem(quantity, product) === null ? quantity : null;
+}
+
+/** The price band of a loose good. Its price is for one whole products.unit, whatever the listing's unit size. */
+function looseBand(product: LooseProduct, unitPricePaise: number | null) {
+  const perKgPaise = ((unitPricePaise ?? 0) * 1000) / (BASE_PER_UNIT[product.unit] ?? 1000);
+  return LOOSE_BANDS.find((b) => perKgPaise <= b.uptoPaise)!;
+}
+
+/** The one-tap weights of a loose good as cart quantities; empty for anything not sold by weight. */
+export function looseChoices(product: LooseProduct, unitPricePaise: number | null): number[] {
+  return looseBand(product, unitPricePaise).choices.map((a) => looseQuantity(a, product)).filter((q): q is number => q !== null);
+}
+
+/** The weight a loose good opens on (LOOSE_BANDS), or one unit when that weight cannot be sold. */
+export function defaultLooseQuantity(product: LooseProduct, unitPricePaise: number | null): number {
+  return looseQuantity(looseBand(product, unitPricePaise).usual, product) ?? 1;
+}
+
+/**
+ * The cart quantity after one tap on − or +. Packaged goods move by one. Loose goods move by
+ * 50 g / 50 ml below 250 and by 250 from there; an odd weight goes to the next such mark.
+ * − from the smallest weight gives 0 (the line is removed).
+ */
+export function stepCartQuantity(quantity: number, direction: 1 | -1, product: LooseProduct): number {
+  const plain = () => Math.max(0, roundStock(quantity + direction * cartQuantityStep(product)));
+  const size = looseUnitSize(product);
+  if (!size) return plain();
+  const amount = Math.round(quantity * size * 1000) / 1000;
+  const mark = direction > 0 ? (amount < 250 ? 50 : 250) : amount <= 250 ? 50 : 250;
+  const next = direction > 0 ? (Math.floor(amount / mark) + 1) * mark : (Math.ceil(amount / mark) - 1) * mark;
+  return next <= 0 ? 0 : (looseQuantity(next, product) ?? plain());
+}
+
+/** A loose quantity as the customer reads it: "250 g", "1.5 kg", "500 ml"; null when not sold by weight. */
+export function looseLabel(quantity: number, product: LooseProduct): string | null {
+  const size = looseUnitSize(product);
+  if (!size) return null;
+  const amount = Math.round(quantity * size * 1000) / 1000;
+  const liquid = product.unit === "L" || product.unit === "ml";
+  return amount >= 1000 ? `${roundStock(amount / 1000)} ${liquid ? "L" : "kg"}` : `${amount} ${liquid ? "ml" : "g"}`;
+}

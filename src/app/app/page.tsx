@@ -3,8 +3,14 @@
  * installs the app from gokesari.com (APK) and iPhone adds GoKesari to the Home Screen from Safari.
  */
 import { Card, LinkButton, PageHeader } from "@/components/ui";
+import { pageMeta } from "@/lib/seo";
 
-export const metadata = { title: "Get the GoKesari app", description: "Install the GoKesari app on Android or add GoKesari to your iPhone's Home Screen." };
+export const metadata = pageMeta({
+  path: "/app",
+  title: "Get the GoKesari app",
+  description:
+    "Install the GoKesari app on Android or add GoKesari to your iPhone's Home Screen.",
+});
 export const dynamic = "force-dynamic";
 
 export default function GetTheAppPage() {

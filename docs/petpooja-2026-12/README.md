@@ -4,7 +4,7 @@ Restaurants that run **Petpooja** can take GoKesari orders on their Petpooja scr
 Petpooja's *Online Ordering APIs v2.1.0* (Apiary, last updated 15-Oct-2025). GoKesari is the
 "online ordering aggregator"; the restaurant is the Petpooja outlet.
 
-Flag: **`petpooja_connector`** — ON on test.gokesari.com (migration 0254, which test.gokesari.com ran as 0250), OFF on gokesari.com until the
+Flag: **`petpooja_connector`** — ON on test.gokesari.com (migration 0250), OFF on gokesari.com until the
 owner says.
 
 ## What it does
@@ -73,7 +73,7 @@ in at once. "Menu only" keeps orders on GoKesari only. Per-outlet keys are optio
 - `src/server/petpooja/` — `connection.ts` (restID ↔ shop), `save-order.ts` (order → Save Order),
   `outbox.ts` (queue from order events + sending), `webhooks.ts` (everything Petpooja calls).
 - `src/app/api/webhooks/petpooja/[action]/route.ts` — the HTTP endpoints.
-- `drizzle/0254_petpooja_connector.sql` — `petpooja_stores`, `petpooja_order_relays`, `petpooja_outbox`,
+- `drizzle/0250_petpooja_connector.sql` — `petpooja_stores`, `petpooja_order_relays`, `petpooja_outbox`,
   `petpooja_webhook_events`; flag ON on the test site only.
 - Every-minute cron job `petpooja`: sends anything still waiting, turns stores / items back on when due.
 - Tests: `tests/unit/petpooja.test.ts`, `tests/integration/petpooja.test.ts` (results: [TEST_REPORT.md](TEST_REPORT.md)).

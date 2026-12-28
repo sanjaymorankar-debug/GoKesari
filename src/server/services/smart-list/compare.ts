@@ -25,6 +25,7 @@ import { type BaseUnit, packInBase, planPacks } from "@/lib/qty-words";
 import { db } from "@/server/db";
 import { products, shopProducts, shops, smartWishlistItems } from "@/server/db/schema";
 import { computeDeliveryFee } from "@/server/services/cart";
+import { feesForOrder, loadFeeContext } from "@/server/services/delivery-groups";
 import { shopCarriesProductCategory } from "@/server/services/product-categories";
 import { listNearbyShops } from "@/server/services/serviceability";
 import { getRule } from "@/server/services/settings";
@@ -219,6 +220,7 @@ export async function compareWishlist(items: WishItem[], location: CustomerLocat
     getLiveOffers(shopIds),
     Promise.all(items.map((i) => listingsFor(i, shopIds))),
   ]);
+  const feeCtx = await loadFeeContext(shopIds);
   const shopRow = new Map(fullShops.map((s) => [s.id, s]));
 
   const quotes: ShopQuote[] = [];
@@ -234,7 +236,9 @@ export async function compareWishlist(items: WishItem[], location: CustomerLocat
     // Every shop can hand an order over the counter.
     options.push({ key: "PICKUP", feePaise: 0, etaMinutes: row.preparationTimeMinutes ?? 20 });
     if (s.deliversHere && row.deliveryAvailable && row.deliveryChoice !== "PICKUP_ONLY") {
-      const fee = computeDeliveryFee(row, itemsPaise);
+      // Rule deliveryFees: the fee by order value (a small order's actual cost is not known here: the flat fee stands in).
+      const fees = feesForOrder(feeCtx, s.id, true, itemsPaise);
+      const fee = fees ? (fees.pending ? fees.rates.flatFeePaise : fees.deliveryFeePaise) : computeDeliveryFee(row, itemsPaise);
       const partner = row.deliveryChoice === "GOKESARI_PARTNER";
       options.push({ key: partner ? "GOKESARI_PARTNER" : "SHOP_DELIVERY", feePaise: fee, etaMinutes: eta(row.preparationTimeMinutes, s.distanceKm, partner) });
     }

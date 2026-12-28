@@ -12,7 +12,7 @@ import { db } from "@/server/db";
 import { featureFlags, productLocalNames, shoppingListScanPages, shoppingListScans, smartWishlistItems } from "@/server/db/schema";
 import { getCart } from "@/server/services/cart";
 import { clearFeatureFlagCache } from "@/server/services/feature-flags";
-import { scanShoppingList, sweepExpiredScanPhotos } from "@/server/services/smart-list/scan";
+import { scanShoppingList, scanShoppingListText, sweepExpiredScanPhotos } from "@/server/services/smart-list/scan";
 import { smartShoppingStats } from "@/server/services/smart-list/stats";
 import { compareSavedWishlist, getWishlist, orderFromShop, saveWishlist } from "@/server/services/smart-list/wishlist";
 import { createCategory, createProduct, createShop, createShopProduct, createUser, resetDatabase } from "../helpers/fixtures";
@@ -113,6 +113,41 @@ describe("scan", () => {
     expect(await db.select().from(shoppingListScanPages).where(eq(shoppingListScanPages.scanId, res.scanId))).toHaveLength(0);
     const [scan] = await db.select().from(shoppingListScans).where(eq(shoppingListScans.id, res.scanId));
     expect(scan.photosDeletedAt).not.toBeNull();
+  });
+});
+
+describe("scan without the AI reader (24-Dec-2026)", () => {
+  it("turns a typed list into lines with quantities and catalogue matches, no photo needed", async () => {
+    const { customer, sugar, milk } = await world();
+    const res = await scanShoppingListText(customer.id, { text: "साखर १ किलो\nMilk 2 L\nTotal 120\nGhee", source: "typed" }, "mr");
+    expect(res.status).toBe("READ");
+    expect(res.lines.map((l) => l.nameEn)).toEqual(["साखर", "Milk", "Ghee"]);
+    expect(res.lines.map((l) => [l.quantityAmount, l.quantityUnit])).toEqual([[1000, "g"], [2000, "ml"], [1, "piece"]]);
+    expect(res.lines[0].productId).toBe(sugar.id);
+    expect(res.lines[1].productId).toBe(milk.id);
+    expect(res.lines[2].productId).toBeNull();
+    expect(res.lines[0].readConfidence).toBe(100);
+    const [scan] = await db.select().from(shoppingListScans).where(eq(shoppingListScans.id, res.scanId));
+    expect(scan).toMatchObject({ status: "READ", pageCount: 0, lineCount: 3 });
+  });
+
+  it("keeps the photo of a list the phone read, with the phone's confidence", async () => {
+    const { customer } = await world();
+    const res = await scanShoppingListText(
+      customer.id,
+      { text: "Milk 2 L", source: "device", readConfidence: 71, files: [{ bytes: await photo(), contentType: "image/png" }] },
+      "en",
+    );
+    expect(res.lines[0].readConfidence).toBe(71);
+    expect(await db.select().from(shoppingListScanPages).where(eq(shoppingListScanPages.scanId, res.scanId))).toHaveLength(1);
+  });
+
+  it("refuses an empty typed list, and is refused while the flag is off", async () => {
+    const { customer } = await world();
+    await expect(scanShoppingListText(customer.id, { text: "  \n ", source: "typed" }, "en")).rejects.toMatchObject({ code: "VALIDATION_FAILED" });
+    await db.update(featureFlags).set({ enabled: false }).where(eq(featureFlags.key, "smart_list_scan_enabled"));
+    clearFeatureFlagCache();
+    await expect(scanShoppingListText(customer.id, { text: "Milk", source: "typed" }, "en")).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 });
 

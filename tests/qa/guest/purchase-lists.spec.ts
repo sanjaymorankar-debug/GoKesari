@@ -13,7 +13,7 @@ import { apiRoutes, fill, NO_SUCH_ID } from "../lib/routes";
 /** The feature's API, read from the checkout (src/app/api/purchase-lists), so a new route is covered the day it lands. */
 const LIST_API = "/api/purchase-lists";
 
-qa("TC-LIST-001", "a guest opening My lists or a list's page is sent to sign-in", async ({ page }) => {
+qa("TC-LIST-001", "a guest opening My wishlist or a list's page is sent to sign-in", async ({ page }) => {
   const guest = await anonymous();
   const seen: string[] = [];
   try {
@@ -58,7 +58,7 @@ qa("TC-LIST-002", "every /api/purchase-lists route answers 401 to a caller witho
   return `${calls.length} method/route pairs, all 401 UNAUTHENTICATED: ${calls.map((c) => `${c.method} ${c.path.replace(LIST_API, "…")}`).join(", ")}`;
 });
 
-qa("TC-LIST-006", "a guest's product cards show no 'Add to list' (signed-in customers only)", async ({ page }) => {
+qa("TC-LIST-006", "a guest's product cards show 'Add to wishlist', and it opens sign-in (testers' list 24-Dec-2026)", async ({ page }) => {
   const guest = await anonymous();
   let slug: string | null = null;
   try {
@@ -82,7 +82,10 @@ qa("TC-LIST-006", "a guest's product cards show no 'Add to list' (signed-in cust
   const cards = page.getByTestId("product-card");
   await expect(cards.first()).toBeVisible();
   const count = await cards.count();
-  await expect(page.getByTestId("add-to-list"), "an 'Add to list' button on a guest's product card").toHaveCount(0);
-  await expect(page.getByRole("button", { name: /to one of my lists/i })).toHaveCount(0);
-  return `/shops/${slug}: ${count} product cards, none with 'Add to list'`;
+  const button = page.getByTestId("add-to-list").first();
+  await expect(button, "an 'Add to wishlist' button on a guest's product card").toBeVisible();
+  await button.click();
+  await expect(page, "a guest's Add to wishlist opens sign-in").toHaveURL(/\/signin/);
+  await expect(page.getByTestId("add-to-list-picker"), "no list picker for a guest").toHaveCount(0);
+  return `/shops/${slug}: ${count} product cards; Add to wishlist opened /signin`;
 }, { mobile: true, partial: "the guest half only: the signed-in picker is checked in tests/qa/signed-in/purchase-lists.spec.ts" });

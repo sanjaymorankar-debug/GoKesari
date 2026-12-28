@@ -36,9 +36,9 @@ export function DealerStatements({ statements, payoutDay, open }: { statements: 
     <Card className="space-y-3 p-4" id="dealer-statements" data-testid="dealer-statements">
       <h2 className="text-base font-bold text-ink-900">Monthly statements</h2>
       <p className="text-sm text-ink-700">
-        Commission is paid monthly. On the {payoutDay}
-        {payoutDay === 1 ? "st" : payoutDay === 2 ? "nd" : payoutDay === 3 ? "rd" : "th"} of each month the month before is closed: your approved
-        commission goes into one payout, and GoKesari transfers it to your bank account. You get the statement in the app and by email.
+        Commission is paid monthly. Each month is closed after it ends: your approved commission goes into one payout, and GoKesari transfers it to
+        your bank account on the {payoutDay}
+        {payoutDay === 1 ? "st" : payoutDay === 2 ? "nd" : payoutDay === 3 ? "rd" : "th"}. You get the statement in the app and by email.
       </p>
       <ul className="divide-y divide-cream-200">
         {statements.map((s) => (

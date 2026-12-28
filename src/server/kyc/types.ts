@@ -94,8 +94,8 @@ export interface KycAdapter {
 }
 
 /**
- * Gig worker flow: Aadhaar through DigiLocker (Sandbox.co.in DigiLocker API,
- * developer.sandbox.co.in/api-reference/kyc/digilocker). The rider signs in to
+ * Gig worker flow: Aadhaar through DigiLocker (Cashfree's DigiLocker API since 23-Dec-2026; Sandbox.co.in's,
+ * developer.sandbox.co.in/api-reference/kyc/digilocker, before). The rider signs in to
  * DigiLocker with an Aadhaar OTP there and consents to share the Aadhaar; we
  * then read the name, the last four digits and a stable DigiLocker account id.
  * Never the full number, photo, date of birth, address or the file itself.
@@ -114,6 +114,8 @@ export interface DigilockerSession {
   /** The DigiLocker page the rider opens. */
   authorizationUrl: string;
   providerRef: string | null;
+  /** Unix ms when the link stops working, when the vendor's link lives shorter than the consent (Cashfree: 10 minutes). */
+  expiresAtMs?: number;
 }
 
 export interface DigilockerSessionState {
@@ -192,6 +194,12 @@ export class KycConfigError extends Error {
   constructor(
     readonly code: "not_configured" | "auth_failed" | "bad_request" | "unexpected_response" | "environment_mismatch",
     message: string,
+    /**
+     * The vendor's own error code on a refusal (Cashfree "ip_validation_failed", …), lower-case letters, digits
+     * and "_" only. Shown to the admin after the code (config_auth_failed:ip_validation_failed) so a refusal can be
+     * told apart without the server logs. Never a document number or a name.
+     */
+    readonly vendorCode: string | null = null,
   ) {
     super(message);
     this.name = "KycConfigError";

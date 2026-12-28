@@ -161,7 +161,8 @@ describe("pickup QR on the shop's screens", () => {
     const { order, owner } = await acceptedDelivery();
     const slip = await getPackingSlip(order.id, { id: owner.id, role: "SHOP_OWNER" });
     expect(slip).toMatchObject({ orderNumber: order.orderNumber, customerFirstName: "Asha", customerArea: "Kothrud, Pune" });
-    expect(slip.items).toEqual([{ name: "Cow Milk", quantity: expect.stringContaining("2"), note: null }]);
+    expect(slip.items).toEqual([{ name: "Cow Milk", quantity: expect.stringContaining("2"), note: null, amountPaise: expect.any(Number) }]);
+    expect(slip.money.totalPaise).toBe(order.totalPaise);
     expect(JSON.stringify(slip)).not.toContain("Flat 4");
     expect(slip.pickupCode).toMatch(/^\d{4}$/);
     expect(slip.qr?.svg).toContain("<svg");

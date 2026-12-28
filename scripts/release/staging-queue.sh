@@ -31,7 +31,7 @@
 #   3. wait until nothing else is running on staging, then merge it;
 #   4. wait for staging's own runs for that merge (CI, "Test database"
 #      migration), for the server (gk-deploy) to deploy it to test.gokesari.com (the build
-#      version in /sw.js changes), for the site to answer (post-deploy check)
+#      in /sw.js is the merge commit or a newer one), for the site to answer (post-deploy check)
 #      and for the guest QA tier against test.gokesari.com;
 #   5. passed → label staging-verified and go straight to the next PR, unless
 #      the run is past its time budget (4 h): then the next run carries on;
@@ -68,6 +68,7 @@ SELF_WORKFLOW="${QUEUE_WORKFLOW_NAME:-Staging queue}"
 CI_WAIT="${QUEUE_CI_WAIT:-5400}"         # s: PR checks must finish within
 RUNS_WAIT="${QUEUE_RUNS_WAIT:-3600}"     # s: staging's own runs must finish within
 DEPLOY_WAIT="${QUEUE_DEPLOY_WAIT:-1800}" # s: the server must deploy within
+CHECK_EVERY="${QUEUE_CHECK_EVERY:-45}"   # s: between the site's healthy rounds
 QA_SCRIPT="${QUEUE_QA_SCRIPT:-}"
 RUN_URL="${QUEUE_RUN_URL:-}"
 DRY_RUN="${DRY_RUN:-0}"
@@ -81,7 +82,7 @@ BATCH_SIZE="${QUEUE_BATCH_SIZE:-1}"     # batch mode (README, "Batches"): up to 
 CONTINUE_ON_FAIL="${QUEUE_CONTINUE_ON_FAIL:-0}" # 1 = a failure does not stop the queue (README, "Known failures")
 MAIN="${QUEUE_MAIN:-main}"               # one-PR flow: PRs into main, tested on $BASE
 STATUS_CONTEXT="${QUEUE_STATUS_CONTEXT:-staging-queue/verified}" # what prod-db's gate reads
-PROD_CHECK="${QUEUE_PROD_CHECK:-prod-db}" # red until verified: not a CI result to wait for
+PROD_CHECK="${QUEUE_PROD_CHECK:-prod-db}" # missing (or red) until verified: not a CI result to wait for
 ONE_PR="${QUEUE_ONE_PR:-auto}"           # auto = once main has the gate; 1 = always; 0 = never
 
 READY=ready-for-staging FIX=staging-fix HOLD=staging-hold SOLO=staging-solo
@@ -281,7 +282,7 @@ renumber_migrations() {
   g() { git -C "$dir" -c http.extraheader="$auth" -c user.name="GoKesari staging queue" \
           -c user.email="staging-queue@users.noreply.github.com" "$@"; }
   {
-    git -c http.extraheader="$auth" clone -q --filter=blob:none --no-checkout \
+    git -c http.extraheader="$auth" clone -q --no-checkout \
       "$GIT_URL" "$dir" 2>/dev/null &&
       g fetch -q origin "$BASE" "$ref" && g checkout -q -b queue-renumber "$sha"
   } || { log "#$n: could not fetch its branch to renumber migrations"; rm -rf "$dir"; return 2; }
@@ -400,21 +401,20 @@ merge_as_is() { # $1 = PR head sha → prints staging's head; fails = update the
   echo "$head"
 }
 
-site_version() { # build version baked into /sw.js (GK_BUILD_VERSION)
-  curl -sS -m 20 -A "GoKesari staging queue" "$SITE/sw.js" 2>/dev/null |
-    sed -n 's/^const VERSION = "\(.*\)";$/\1/p' | head -1
-}
-wait_deploy() { # $1 version before the merge, $2 epoch of the merge
-  local before="$1" merged="$2" start=$SECONDS v t
-  while :; do
-    v="$(site_version || true)"
-    if [ -n "$v" ] && [ "$v" != "$before" ]; then
-      t="$(date -d "$v" +%s 2>/dev/null || echo "$merged")"
-      if [ "$t" -ge $((merged - 60)) ]; then log "test site now runs build $v"; return 0; fi
-    fi
-    [ $((SECONDS - start)) -ge "$DEPLOY_WAIT" ] && return 1
-    sleep 30
-  done
+# The server's deploy and the site after a merge: $SITE must serve the merge
+# commit $1 (or a newer staging that contains it), then keep answering.
+# post-deploy-check.sh does both. Prints what went wrong; nothing = passed.
+site_fail() {
+  local rc=0
+  bash "$QUEUE_DIR/post-deploy-check.sh" "$SITE" --version "$1" --version-wait "$DEPLOY_WAIT" \
+    --rounds 3 --every "$CHECK_EVERY" --deadline 600 >&2 || rc=$?
+  case "$rc" in
+    0) ;;
+    3) echo "$SITE did not serve the merge \`${1:0:7}\` within $((DEPLOY_WAIT / 60)) min (server deploy: gk-deploy status on gk-db-1)" ;;
+    4) echo "no answer from $SITE: it is down, or this GitHub runner could not reach it. If the site opens elsewhere, queue the PR again" ;;
+    2) echo "the post-deploy check could not run on \`$1\` (see the run log)" ;;
+    *) echo "$SITE did not keep answering after the deploy (post-deploy check)" ;;
+  esac
 }
 
 # ---------------------------------------------------------------- tracker
@@ -492,17 +492,32 @@ ${done_rows:-| – | none yet | | |}"
 
 # ---------------------------------------------------------------- one PR into main
 # (owner, 12-Dec-2026; README, "One PR from CI to production")
-# Git work happens in a fresh partial clone; qg runs git there with the token.
+# Git work happens in a fresh full clone; qg runs git there with the token. Not a partial
+# (--filter=blob:none) clone: git 2.56 on the runner then asked GitHub for the blob a
+# merge was writing ("upload-pack: not our ref", #885, 18-Dec-2026) and the merge failed.
+# A full clone takes a few seconds (about 140 MB).
 QG_DIR="" QG_AUTH=""
 qg() { git -C "$QG_DIR" -c http.extraheader="$QG_AUTH" -c user.name="GoKesari staging queue" \
          -c user.email="staging-queue@users.noreply.github.com" "$@"; }
 qg_clone() { # → QG_DIR with origin/$BASE and origin/$MAIN; fails = could not
   QG_DIR="$(mktemp -d)"
   QG_AUTH="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
-  git -c http.extraheader="$QG_AUTH" clone -q --filter=blob:none --no-checkout "$GIT_URL" "$QG_DIR" 2>/dev/null &&
+  git -c http.extraheader="$QG_AUTH" clone -q --no-checkout "$GIT_URL" "$QG_DIR" 2>/dev/null &&
     qg fetch -q origin "$BASE" "$MAIN"
 }
 qg_done() { [ -z "$QG_DIR" ] || rm -rf "$QG_DIR"; QG_DIR=""; }
+# Why `git push` was refused, from its output; "moved" when the branch moved under us. 17-Dec-2026: #883
+# changed .github/workflows/ci.yml, GitHub refused the token without the Workflows permission, and the
+# queue said "staging moved while it was merged" on every run.
+push_refusal() {
+  case "$1" in
+    *"without \`workflow\` scope"* | *"without 'workflow' scope"* | *"without workflow scope"*)
+      echo "the PR changes a file in .github/workflows/ and STAGING_QUEUE_TOKEN lacks the Workflows (read and write) permission (owner: docs/staging-queue/README.md, One-time setup)" ;;
+    *"non-fast-forward"* | *"fetch first"* | *"stale info"* | *"cannot lock ref"*)
+      echo "moved" ;;
+    *) printf 'GitHub refused the push: %s\n' "$(grep -m1 -E 'remote rejected|error:|fatal:' <<<"$1" | sed 's/^[[:space:]]*//' || true)" ;;
+  esac
+}
 renumber_tool() { # the workflow copies it next to this script; in the repo it is in scripts/db
   local t="$QUEUE_DIR/renumber-migrations.mjs"
   [ -f "$t" ] || t="$QUEUE_DIR/../db/renumber-migrations.mjs"
@@ -531,16 +546,19 @@ bring_in() {
       log "#$n: renumbering its migrations failed: $out"; qg checkout -q -f "$into"; CONFLICTS="drizzle/ (renumbering failed)"; return 4
     fi
     if [ "$DRY_RUN" = 1 ]; then log "DRY RUN: would push #$n's renumbered migrations to $ref: $out"
-    elif ! qg push -q origin "HEAD:refs/heads/$ref"; then
-      log "#$n: could not push the renumbering (its branch moved?)"; qg checkout -q -f "$into"; return 2
+    elif ! push_err="$(qg push -q origin "HEAD:refs/heads/$ref" 2>&1)"; then
+      printf '%s\n' "$push_err" >&2
+      why="$(push_refusal "$push_err")"; [ "$why" = moved ] && why="its branch moved"
+      log "#$n: could not push the renumbering: $why"; qg checkout -q -f "$into"; return 2
     fi
     BROUGHT_SHA="$(qg rev-parse HEAD)" RENUMBERED=1 RENUMBER_OUT="$out"
     qg checkout -q "$into"
   elif [ "$rc" != 0 ]; then
     log "#$n: could not check its migrations: $out"; return 2
   fi
-  if qg merge -q --no-ff -m "Merge pull request #$n from $ref into $BASE (staging queue; the PR stays open for $MAIN)" \
-       "$BROUGHT_SHA" >/dev/null 2>&1; then
+  local merge_out
+  if merge_out="$(qg merge -q --no-ff -m "Merge pull request #$n from $ref into $BASE (staging queue; the PR stays open for $MAIN)" \
+       "$BROUGHT_SHA" 2>&1)"; then
     return 0
   fi
   CONFLICTS="$(qg diff --name-only --diff-filter=U | paste -sd ' ' -)"
@@ -550,26 +568,39 @@ bring_in() {
     return 0
   fi
   qg merge --abort 2>/dev/null || true
-  [ -n "$CONFLICTS" ] || CONFLICTS="(git could not merge it)"
+  if [ -z "$CONFLICTS" ]; then
+    # No file left unmerged, so git refused for another reason (#885, 17-Dec-2026: three blocks
+    # with no cause shown). Its own words go to the run log in full and, in short, to the PR.
+    log "#$n: git merge failed without a conflicting file:"; merge_reason "$merge_out" full >&2
+    CONFLICTS="(git could not merge it: $(merge_reason "$merge_out"))"
+  fi
   return 4
+}
+
+# git's message from a failed merge, with anything that looks like a credential
+# removed. $2 = full: every line (run log); otherwise the first error-like line,
+# at most 300 characters (PR comment).
+merge_reason() {
+  local clean
+  clean="$(printf '%s\n' "$1" | sed -E 's#(AUTHORIZATION|[Aa]uthorization)[^ ]*:? *[^ ]+ +[^ ]+#\1: [hidden]#g; s#(x-access-token|gh[pousr]_)[A-Za-z0-9_:-]+#[hidden]#g; s#://[^/@ ]+@#://[hidden]@#g' | grep -v '^[[:space:]]*$')"
+  if [ "${2:-}" = full ]; then printf '%s\n' "${clean:-(git printed nothing)}" | sed 's/^/    /'; return; fi
+  local line
+  line="$(grep -m1 -iE '^(fatal|error):' <<<"$clean" || true)"
+  [ -n "$line" ] || line="$(head -n1 <<<"$clean")"
+  line="${line:-git printed nothing}"
+  printf '%s' "${line:0:300}" | tr '`' "'"
 }
 
 # The test after a merge reached staging, as for the old flow: staging's own
 # runs, the server's deploy, the post-deploy check, the guest QA tier.
-# $1 merged sha, $2 version before, $3 merge epoch, $4 PR (QA results name),
-# $5 1 = nothing new was pushed (the PR was already on staging): no deploy to wait for.
+# $1 merged sha (staging's head if the PR was already on it), $2 PR (QA results name).
 # Sets TEST_FAIL (empty = passed) and TEST_FAILED (failing check lines).
 test_on_site() {
-  local merged_sha="$1" before="$2" merged_at="$3" n="$4" same="${5:-0}" runs qa_log
+  local merged_sha="$1" n="$2" runs qa_log
   TEST_FAIL="" TEST_FAILED=""
   runs="$(wait_merge_runs "$merged_sha")"
   [ "$runs" = success ] || TEST_FAIL="staging runs: ${runs#failure:}"
-  if [ -z "$TEST_FAIL" ] && [ "$same" != 1 ] && ! wait_deploy "$before" "$merged_at"; then
-    TEST_FAIL="$SITE did not show a new build within $((DEPLOY_WAIT / 60)) min (server deploy: gk-deploy status on gk-db-1)"
-  fi
-  if [ -z "$TEST_FAIL" ] && ! bash "$QUEUE_DIR/post-deploy-check.sh" "$SITE" --rounds 3 --every 45 --deadline 600 >&2; then
-    TEST_FAIL="$SITE did not keep answering after the deploy (post-deploy check)"
-  fi
+  [ -n "$TEST_FAIL" ] || TEST_FAIL="$(site_fail "$merged_sha")"
   if [ -z "$TEST_FAIL" ] && [ -n "$QA_SCRIPT" ]; then
     qa_log="$(mktemp)"
     if ! bash "$QA_SCRIPT" "$merged_sha" "$SITE" "$n" 2>&1 | tee "$qa_log" >&2; then
@@ -611,7 +642,7 @@ mark_verified() { # $1 PR, $2 the commit tested, $3 extra line for the comment
 
 # One PR into main. Same returns as process_pr: 0 verified, 1 failed on staging, 2 skipped.
 process_main_pr() {
-  local n="$1" pr="$2" sha ref labels state rc_b merged_sha merged_at before same=0 fix=0
+  local n="$1" pr="$2" sha ref labels state rc_b merged_sha same=0 fix=0
   sha="$(jq -r .head.sha <<<"$pr")"; ref="$(jq -r .head.ref <<<"$pr")"
   labels=" $(jq -r '[.labels[].name] | join(" ")' <<<"$pr") "
   note "#$n ($ref → $MAIN): checking — one PR: tested on $BASE now, released later by merging this same PR"
@@ -675,11 +706,13 @@ It stays queued; its CI runs again and the next queue run merges it into \`$BASE
   fi
   [ "$write_errors" = 0 ] || { qg_done; return 2; }
 
-  before="$(site_version || true)"; merged_at=$(date +%s)
   if [ "$same" = 1 ]; then
     merged_sha="$(qg rev-parse "origin/$BASE")"
-  elif ! qg push -q origin "HEAD:refs/heads/$BASE"; then
-    qg_done; note "#$n left queued: $BASE moved while it was merged; the next run looks again"; return 2
+  elif ! push_err="$(qg push -q origin "HEAD:refs/heads/$BASE" 2>&1)"; then
+    printf '%s\n' "$push_err" >&2
+    why="$(push_refusal "$push_err")"
+    if [ "$why" = moved ]; then qg_done; note "#$n left queued: $BASE moved while it was merged; the next run looks again"; return 2; fi
+    qg_done; note "#$n left queued: could not push it to $BASE — $why"; return 2
   else
     merged_sha="$(qg rev-parse HEAD)"
   fi
@@ -691,7 +724,7 @@ It stays queued; its CI runs again and the next queue run merges it into \`$BASE
   update_tracker "🧪 testing #$n on $SITE"
   comment "$n" "🧪 **Staging queue** ($(ist)): $([ "$same" = 1 ] && echo "\`${sha:0:7}\` is already on \`$BASE\`; testing \`$BASE\` (\`${merged_sha:0:7}\`) again" || echo "merged \`${sha:0:7}\` into \`$BASE\` as \`${merged_sha:0:7}\` (a merge commit pushed by the queue)"). **This PR stays open** — it is the one that later goes to production. Testing on $SITE now${RUN_URL:+ ([run]($RUN_URL))}."
 
-  test_on_site "$merged_sha" "$before" "$merged_at" "$n" "$same"
+  test_on_site "$merged_sha" "$n"
   remove_label "$n" "$TESTING"
   if [ -z "$TEST_FAIL" ]; then
     mark_verified "$n" "$sha" "$([ "$IGNORED_KNOWN" = 1 ] && echo "(Guest QA checks that were already failing on \`$BASE\` because of an earlier PR were not counted; production waits for that PR's fix.)")"
@@ -718,7 +751,7 @@ $( [ "$CONTINUE_ON_FAIL" = 1 ] && echo "The queue goes on testing the next PRs; 
 # ---------------------------------------------------------------- one PR
 # Returns 0 = verified, 1 = failed on staging (queue pauses), 2 = skipped.
 process_pr() {
-  local n="$1" pr head sha ref state behind as_is="" merged_sha merged_at before runs qa_log renumbered rc_rn
+  local n="$1" pr head sha ref state behind as_is="" merged_sha runs qa_log renumbered rc_rn
   pr="$(api "repos/$REPO/pulls/$n")"
   [ "$(jq -r .state <<<"$pr")" = open ] || return 2
   # One PR from CI to production: a PR into main is merged into staging by push.
@@ -810,13 +843,11 @@ It stays queued; the next queue run merges it once its checks pass. **Session th
   if [ -n "$as_is" ] && [ "$(api "repos/$REPO/branches/$BASE" --jq .commit.sha)" != "$as_is" ]; then
     note "#$n left queued: $BASE moved after it was checked; the next run looks at it again"; return 2
   fi
-  before="$(site_version || true)"
   if [ "$DRY_RUN" = 1 ]; then note "DRY RUN: would merge #$n at ${sha:0:7} and test $SITE"; return 2; fi
   # Not while GitHub refuses this run's writes: the PR could not be labelled
   # or told how its test went.
   [ "$write_errors" = 0 ] || return 2
 
-  merged_at=$(date +%s)
   if ! try_write -X PUT "repos/$REPO/pulls/$n/merge" -f merge_method=merge -f sha="$sha" --jq .sha >/dev/null; then
     # 405 not mergeable right now, 409 the branch moved: the next trigger
     # tries again. Anything else fails the run.
@@ -835,12 +866,7 @@ It stays queued; the next queue run merges it once its checks pass. **Session th
   local fail="" failed_tests=""
   runs="$(wait_merge_runs "$merged_sha")"
   [ "$runs" = success ] || fail="staging runs: ${runs#failure:}"
-  if [ -z "$fail" ] && ! wait_deploy "$before" "$merged_at"; then
-    fail="$SITE did not show a new build within $((DEPLOY_WAIT / 60)) min (server deploy: gk-deploy status on gk-db-1)"
-  fi
-  if [ -z "$fail" ] && ! bash "$QUEUE_DIR/post-deploy-check.sh" "$SITE" --rounds 3 --every 45 --deadline 600 >&2; then
-    fail="$SITE did not keep answering after the deploy (post-deploy check)"
-  fi
+  [ -n "$fail" ] || fail="$(site_fail "$merged_sha")"
   if [ -z "$fail" ] && [ -n "$QA_SCRIPT" ]; then
     qa_log="$(mktemp)"
     if ! bash "$QA_SCRIPT" "$merged_sha" "$SITE" "$n" 2>&1 | tee "$qa_log" >&2; then
@@ -873,7 +899,7 @@ $( [ "$CONTINUE_ON_FAIL" = 1 ] && echo "The queue goes on testing the next PRs; 
 **Session that owns this PR — fix it now, no need to ask the owner:**
 1. \`git fetch origin $BASE\` and branch from \`origin/$BASE\` (this PR is already merged, so don't reuse its branch).
 2. Reproduce with the details above${RUN_URL:+ and the [run log]($RUN_URL) (artifact \`staging-queue-qa-*\`)}, fix, and run the tests locally.
-3. Open a PR into \`$BASE\` titled \`Fix #$n: …\` and add the label **\`$FIX\`** — do not merge it. The queue merges and tests fixes first and resumes by itself when one passes.
+3. Open a PR into \`$BASE\` titled \`Repair for #$n: …\` (not \`Fix #$n\`: GitHub would close #$n when it merges) and add the label **\`$FIX\`** — do not merge it. The queue merges and tests fixes first and resumes by itself when one passes.
 4. If the failure was not caused by this change (site/host down), say so here and close the \`$PAUSED\` issue instead."
   note "#$n FAILED: $fail"
   echo "$fail"; return 1
@@ -921,7 +947,7 @@ close_if_open() { # $1 = batch PR, then the batch's PRs
 declare -A ISMAIN=() BROUGHT=() # batch: PRs into main, and the commit of each that went in
 process_batch() {
   local cands=("$@") picked=() n pr labels dir auth base stamp branch bpr bsha state tree_tested
-  local merged_sha merged_at before runs fail="" failed_tests="" qa_log list renum=() out
+  local merged_sha runs fail="" failed_tests="" qa_log list renum=() out
   for n in "${cands[@]}"; do
     [ "${#picked[@]}" -ge "$BATCH_SIZE" ] && break
     pr="$(api "repos/$REPO/pulls/$n")" || continue
@@ -943,7 +969,7 @@ process_batch() {
           -c user.email="staging-queue@users.noreply.github.com" "$@"; }
   local tool="$QUEUE_DIR/renumber-migrations.mjs"
   [ -f "$tool" ] || tool="$QUEUE_DIR/../db/renumber-migrations.mjs"
-  if ! { git -c http.extraheader="$auth" clone -q --filter=blob:none --no-checkout "$GIT_URL" "$dir" 2>/dev/null &&
+  if ! { git -c http.extraheader="$auth" clone -q --no-checkout "$GIT_URL" "$dir" 2>/dev/null &&
          b fetch -q origin "$BASE" && b checkout -q -b batch "$base"; }; then
     log "batch: could not clone"; rm -rf "$dir"; return 2
   fi
@@ -1036,8 +1062,6 @@ $out
   # The tree GitHub's CI tested: the PR's test merge onto this same staging head.
   tree_tested="$(api "repos/$REPO/pulls/$bpr" --jq .merge_commit_sha)" &&
     tree_tested="$(api "repos/$REPO/git/commits/$tree_tested" --jq .tree.sha)" || tree_tested=""
-  before="$(site_version || true)"
-  merged_at=$(date +%s)
   if ! try_write -X PUT "repos/$REPO/pulls/$bpr/merge" -f merge_method=merge -f sha="$bsha" \
          -f commit_title="Merge pull request #$bpr: staging queue batch $list" --jq .sha >/dev/null; then
     write_failed; note "batch #$bpr: GitHub refused the merge"; return 2
@@ -1059,12 +1083,7 @@ $out
   fi
   runs="$(wait_merge_runs "$merged_sha" "$skip")"
   [ "$runs" = success ] || fail="staging runs: ${runs#failure:}"
-  if [ -z "$fail" ] && ! wait_deploy "$before" "$merged_at"; then
-    fail="$SITE did not show a new build within $((DEPLOY_WAIT / 60)) min (server deploy: gk-deploy status on gk-db-1)"
-  fi
-  if [ -z "$fail" ] && ! bash "$QUEUE_DIR/post-deploy-check.sh" "$SITE" --rounds 3 --every 45 --deadline 600 >&2; then
-    fail="$SITE did not keep answering after the deploy (post-deploy check)"
-  fi
+  [ -n "$fail" ] || fail="$(site_fail "$merged_sha")"
   if [ -z "$fail" ] && [ -n "$QA_SCRIPT" ]; then
     qa_log="$(mktemp)"
     if ! bash "$QA_SCRIPT" "$merged_sha" "$SITE" "$bpr" 2>&1 | tee "$qa_log" >&2; then
@@ -1099,7 +1118,7 @@ Failing checks:
 $failed_tests
 \`\`\`
 }
-$( [ "$CONTINUE_ON_FAIL" = 1 ] && echo "The queue goes on testing the next PRs; production waits for the fix." || echo "The queue is paused.") **Session whose change the failing checks point at:** $( [ -n "${ISMAIN[$n]:-}" ] && echo "fix it on this same branch (the PR is still open — no new PR), push, and add the label **\`$FIX\`**" || echo "branch from \`origin/$BASE\`, fix, and open a PR into \`$BASE\` titled \`Fix #$n: …\` with the label **\`$FIX\`**"). If it is not this PR's, say so here."
+$( [ "$CONTINUE_ON_FAIL" = 1 ] && echo "The queue goes on testing the next PRs; production waits for the fix." || echo "The queue is paused.") **Session whose change the failing checks point at:** $( [ -n "${ISMAIN[$n]:-}" ] && echo "fix it on this same branch (the PR is still open — no new PR), push, and add the label **\`$FIX\`**" || echo "branch from \`origin/$BASE\`, fix, and open a PR into \`$BASE\` titled \`Repair for #$n: …\` (not \`Fix #$n\`, which closes #$n) with the label **\`$FIX\`**"). If it is not this PR's, say so here."
   done
   note "batch #$bpr ($list) FAILED: $fail"
   close_if_open "$bpr" "${inb[@]}"

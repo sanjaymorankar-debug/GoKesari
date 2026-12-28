@@ -121,7 +121,17 @@ export default async function FinancePage({
           <Figure label="Delivery fee revenue" paise={summary.deliveryFeeRevenuePaise} />
           <Figure label="Discounts (promotional credit)" paise={summary.discountPaise} />
           <Figure label="Rider cost" paise={summary.riderCostPaise} />
-          <Figure label="Platform net" paise={summary.platformNetPaise} hint="commission + fees − riders − discounts − platform refunds" />
+          <Figure label="Platform net" paise={summary.platformNetPaise} hint="commission + fees + platform fees + shop shares − fees passed to shops − riders − couriers − discounts − platform refunds" />
+          {summary.platformFeePaise + summary.shopDeliverySharePaise + summary.deliveryFeesToShopsPaise + summary.deliveryMarginPaise + summary.courierCostPaise > 0 ? (
+            <>
+              <Figure label="Platform fees" paise={summary.platformFeePaise} />
+              <Figure label="Shops' delivery share" paise={summary.shopDeliverySharePaise} hint="actual cost − customer fee, GoKesari deliveries" />
+              {summary.shopDeliveryGstPaise > 0 ? <Figure label="Delivery GST from shops" paise={summary.shopDeliveryGstPaise} hint="owed to the government, not in the platform net" /> : null}
+              <Figure label="Delivery fees to shops" paise={summary.deliveryFeesToShopsPaise} hint="shops that delivered themselves" />
+              <Figure label="Delivery margin" paise={summary.deliveryMarginPaise} hint="customer fee above the actual cost" />
+              <Figure label="Courier cost" paise={summary.courierCostPaise} />
+            </>
+          ) : null}
         </div>
       </Section>
 
@@ -172,7 +182,7 @@ export default async function FinancePage({
                     {r.scope === "DEFAULT"
                       ? "Platform default"
                       : r.scope === "SHOP_TYPE"
-                        ? `Shop type: ${shopTypeLabel(r.shopType!)}`
+                        ? `Shop category: ${shopTypeLabel(r.shopType!)}`
                         : `Shop: ${r.shopName ?? r.shopId}`}
                   </span>
                   <span className="font-medium">{(r.rateBp / 100).toFixed(2)}%</span>

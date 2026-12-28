@@ -1,38 +1,44 @@
 import { uxAuditFlags } from "@/server/ux-audit/flags";
 import { Icon } from "@/components/board/icons";
-import { deliveryHoursLabel, deliveryHoursSummary, isDeliveryOpenNow, shopHoursLabel } from "@/lib/shop-hours";
+import { deliveryHoursLabel, deliveryHoursSummary, formatShopTime, isDeliveryOpenNow, nextDeliveryAt, nextOpeningAt, shopHoursLabel } from "@/lib/shop-hours";
+import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 
-import { ListTabs, Pager } from "@/components/board/list-tabs";
 import { PlanCard } from "@/components/plan-cards";
-import { ProductGrid } from "@/components/product-grid";
+import { ShopBookingCard } from "@/components/consult/shop-booking-card";
+import { serviceBookingOn, shopBookingSummary } from "@/server/consult/shop-booking";
+import { ShopBrowser } from "@/components/shop-browse/shop-browser";
 import { favouritesOn } from "@/server/services/favourites-flag";
 import { RatingBadge } from "@/components/rating-badge";
-import { Alert, Badge, Card, ClassificationBadge, EmptyState, PageHeader } from "@/components/ui";
+import { Alert, Badge, Card, ClassificationBadge, EmptyState } from "@/components/ui";
 import { tr } from "@/lib/board/i18n";
 import { listShopReviews } from "@/server/services/ratings";
 import { listPublicPlansForShop } from "@/server/services/subscription-plans";
-import { shopTypeLabel } from "@/lib/shop-types";
-import { expandGroceryQuery, grocerySectionForCategory, isGroceryShopType, sectionName } from "@/lib/grocery/sections";
+import { BROWSE_CHUNK, parseBrowseFilters, parseProductView, PRODUCT_VIEW_COOKIE } from "@/lib/shop-browse";
+import { categoryGroupOf, shopTypeLabel } from "@/lib/shop-types";
+import { grocerySectionForCategory, isGroceryShopType, sectionName } from "@/lib/grocery/sections";
 import { isFeatureEnabled } from "@/server/services/feature-flags";
 import { getCurrentUser } from "@/server/authz/guards";
 import { getBoardLang } from "@/server/board-lang";
 import { getCartLineQuantities } from "@/server/services/cart";
-import { countStorefrontProducts, listStorefrontCategories, listStorefrontProducts } from "@/server/services/catalogue";
-import { getLiveOffers, listLiveOffersForShop, priceWithOffers } from "@/server/services/shop-offers";
+import { listStorefrontCategories } from "@/server/services/catalogue";
+import { describeFeeRates } from "@/lib/delivery-fee-calc";
+import { shopFeeRates } from "@/server/services/delivery-groups";
+import { browseShop } from "@/server/services/shop-browse";
+import { listLiveOffersForShop } from "@/server/services/shop-offers";
 import { listGalleryPhotos } from "@/server/services/shop-gallery";
-import { getPublicShopBySlug, getSuspendedShopNameBySlug, isShopOpenNow } from "@/server/services/shops";
-import { getCustomerLocation } from "@/server/location";
-import { nearbyOfferCounts } from "@/server/services/home-discovery";
-import { serviceableShopIds, withWalletGate } from "@/server/services/serviceability";
+import { getPublicShopBySlug, getSuspendedShopNameBySlug, isShopOpenNow, shopCustomerContact } from "@/server/services/shops";
+import { withWalletGate } from "@/server/services/serviceability";
+import { loadShopTypeRegistry } from "@/server/services/shop-types";
+import { productListPath } from "@/lib/product-list-pages";
+import { shopMeta } from "@/lib/seo";
+import { JsonLd } from "@/components/json-ld";
+import { breadcrumbLd, shopLd } from "@/lib/structured-data";
 
 export const dynamic = "force-dynamic";
 
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-/** Products a page, within one category. */
-const PAGE_SIZE = 6;
-
 export async function generateMetadata({
   params,
 }: {
@@ -40,7 +46,12 @@ export async function generateMetadata({
 }) {
   const { slug } = await params;
   const shop = await getPublicShopBySlug(slug);
-  return { title: shop?.name ?? "Shop" };
+  if (!shop) return { title: "Shop", robots: { index: false, follow: true } };
+  await loadShopTypeRegistry();
+  // docs/seo-2026-12: a shop that sells goods but lists none yet stays out of search results.
+  const { showOutOfStock } = await uxAuditFlags();
+  const listed = categoryGroupOf(shop.shopType) !== "SHOPPING" || (await listStorefrontCategories(shop.id, { includeOutOfStock: showOutOfStock })).length > 0;
+  return shopMeta(shop, shopTypeLabel(shop.shopType), { index: listed });
 }
 
 /** Public shop profile (§16). Only APPROVED shops resolve — others 404. */
@@ -49,7 +60,7 @@ export default async function ShopPage({
   searchParams,
 }: {
   params: Promise<{ slug: string }>;
-  searchParams: Promise<{ cat?: string; page?: string; q?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const [{ slug }, query, lang] = await Promise.all([params, searchParams, getBoardLang()]);
   const shop = await getPublicShopBySlug(slug);
@@ -67,70 +78,257 @@ export default async function ShopPage({
   // Paused by the owner, below its wallet minimum or missing a legal document: still shown, with a notice.
   const [{ ordersPaused: paused }] = await withWalletGate([shop]);
 
+  // docs/delivery-groups-2026-12: the fee by order value while the rule is on; null = the shop's own fee.
+  const feeRates = await shopFeeRates(shop.id);
   const ux = await uxAuditFlags();
   const [user, categories, galleryPhotos] = await Promise.all([
     getCurrentUser(),
     listStorefrontCategories(shop.id, { includeOutOfStock: ux.showOutOfStock }),
     listGalleryPhotos(shop.id),
   ]);
-  // One category at a time, one page at a time, straight from the database: the
-  // page used to load the first 100 products only, so a big shop's later
-  // categories never appeared (TC-CAT-050).
+  // docs/shop-one-page-2026-12: every product on one page — the first screenfuls here, the rest as the
+  // customer scrolls — searched, filtered and sorted over the whole shop (a later category is never cut off, TC-CAT-050).
   // docs/grocery-supermarket-2026-12 (flag grocery_sections_enabled): a grocery / supermarket shop shows
-  // its sections with emoji and names in the chosen language, and a search inside the shop.
+  // its sections with emoji and names in the chosen language, and its search knows their Hindi / Marathi words.
   const grocery = isGroceryShopType(shop.shopType) && (await isFeatureEnabled("grocery_sections_enabled"));
-  const shopQuery = grocery ? query.q?.trim().slice(0, 80) || null : null;
-  const activeEntry = categories.find((c) => c.categoryName === query.cat) ?? categories[0] ?? null;
-  const searchTotal = shopQuery
-    ? await countStorefrontProducts({ shopId: shop.id, query: expandGroceryQuery(shopQuery), includeOutOfStock: ux.showOutOfStock })
-    : 0;
-  const pageCount = Math.max(1, Math.ceil((shopQuery ? searchTotal : (activeEntry?.count ?? 0)) / PAGE_SIZE));
-  // A page number out of range shows the nearest page.
-  const page = Math.min(pageCount, Math.max(1, Math.floor(Number(query.page) || 1)));
-  const [listed, reviews, liveOffers, offerRows, cartLines, plans] = await Promise.all([
-    shopQuery
-      ? listStorefrontProducts({ shopId: shop.id, query: expandGroceryQuery(shopQuery), limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE, includeOutOfStock: ux.showOutOfStock })
-      : activeEntry
-        ? listStorefrontProducts({ shopId: shop.id, categoryId: activeEntry.categoryId, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE, includeOutOfStock: ux.showOutOfStock })
-        : [],
+  // docs/shop-order-choice-2026-12 (flag shop_order_choice_enabled): shops that sell goods get a one-line header so
+  // the products start on the first screen; services and consultants keep the full card.
+  const compact = categoryGroupOf(shop.shopType) === "SHOPPING" && (await isFeatureEnabled("shop_order_choice_enabled"));
+  // docs/service-booking-2026-12 (flag service_booking_enabled): service and consultant shops are booked by
+  // appointment — "Book an appointment" sits right under the shop's card.
+  const booking = (await serviceBookingOn(shop.shopType)) ? await shopBookingSummary(shop.id, shop.status === "APPROVED") : null;
+  const parsed = parseBrowseFilters(query);
+  // An old link to a category the shop no longer has shows the whole shop, not an empty page.
+  const filters = parsed.cat && !categories.some((c) => c.categoryName === parsed.cat) ? { ...parsed, cat: null } : parsed;
+  const [browse, reviews, liveOffers, cartLines, plans, favourites, cookieStore] = await Promise.all([
+    browseShop(shop.id, filters, { userId: user?.id, grocery }),
     listShopReviews(shop.id, 5),
     listLiveOffersForShop(shop.id),
-    getLiveOffers([shop.id]),
     user ? getCartLineQuantities(user.id) : null,
     // docs/subscription-plans-2026-11: the shop's subscription plans.
     listPublicPlansForShop(shop.id).catch(() => []),
+    favouritesOn(),
+    cookies(),
   ]);
-  // F8: live shop offers lower the online price shown (and charged in the cart).
-  const products = listed.map((p) => {
-    const priced = priceWithOffers(
-      p.onlinePricePaise,
-      { shopId: shop.id, shopProductId: p.shopProductId, categoryId: p.categoryId ?? "" },
-      offerRows,
-    );
-    return priced.offer ? { ...p, offerPricePaise: priced.unitPricePaise, offerTitle: priced.offer.title } : p;
-  });
 
+  // Rule shopContact decides which mobile customers may see (the same one everywhere on this page).
+  const contact = await shopCustomerContact(shop);
   const open = isShopOpenNow(shop);
   // Owner 08-Dec-2026: delivery time, separate from shop time (null = delivers whenever open).
   const deliveryHours = shop.deliveryAvailable ? deliveryHoursSummary(shop) : null;
   const deliveringNow = isDeliveryOpenNow(shop);
   // Products are grouped by category, per §16 — generic across all 44 shop
   // types rather than assuming dairy/bakery.
-  const activeCategory = shopQuery ? "" : (activeEntry?.categoryName ?? "");
   const tabLabel = (name: string) => {
     const section = grocery ? grocerySectionForCategory({ name }) : null;
     return section ? `${section.emoji} ${sectionName(section, lang)}` : name;
   };
-  // docs/homepage-uiux-2026-10 (F4): "Compare N prices" when other nearby shops sell the same product.
-  const location = await getCustomerLocation(user?.id).catch(() => null);
-  const nearby = location ? await serviceableShopIds(location).catch(() => null) : null;
-  const compareCounts = nearby ? await nearbyOfferCounts(products.map((p) => p.productId), [...nearby.keys()]) : undefined;
+
+  const infoBody = (
+    <>
+          {reviews.length > 0 ? (
+            <ul className="mt-2 space-y-1 text-sm text-ink-600" data-testid="shop-reviews">
+              {reviews.slice(0, 5).map((review) => (
+                <li key={review.id}>
+                  <span className="text-kesari-500">{"★".repeat(review.score)}</span>
+                  {review.comment ? <> &ldquo;{review.comment}&rdquo;</> : null}
+                  <span className="text-xs text-ink-500"> — verified customer</span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <p className="mt-1 text-sm text-ink-500">
+            Owner / Proprietor: <span className="font-medium text-ink-700">{shop.ownerName}</span>
+          </p>
+          {shop.description ? (
+            // The owner's line breaks are kept (TC-FLD-055); React still escapes the text.
+            <p className="mt-1 whitespace-pre-line text-sm text-ink-600" data-testid="shop-description">{shop.description}</p>
+          ) : null}
+
+          <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <dt className="font-medium text-ink-700">Address</dt>
+              <dd className="text-ink-500">
+                {shop.addressLine1}
+                {shop.addressLine2 ? `, ${shop.addressLine2}` : ""}
+                <br />
+                {[shop.area, shop.city].filter(Boolean).join(", ")} —{" "}
+                {shop.pincode}
+              </dd>
+            </div>
+            <div data-testid="shop-info-contact">
+              <dt className="font-medium text-ink-700">{tr({ en: "Contact", hi: "संपर्क", mr: "संपर्क" }, lang)}</dt>
+              <dd className="break-words text-ink-500">
+                {contact.phone ? (
+                  <>
+                    <a href={`tel:+91${contact.phone}`} className="text-kesari-700 hover:underline">{contact.phone}</a>
+                    <br />
+                  </>
+                ) : null}
+                {shop.email ? (
+                  <>
+                    <a href={`mailto:${shop.email}`} className="text-kesari-700 hover:underline">{shop.email}</a>
+                    <br />
+                  </>
+                ) : null}
+                <Link prefetch={false} href={`/shops/${shop.slug}/contact`} className="text-kesari-700 underline">
+                  {tr({ en: "Seller information", hi: "विक्रेता की जानकारी", mr: "विक्रेत्याची माहिती" }, lang)}
+                </Link>
+              </dd>
+            </div>
+            <div>
+              <dt className="font-medium text-ink-700">Opening hours</dt>
+              <dd className="text-ink-500">
+                {shop.openingHours.length === 0 ? (
+                  "Not specified"
+                ) : (
+                  <ul>
+                    {[0, 1, 2, 3, 4, 5, 6]
+                      .map((day) => shop.openingHours.filter((h) => h.day === day))
+                      .filter((entries) => entries.length > 0)
+                      .map((entries) => (
+                        <li key={entries[0].day}>
+                          {DAY_NAMES[entries[0].day]}:{" "}
+                          {entries.every((h) => h.closed)
+                            ? "Closed"
+                            : entries
+                                .filter((h) => !h.closed)
+                                .sort((a, b) => a.open.localeCompare(b.open))
+                                .map((h) => `${h.open}–${h.close}`)
+                                .join(", ")}
+                        </li>
+                      ))}
+                  </ul>
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt className="font-medium text-ink-700">Delivery</dt>
+              <dd className="text-ink-500">
+                {shop.deliveryAvailable
+                  ? feeRates ? describeFeeRates(feeRates) : `₹${(shop.deliveryFeePaise / 100).toFixed(0)} delivery fee${
+                      shop.freeDeliveryAbovePaise
+                        ? `, free above ₹${(shop.freeDeliveryAbovePaise / 100).toFixed(0)}`
+                        : ""
+                    }`
+                  : "Pickup only"}
+                {deliveryHours ? `; delivery hours ${deliveryHours}` : null}
+                {shop.minOrderPaise > 0 ? `; minimum order ₹${(shop.minOrderPaise / 100).toFixed(0)}` : null}
+              </dd>
+            </div>
+          </dl>
+    </>
+  );
+  const directionsUrl = shop.latitude && shop.longitude ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${shop.latitude},${shop.longitude}`)}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([shop.name, shop.addressLine1, shop.city, shop.pincode].filter(Boolean).join(", "))}`;
+  const deliveryFeeText = shop.deliveryAvailable
+    ? feeRates ? `Delivery ${describeFeeRates(feeRates)}` : `Delivery ₹${(shop.deliveryFeePaise / 100).toFixed(0)}${
+        shop.freeDeliveryAbovePaise ? `, free above ₹${(shop.freeDeliveryAbovePaise / 100).toFixed(0)}` : ""
+      }`
+    : "Pickup only";
+  const nextDelivery = shop.deliveryAvailable && !deliveringNow ? nextDeliveryAt(shop) : null;
+  const nextOpen = open ? null : nextOpeningAt(shop);
+  const minOrder = shop.minOrderPaise > 0 ? `Min. order ₹${(shop.minOrderPaise / 100).toFixed(0)}` : null;
+  const L3 = (en: string, hi: string, mr: string) => tr({ en, hi, mr }, lang);
+
+  const compactHeader = (
+    <Card className="mb-3 p-3 sm:mb-4 sm:p-4" data-testid="shop-header-compact">
+      <div className="flex items-center gap-3">
+        {shop.logoUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={shop.logoUrl} alt="" className="h-12 w-12 shrink-0 rounded-xl border border-cream-200 object-cover" />
+        ) : (
+          <div aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-kesari-50 text-base font-semibold text-kesari-800">
+            {shop.name.split(/\s+/).filter((w) => /^[\p{L}\p{N}]/u.test(w)).slice(0, 2).map((w) => w[0]).join("").toUpperCase()}
+          </div>
+        )}
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-lg font-semibold text-ink-900 sm:text-xl">{shop.name}</h1>
+          <p className="text-sm text-ink-600" data-testid="shop-status-line">
+            {ux.hoursNotSet && shop.openingHours.length === 0 ? (
+              <span>{L3("Hours not set", "समय तय नहीं", "वेळ ठरलेली नाही")}</span>
+            ) : open ? (
+              <span className="font-medium text-leaf-700">{L3("Open", "खुला", "उघडे")}</span>
+            ) : (
+              <span className="font-medium text-red-700">{L3("Closed", "बंद", "बंद")}</span>
+            )}
+            {" · "}
+            {shop.deliveryAvailable
+              ? deliveringNow
+                ? L3("Delivery within 1 hour", "1 घंटे में डिलीवरी", "1 तासात डिलिव्हरी")
+                : nextDelivery
+                  ? `${L3("Delivery from", "डिलीवरी", "डिलिव्हरी")} ${formatShopTime(nextDelivery)}`
+                  : L3("Pickup now", "अभी पिकअप", "आता पिकअप")
+              : L3("Pickup only", "केवल पिकअप", "फक्त पिकअप")}
+            {/* Shown before the cart refuses a smaller order (TC-DISC-013). */}
+            {minOrder ? ` · ${minOrder}` : null}
+            {shop.ratingCount > 0 ? (
+              <span className="ml-1 inline-block align-middle">
+                <RatingBadge avgX100={shop.ratingAvgX100} count={shop.ratingCount} />
+              </span>
+            ) : null}
+          </p>
+        </div>
+        <a
+          href={contact.phone ? `tel:${contact.phone}` : `/shops/${shop.slug}/contact`}
+          aria-label={L3("Call the shop", "दुकान को कॉल करें", "दुकानाला कॉल करा")}
+          className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-cream-200 bg-white text-ink-800"
+          data-testid="shop-call"
+        >
+          <Icon name="phone" size={20} />
+        </a>
+      </div>
+      {paused ? (
+        <p role="status" className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-sm font-medium text-amber-900" data-testid="shop-paused-banner">
+          This shop is not taking orders online right now. You can still look through its products.
+        </p>
+      ) : !open && !(ux.hoursNotSet && shop.openingHours.length === 0) ? (
+        <p role="status" className="mt-2 rounded-lg bg-kesari-50 px-3 py-2 text-sm text-kesari-900" data-testid="shop-closed-banner">
+          {L3("Closed now", "अभी बंद है", "आता बंद आहे")}
+          {nextOpen ? ` — ${L3("opens", "खुलेगा", "उघडेल")} ${formatShopTime(nextOpen)}` : ""}.{" "}
+          {L3("You can still order and choose a time.", "आप अभी ऑर्डर करके समय चुन सकते हैं।", "तुम्ही आता ऑर्डर करून वेळ निवडू शकता.")}
+        </p>
+      ) : null}
+      {/* Everything else opens on request: the first screen is for products. */}
+      <details className="mt-1" data-testid="shop-info">
+        <summary className="flex min-h-11 cursor-pointer items-center gap-1 text-sm font-semibold text-kesari-800">
+          <Icon name="chevron-down" size={16} /> {L3("Shop info, hours, contact and reviews", "दुकान की जानकारी, समय, संपर्क और रिव्यू", "दुकानाची माहिती, वेळ, संपर्क आणि रिव्ह्यू")}
+        </summary>
+        <div className="mt-2 grid grid-cols-2 gap-2" data-testid="shop-actions">
+          {contact.whatsapp ? (
+            <a href={`https://wa.me/91${contact.whatsapp}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-cream-200 bg-white text-sm font-semibold text-leaf-800" data-testid="shop-whatsapp">
+              <Icon name="message-circle" size={20} /> WhatsApp
+            </a>
+          ) : (
+            <a href={`/shops/${shop.slug}/contact`} className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-cream-200 bg-white text-sm font-semibold text-ink-800">
+              <Icon name="message-circle" size={20} /> {L3("Message", "मैसेज", "मेसेज")}
+            </a>
+          )}
+          <a href={directionsUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-cream-200 bg-white text-sm font-semibold text-ink-800" data-testid="shop-directions">
+            <Icon name="navigation" size={20} /> {L3("Directions", "रास्ता", "दिशा")}
+          </a>
+        </div>
+        <p className="mt-3 text-sm text-ink-600" data-testid="shop-delivery-line">
+          {deliveryFeeText}
+          {deliveryHours ? ` · Delivery hours ${deliveryHours}` : null}
+          {` · Pay by UPI, card${shop.codEnabled && shop.deliveryAvailable ? " or cash" : ""}`}
+        </p>
+        {infoBody}
+      </details>
+    </Card>
+  );
 
   return (
     <>
-      <Card className="mb-6 overflow-hidden">
-        <div className="h-28 bg-gradient-to-br from-kesari-100 via-cream-100 to-leaf-100" />
-        <div className="p-6">
+      <JsonLd
+        nodes={[
+          shopLd(shop, { phone: shop.contactPhone, photos: galleryPhotos.map((p) => p.url) }),
+          breadcrumbLd([{ name: "Shops", path: "/shops" }, { name: shop.name, path: `/shops/${shop.slug}` }]),
+        ]}
+      />
+      {compact ? compactHeader : (
+      <Card className="mb-3 overflow-hidden sm:mb-6">
+        <div className="h-3 bg-gradient-to-br sm:h-20 from-kesari-100 via-cream-100 to-leaf-100" />
+        <div className="p-4 sm:p-6">
           <div className="mb-2 flex flex-wrap items-center gap-2">
             {ux.hideInternalLabels ? null : <ClassificationBadge value={shop.classification} />}
             <Badge>{shopTypeLabel(shop.shopType)}</Badge>
@@ -157,7 +355,7 @@ export default async function ShopPage({
           ) : null}
           <p className="mt-2 text-sm font-medium text-ink-700" data-testid="shop-delivery-line">
             {shop.deliveryAvailable
-              ? `Delivery ₹${(shop.deliveryFeePaise / 100).toFixed(0)}${
+              ? feeRates ? `Delivery ${describeFeeRates(feeRates)}` : `Delivery ₹${(shop.deliveryFeePaise / 100).toFixed(0)}${
                   shop.freeDeliveryAbovePaise ? `, free above ₹${(shop.freeDeliveryAbovePaise / 100).toFixed(0)}` : ""
                 }`
               : "Pickup only"}
@@ -191,11 +389,11 @@ export default async function ShopPage({
                 </div>
               </div>
               <div className="grid grid-cols-3 gap-2">
-                <a href={shop.contactPhone ? `tel:${shop.contactPhone}` : `/shops/${shop.slug}/contact`} className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-[#F1E4D6] bg-white text-sm font-bold text-[#1C1917]" data-testid="shop-call">
+                <a href={contact.phone ? `tel:${contact.phone}` : `/shops/${shop.slug}/contact`} className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-[#F1E4D6] bg-white text-sm font-bold text-[#1C1917]" data-testid="shop-call">
                   <Icon name="phone" size={20} /> Call
                 </a>
-                {shop.whatsappNumber ? (
-                  <a href={`https://wa.me/${shop.whatsappNumber.replace(/[^0-9]/g, "")}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-[#F1E4D6] bg-white text-sm font-bold text-[#166534]" data-testid="shop-whatsapp">
+                {contact.whatsapp ? (
+                  <a href={`https://wa.me/91${contact.whatsapp}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-[#F1E4D6] bg-white text-sm font-bold text-[#166534]" data-testid="shop-whatsapp">
                     <Icon name="message-circle" size={20} /> WhatsApp
                   </a>
                 ) : (
@@ -220,80 +418,13 @@ export default async function ShopPage({
             <summary className="flex min-h-11 cursor-pointer items-center gap-1 text-sm font-semibold text-kesari-800">
               Shop info, opening hours and reviews
             </summary>
-          {reviews.length > 0 ? (
-            <ul className="mt-2 space-y-1 text-sm text-ink-600" data-testid="shop-reviews">
-              {reviews.slice(0, 5).map((review) => (
-                <li key={review.id}>
-                  <span className="text-kesari-500">{"★".repeat(review.score)}</span>
-                  {review.comment ? <> &ldquo;{review.comment}&rdquo;</> : null}
-                  <span className="text-xs text-ink-500"> — verified customer</span>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          <p className="mt-1 text-sm text-ink-500">
-            Owner / Proprietor: <span className="font-medium text-ink-700">{shop.ownerName}</span>
-          </p>
-          {shop.description ? (
-            // The owner's line breaks are kept (TC-FLD-055); React still escapes the text.
-            <p className="mt-1 whitespace-pre-line text-sm text-ink-600" data-testid="shop-description">{shop.description}</p>
-          ) : null}
-
-          <dl className="mt-4 grid gap-3 text-sm sm:grid-cols-3">
-            <div>
-              <dt className="font-medium text-ink-700">Address</dt>
-              <dd className="text-ink-500">
-                {shop.addressLine1}
-                {shop.addressLine2 ? `, ${shop.addressLine2}` : ""}
-                <br />
-                {[shop.area, shop.city].filter(Boolean).join(", ")} —{" "}
-                {shop.pincode}
-              </dd>
-            </div>
-            <div>
-              <dt className="font-medium text-ink-700">Opening hours</dt>
-              <dd className="text-ink-500">
-                {shop.openingHours.length === 0 ? (
-                  "Not specified"
-                ) : (
-                  <ul>
-                    {[0, 1, 2, 3, 4, 5, 6]
-                      .map((day) => shop.openingHours.filter((h) => h.day === day))
-                      .filter((entries) => entries.length > 0)
-                      .map((entries) => (
-                        <li key={entries[0].day}>
-                          {DAY_NAMES[entries[0].day]}:{" "}
-                          {entries.every((h) => h.closed)
-                            ? "Closed"
-                            : entries
-                                .filter((h) => !h.closed)
-                                .sort((a, b) => a.open.localeCompare(b.open))
-                                .map((h) => `${h.open}–${h.close}`)
-                                .join(", ")}
-                        </li>
-                      ))}
-                  </ul>
-                )}
-              </dd>
-            </div>
-            <div>
-              <dt className="font-medium text-ink-700">Delivery</dt>
-              <dd className="text-ink-500">
-                {shop.deliveryAvailable
-                  ? `₹${(shop.deliveryFeePaise / 100).toFixed(0)} delivery fee${
-                      shop.freeDeliveryAbovePaise
-                        ? `, free above ₹${(shop.freeDeliveryAbovePaise / 100).toFixed(0)}`
-                        : ""
-                    }`
-                  : "Pickup only"}
-                {deliveryHours ? `; delivery hours ${deliveryHours}` : null}
-                {shop.minOrderPaise > 0 ? `; minimum order ₹${(shop.minOrderPaise / 100).toFixed(0)}` : null}
-              </dd>
-            </div>
-          </dl>
+          {infoBody}
           </details>
         </div>
       </Card>
+      )}
+
+      {booking ? <ShopBookingCard summary={booking} slug={shop.slug} phone={contact.phone} whatsapp={contact.whatsapp} lang={lang} /> : null}
 
       {galleryPhotos.length > 0 ? (
         <section className="mb-6" data-testid="shop-gallery" aria-label={tr({ en: "Photos", hi: "फ़ोटो", mr: "फोटो" }, lang)}>
@@ -345,7 +476,7 @@ export default async function ShopPage({
         </section>
       ) : null}
 
-      <div className="mb-6">
+      <div className="mb-2 sm:mb-4">
         <Link prefetch={false}
           href={`/shops/${shop.slug}/contact`}
           className="text-sm font-medium text-kesari-600 hover:underline"
@@ -355,61 +486,32 @@ export default async function ShopPage({
       </div>
 
       {categories.length > 0 ? (
-        <section className="mb-8" data-testid="shop-products">
-          {grocery ? (
-            <form action={`/shops/${shop.slug}`} method="get" role="search" className="mb-3 flex gap-2" data-testid="shop-grocery-search">
-              <label className="sr-only" htmlFor="shop-q">
-                {tr({ en: "Search this shop", hi: "इस दुकान में खोजें", mr: "या दुकानात शोधा" }, lang)}
-              </label>
-              <input
-                id="shop-q"
-                name="q"
-                type="search"
-                defaultValue={shopQuery ?? ""}
-                enterKeyHint="search"
-                placeholder={tr({ en: "Search this shop: atta, दाल, तांदूळ…", hi: "इस दुकान में खोजें: आटा, दाल…", mr: "या दुकानात शोधा: पीठ, डाळ…" }, lang)}
-                className="min-h-11 w-full rounded-xl border border-cream-200 bg-white px-3 text-base"
-              />
-              <button type="submit" className="min-h-11 shrink-0 rounded-xl bg-kesari-600 px-4 text-sm font-semibold text-white">
-                {tr({ en: "Search", hi: "खोजें", mr: "शोधा" }, lang)}
-              </button>
-            </form>
-          ) : null}
-          {shopQuery ? (
-            <p className="mb-3 text-sm text-ink-700" data-testid="shop-search-count">
-              {searchTotal} {tr({ en: "results for", hi: "परिणाम —", mr: "निकाल —" }, lang)} “{shopQuery}” ·{" "}
-              <Link href={`/shops/${shop.slug}`} className="font-semibold text-kesari-800 underline">
-                {tr({ en: "show all sections", hi: "सभी विभाग दिखाएँ", mr: "सर्व विभाग दाखवा" }, lang)}
-              </Link>
-            </p>
-          ) : null}
-          {/* One category at a time, six products a page: the shop page used to list every product. */}
-          {shopQuery ? null : categories.length > 1 ? (
-            <ListTabs
-              label="Product categories"
-              active={activeCategory}
-              tabs={categories.map((c) => ({
-                key: c.categoryName,
-                label: tabLabel(c.categoryName),
-                href: `/shops/${shop.slug}?cat=${encodeURIComponent(c.categoryName)}`,
-                count: c.count,
-              }))}
-            />
-          ) : (
-            <PageHeader title={tabLabel(activeCategory)} />
-          )}
-          <ProductGrid lang={lang} products={products} signedIn={Boolean(user)} cartLines={cartLines} compareCounts={compareCounts} favourites={await favouritesOn()} />
-          <Pager
-            lang={lang}
-            page={page}
-            pageCount={pageCount}
-            hrefFor={(n) =>
-              shopQuery
-                ? `/shops/${shop.slug}?q=${encodeURIComponent(shopQuery)}&page=${n}`
-                : `/shops/${shop.slug}?cat=${encodeURIComponent(activeCategory)}&page=${n}`
-            }
-          />
-        </section>
+        <ShopBrowser
+          lang={lang}
+          path={`/shops/${shop.slug}`}
+          api={`/api/shops/${shop.id}/browse`}
+          inShop
+          filters={filters}
+          first={browse.items}
+          firstSize={BROWSE_CHUNK}
+          total={browse.total}
+          shopTotal={categories.reduce((n, c) => n + c.count, 0)}
+          facets={browse.facets}
+          categoryLabels={Object.fromEntries(categories.map((c) => [c.categoryName, tabLabel(c.categoryName)]))}
+          signedIn={Boolean(user)}
+          cartLines={cartLines}
+          favourites={favourites}
+          initialView={parseProductView(cookieStore.get(PRODUCT_VIEW_COOKIE)?.value)}
+        />
+      ) : null}
+
+      {/* docs/seo-2026-12: search engines do not scroll; this leads them to every product. */}
+      {categories.reduce((n, c) => n + c.count, 0) > BROWSE_CHUNK ? (
+        <p className="mb-8 text-center">
+          <Link prefetch={false} href={productListPath(shop.slug)} className="inline-flex min-h-11 items-center text-sm font-medium text-kesari-700 hover:underline" data-testid="shop-all-products-link">
+            {L3("All products as a simple list", "सभी उत्पाद एक सरल सूची में", "सर्व उत्पादने साध्या यादीत")} →
+          </Link>
+        </p>
       ) : null}
 
       {categories.length === 0 ? (

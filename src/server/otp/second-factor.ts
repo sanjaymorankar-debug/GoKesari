@@ -131,6 +131,9 @@ async function challengeUserKind(challenge: string): Promise<{ user: User; kind:
  */
 export async function secondFactorKind(user: User, firstFactor: SecondFactorKind = "EMAIL"): Promise<SecondFactorKind | null> {
   const { dualAuthInForce, emailFactorVerified, isStaffRole } = await import("@/server/dual-auth/policy");
+  // docs/play-store-2026-12: the app store reviewer (rule storeReviewLogin, while on) is never asked for a second factor.
+  const { isStoreReviewAccount } = await import("./store-review");
+  if (await isStoreReviewAccount(user)) return null;
   // Login & auth item 2 (owner 27-Nov-2026), with dual_auth on or off: the SMS code went to a number this account
   // never verified, and the account has a real e-mail → that e-mail's code is asked too (no device trust skips it).
   if (needsSafetyStep(user, firstFactor)) return "EMAIL";

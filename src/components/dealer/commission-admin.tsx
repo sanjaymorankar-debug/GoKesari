@@ -102,6 +102,7 @@ export function CommissionAdmin({
   payouts,
   months = [],
   closableMonth = null,
+  closeDay,
   districts,
 }: {
   isAdmin: boolean;
@@ -114,6 +115,8 @@ export function CommissionAdmin({
   months?: ClosedMonth[];
   /** The last month that is over and not yet closed — "close now" offers it. */
   closableMonth?: { month: string; label: string } | null;
+  /** The day the month is closed: the payout day, or earlier with rule dealerBankRun on. */
+  closeDay: number;
   districts: { code: string; name: string }[];
 }) {
   const router = useRouter();
@@ -362,7 +365,7 @@ export function CommissionAdmin({
             <label className="flex min-h-11 items-center gap-2 text-sm">
               <input type="checkbox" checked={s.branch} onChange={(e) => setS((v) => ({ ...v, branch: e.target.checked }))} disabled={!isAdmin} />A new branch of an existing shop earns commission
             </label>
-            <Field label="Monthly payout day (1–28)" hint="On this day the month before is closed: a draft payout per dealer, and each dealer's statement.">
+            <Field label="Monthly payout day (1–28)" hint="The day dealers are paid. The month before is closed on it too (or earlier, on rule dealerBankRun's close day): a draft payout per dealer, and each dealer's statement.">
               <input className={inputClass} inputMode="numeric" value={s.payoutDay} onChange={(e) => setS((v) => ({ ...v, payoutDay: e.target.value }))} disabled={!isAdmin} />
             </Field>
             <label className="flex min-h-11 items-center gap-2 text-sm">
@@ -528,7 +531,7 @@ export function CommissionAdmin({
 
           <h2 className="pt-2 text-base font-bold">Monthly payout</h2>
           <p className="text-sm text-ink-700" data-testid="monthly-payout">
-            On day {settings.payoutDayOfMonth} of each month the month before is closed automatically: one draft payout per dealer with their approved
+            On day {closeDay} of each month the month before is closed automatically: one draft payout per dealer with their approved
             commission up to that month&apos;s end{settings.autoApproveAtMonthEnd ? " (that month's earned commission is approved first)" : " (only what an admin has approved)"},
             and every dealer gets their statement. Then pay each draft below and record the bank reference.
           </p>

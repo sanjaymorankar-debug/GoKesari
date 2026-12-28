@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { Alert, Badge, Button, Card, Money, StatusBadge } from "@/components/ui";
-import { ShopOrderManager, type ShopFulfilmentSettings, type ShopOrderRow, type SubstituteOption } from "@/components/shop-order-manager";
+import { ReturnDeliveryFeeButton } from "@/components/return-delivery-fee-button";
+import { MoneySplit, ShopOrderManager, type ShopFulfilmentSettings, type ShopOrderRow, type SubstituteOption } from "@/components/shop-order-manager";
 import { boardActionFor, type BoardAction, type BoardActionKey, type BoardStateKey } from "@/lib/board/order-board";
 import { errorText } from "@/lib/board/error-text";
 import { L, tr, type Lang, type Text } from "@/lib/board/i18n";
@@ -18,6 +19,8 @@ import { formatScheduledSlot } from "@/lib/scheduled-slots";
  */
 
 const T = {
+  // Owner 23-Dec-2026: the shop sees what the customer paid for products and delivery (not GoKesari's ₹5 platform fee).
+  moneySplit: L("Products {items} · delivery collected {delivery}", "सामान {items} · डिलीवरी शुल्क लिया {delivery}", "माल {items} · डिलिव्हरी शुल्क घेतले {delivery}"),
   accept: L("Accept order", "ऑर्डर स्वीकारें", "ऑर्डर स्वीकारा"),
   startPreparing: L("Start preparing", "तैयारी शुरू करें", "तयारी सुरू करा"),
   markReady: L("Ready", "तैयार है", "तयार आहे"),
@@ -37,6 +40,7 @@ const T = {
   sRefunded: L("Refunded", "रिफंड हुआ", "परतावा दिला"),
   sClosed: L("Closed", "बंद", "बंद"),
   printInvoice: L("View / print invoice", "इनवॉइस देखें / प्रिंट करें", "इनव्हॉइस पहा / प्रिंट करा"),
+  printOrder: L("Print order", "ऑर्डर प्रिंट करें", "ऑर्डर प्रिंट करा"),
   homeDelivery: L("Home delivery", "होम डिलीवरी", "होम डिलिव्हरी"),
   pickup: L("Pickup from shop", "दुकान से पिकअप", "दुकानातून पिकअप"),
   online: L("ONLINE", "ऑनलाइन", "ऑनलाइन"),
@@ -266,12 +270,28 @@ function BoardCard({
             <p className="text-lg font-bold text-ink-900">
               <Money paise={order.totalPaise} />
             </p>
+            {order.subtotalPaise != null && (order.deliveryFeePaise ?? 0) > 0 ? (
+              <p className="text-xs text-ink-500" data-testid="board-money-split">
+                <MoneySplit text={tr(T.moneySplit, lang)} items={order.subtotalPaise} delivery={order.deliveryFeePaise ?? 0} />
+              </p>
+            ) : null}
             <p className="text-xs font-semibold tracking-wide text-ink-500" data-testid="board-payment">
               {order.paymentMethod === "COD" ? `${tr(T.cod, lang)}${order.cashCollected ? ` · ${tr(T.cashCollected, lang)}` : ""}` : tr(T.online, lang)}
             </p>
           </div>
         </div>
+        <ReturnDeliveryFeeButton orderId={order.id} view={order.deliveryFeeReturn} lang={lang} onChanged={onChanged} />
 
+        {/* Owner 25-Dec-2026: every order can be printed, and printed again later, whatever its status. */}
+        {order.packingSlipUrl ? (
+          <a
+            href={order.packingSlipUrl}
+            className="mr-2 inline-block rounded-lg border border-kesari-700 px-3 py-1.5 text-sm font-semibold text-kesari-700 hover:bg-kesari-50"
+            data-testid="board-print-order"
+          >
+            🖨 {tr(T.printOrder, lang)}
+          </a>
+        ) : null}
         {order.invoiceUrl ? (
           <a
             href={order.invoiceUrl}

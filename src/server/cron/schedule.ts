@@ -50,6 +50,8 @@ export async function timeoutSweep() {
     dispatch: await step("timeout-sweep", "dispatch", errors, async () => (await import("@/server/services/delivery-assignment")).runDispatchSweep()),
     riderSearchAlerts: await step("timeout-sweep", "rider-search-alerts", errors, async () => (await import("@/server/services/delivery-assignment")).alertOverdueRiderSearches()),
     returnPickups: await step("timeout-sweep", "return-pickups", errors, async () => (await import("@/server/services/return-pickups")).runReturnPickupSweep()),
+    // Owner 14-Dec-2026: a delivery a customer booked in advance reminds the shop on the day, ~2 hours before its slot.
+    scheduledDeliveryReminders: await step("timeout-sweep", "scheduled-delivery-reminders", errors, async () => (await import("@/server/services/scheduled-delivery-reminders")).sendScheduledDeliveryReminders()),
     shopOpening: await step("timeout-sweep", "shop-opening", errors, async () => (await import("@/server/services/shop-opening")).sendShopOpeningAlerts()),
     // docs/hdms-2026-11: delivery-partner bookings — status poll (webhooks are primary). Only while hdms_enabled is on.
     partnerBookings: await step("timeout-sweep", "partner-bookings", errors, async () => (await import("@/server/delivery/sweep")).runPartnerBookingSweep()),
@@ -275,9 +277,15 @@ export const DAILY: readonly Job[] = [
   // and every active territory gets today's rating — before the month close, which reads it. A no-op while off.
   { name: "dealer-territory-daily", run: async () => (await import("@/server/dealers/territory")).runTerritoryDaily() },
   { name: "dealer-monthly-payout", run: async () => (await import("@/server/dealers/monthly-payout")).runMonthlyDealerPayout() },
+  // docs/dealer-sbi-payout-2026-12: after the close, the commission report to finance, then reminders around the payout
+  // day until every payout is settled; a no-op while rule dealerBankRun is off.
+  { name: "dealer-bank-run-notices", run: async () => (await import("@/server/dealers/bank-run")).sendBankRunNotices() },
   // TIERED (0136): shops past their TRADING window lapse (part 2 and overrides not earned); a no-op while the rule is off.
   { name: "dealer-tiered-daily", run: async () => (await import("@/server/dealers/tiered")).runTieredDaily() },
   // Owner, 5 Nov 2026: dealer team reports — yesterday's every day, last week's on Mondays (dealer, team leads, admins).
+  // Owner 23-Dec-2026: each shop owner's business of yesterday (orders, delivery, platform charges, amount to receive);
+  // only shops with delivered orders; a no-op while rule deliveryFees.shopDailyEmail is off.
+  { name: "shop-daily-statement", run: async () => (await import("@/server/services/shop-daily-statement")).sendShopDailyStatements() },
   { name: "dealer-team-report-daily", run: async () => (await import("@/server/dealers/team-report")).sendTeamReports("DAY") },
   { name: "dealer-team-report-weekly", weekday: 1, run: async () => (await import("@/server/dealers/team-report")).sendTeamReports("WEEK") },
   // Owner, 27-Nov-2026: on the 1st, every dealer's report for last month (shops by name, commission, a super franchisee's team).

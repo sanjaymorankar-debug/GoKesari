@@ -41,11 +41,13 @@ function Progress({ step }: { step: 1 | 2 | 3 }) {
 export default async function ShopProductSetupPage({
   searchParams,
 }: {
-  searchParams: Promise<{ shop?: string; step?: string; mode?: string }>;
+  searchParams: Promise<{ shop?: string; step?: string; mode?: string; liveNow?: string }>;
 }) {
   const user = await getCurrentUser();
   if (!user) redirect("/signin");
   const params = await searchParams;
+  // QA D-178: how many picked items went live at once (from the add step), for step 3's summary.
+  const liveNow = Math.min(Math.max(Number.parseInt(params.liveNow ?? "0", 10) || 0, 0), 100_000);
   const shops = await listShopsForOwner(user.id);
   if (shops.length === 0) {
     return (
@@ -160,7 +162,9 @@ export default async function ShopProductSetupPage({
           {step === 3 ? (
             waiting.length === 0 ? (
               <Card className="p-5">
-                <p className="font-medium text-ink-900">No products are waiting for stock or price.</p>
+                <p className="font-medium text-ink-900">
+                  {liveNow > 0 ? `${liveNow} live. ` : ""}No products are waiting for stock or price.
+                </p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   <LinkButton href={href({ step: "2" })}>Add more products</LinkButton>
                   <LinkButton href={productsHref} variant="secondary">
@@ -169,7 +173,7 @@ export default async function ShopProductSetupPage({
                 </div>
               </Card>
             ) : (
-              <StockEditor shopId={shop.id} rows={waiting} mode="setup" mrpOptional={(await uxAuditFlags()).stockSwitch} needsHref={needsHref} productsHref={productsHref} />
+              <StockEditor shopId={shop.id} rows={waiting} mode="setup" alreadyLive={liveNow} mrpOptional={(await uxAuditFlags()).stockSwitch} needsHref={needsHref} productsHref={productsHref} />
             )
           ) : null}
         </>
