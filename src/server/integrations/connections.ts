@@ -115,7 +115,8 @@ export function providerCatalogue(): ProviderInfo[] {
       label: a.label,
       description: a.description,
       transport: a.transport,
-      secretFields: provider === "ODOO" ? ["apiKey"] : provider === "EVITAL" ? ["apiKey", "reportsApiKey"] : [],
+      secretFields:
+        provider === "ODOO" ? ["apiKey"] : provider === "EVITAL" ? ["apiKey", "reportsApiKey"] : provider === "PETPOOJA" ? ["appKey", "appSecret", "accessToken"] : [],
       oauth: provider === "ZOHO_BOOKS",
       presetConfirmed: isFileAdapter(a) ? a.presetConfirmed : null,
       pushSupported: a.pushSupported !== false,
@@ -255,6 +256,9 @@ export async function saveIntegration(shopId: string, input: SaveIntegrationInpu
   }
   if (input.provider === "EVITAL" && existing?.provider !== "EVITAL" && !(await integrationSyncEnabled("EVITAL"))) {
     throw validationFailed("eVitalRx is not available yet. Ask GoKesari support to help you connect.");
+  }
+  if (input.provider === "PETPOOJA" && existing?.provider !== "PETPOOJA" && !(await integrationSyncEnabled("PETPOOJA"))) {
+    throw validationFailed("Petpooja is not available yet. Ask GoKesari support to help you connect.");
   }
   if (input.provider === "ZOHO_BOOKS") {
     if (input.credentials) throw validationFailed("Zoho Books is connected with the Connect Zoho button, not by typing keys.");

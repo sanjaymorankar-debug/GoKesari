@@ -54,6 +54,10 @@ interface AdapterBase {
   pushSupported?: boolean;
   /** API software with no item webhooks: GoKesari pulls the items itself this often (minutes). */
   pollMinutes?: number;
+  /** Each software item is its own GoKesari product: a product linked to one item is never matched to another (Petpooja variations). */
+  oneProductPerItem?: boolean;
+  /** Runs after the pulled items are applied (Petpooja: availability from the menu). */
+  afterPull?: (integration: ShopIntegration) => Promise<unknown>;
 }
 
 export interface ApiAdapter extends AdapterBase {

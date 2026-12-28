@@ -31,7 +31,9 @@ export default async function IntegrationsPage({ searchParams }: { searchParams:
   const integration = await getIntegrationView(shop.id);
   // eVitalRx is offered only while its own flag (or rule inventorySync) is on, or to a shop already connected to it.
   const evitalOn = integration?.provider === "EVITAL" || (await integrationSyncEnabled("EVITAL"));
-  const providers = providerCatalogue().filter((p) => p.provider !== "EVITAL" || evitalOn);
+  // Petpooja (docs/petpooja-2026-12) the same way, with its own flag petpooja_connector.
+  const petpoojaOn = integration?.provider === "PETPOOJA" || (await integrationSyncEnabled("PETPOOJA"));
+  const providers = providerCatalogue().filter((p) => (p.provider !== "EVITAL" || evitalOn) && (p.provider !== "PETPOOJA" || petpoojaOn));
   const tokens = integration?.transport === "CONNECTOR" ? await listConnectorTokens(shop.id) : [];
   const recent = integration?.transport === "FILE" ? await listItemImports(shop.id) : [];
   const zoho = typeof params.zoho === "string" ? { outcome: params.zoho, reason: typeof params.reason === "string" ? params.reason : null } : null;

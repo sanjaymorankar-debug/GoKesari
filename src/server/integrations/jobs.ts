@@ -280,6 +280,7 @@ async function runApiJob(job: IntegrationJob, fetchFn: typeof fetch): Promise<"s
     } else if (job.kind === "PULL_ITEMS") {
       const items = await adapter.pullItems(ctx);
       const pulled = await applyPulledItems(integration, items);
+      if (adapter.afterPull) await adapter.afterPull(integration);
       await completeJob(job, integration, { externalRef: `${items.length} items`, created: false }, { pulled: pulled as unknown as Record<string, unknown> });
     } else {
       const message = await adapter.testConnection(ctx);

@@ -111,6 +111,11 @@ export async function emitEvent<T extends EventType>(
   // docs/smart-shopping-2026-11 (feature 3): new orders and status follow-ups on the shop's WhatsApp —
   // queued here in this transaction (whatsapp_messages), sent after commit. Never throws; a no-op while off.
   await queueShopWhatsAppForEvent(input.type, input.payload, row.id, input.actor?.role ?? null, client);
+  // docs/petpooja-2026-12: restaurants on the Petpooja POS get the order / cancel / rider step (petpooja_outbox,
+  // sent after commit). Never throws; a no-op for shops without a Petpooja connection.
+  if (definition.subject === "order") {
+    await (await import("@/server/petpooja/outbox")).queuePetpoojaForEvent(input.type, input.payload as Record<string, unknown>, row.id, client);
+  }
   return { eventId: row.id, duplicate: false, notified };
 }
 

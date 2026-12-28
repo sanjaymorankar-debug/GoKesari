@@ -32,7 +32,7 @@
  * - The shop may still edit stock and price on GoKesari: a value is applied
  *   only when it changed in the software since the last sync.
  */
-import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, ne, notInArray, or, sql } from "drizzle-orm";
 
 import { AppError } from "@/lib/errors";
 import { milliToStockUnits, roundStock } from "@/lib/stock-quantity";
@@ -58,6 +58,7 @@ import type { ImportFields } from "@/server/product-import/fields";
 import { OPEN_ORDER_STATUSES } from "@/server/services/inventory-alerts";
 import { canonicalItem, type CanonicalItem } from "./canonical";
 import { logSync } from "./jobs";
+import { adapterFor } from "./registry";
 import { NOTIFICATION_TYPES } from "@/server/notifications/types";
 import { notify } from "@/server/services/notifications";
 import { upsertRow } from "@/server/db/upsert";
@@ -172,7 +173,7 @@ interface MatchResult {
   suggestions: { productId: string; name: string; score: number }[];
 }
 
-export async function autoMatch(shopId: string, item: CanonicalItem): Promise<MatchResult> {
+export async function autoMatch(shopId: string, item: CanonicalItem, options: { excludeProductIds?: string[] } = {}): Promise<MatchResult> {
   const none: MatchResult = { status: "UNMATCHED", method: null, productId: null, suggestions: [] };
   const digits = item.barcode?.replace(/[\s-]/g, "") ?? "";
   if (/^\d{8,14}$/.test(digits)) {
@@ -203,7 +204,13 @@ export async function autoMatch(shopId: string, item: CanonicalItem): Promise<Ma
       listed: sql<boolean>`exists (select 1 from ${shopProducts} sp where sp.product_id = products.id and sp.shop_id = ${shopId} and sp.deleted_at is null)`,
     })
     .from(products)
-    .where(and(isNull(products.deletedAt), sql`similarity(lower(${products.name}), ${name}) > 0.45`))
+    .where(
+      and(
+        isNull(products.deletedAt),
+        sql`similarity(lower(${products.name}), ${name}) > 0.45`,
+        options.excludeProductIds?.length ? notInArray(products.id, options.excludeProductIds) : undefined,
+      ),
+    )
     // The shop's own products first, then by similarity.
     .orderBy(sql`4 DESC`, sql`3 DESC`)
     .limit(5);
@@ -545,6 +552,15 @@ async function addAsNewProduct(shop: { id: string; ownerId: string }, link: Inte
   }
 }
 
+/** Products already linked to another item of this connection. */
+async function linkedProductIds(integrationId: string, exceptLinkId: string): Promise<string[]> {
+  const rows = await db
+    .select({ productId: integrationItemLinks.productId })
+    .from(integrationItemLinks)
+    .where(and(eq(integrationItemLinks.integrationId, integrationId), ne(integrationItemLinks.id, exceptLinkId), isNotNull(integrationItemLinks.productId)));
+  return [...new Set(rows.map((r) => r.productId!))];
+}
+
 /** Records, matches and applies a batch of items from the shop's software. */
 export async function applyPulledItems(integration: ShopIntegration, rawItems: unknown[]): Promise<PullSummary> {
   const summary: PullSummary = { seen: 0, invalid: 0, matched: 0, suggested: 0, unmatched: 0, ignored: 0, applied: 0, unchanged: 0, issues: 0, created: 0 };
@@ -606,7 +622,9 @@ export async function applyPulledItems(integration: ShopIntegration, rawItems: u
       continue;
     }
     if ((link.matchStatus === "UNMATCHED" || link.matchStatus === "SUGGESTED") && link.matchMethod !== "MANUAL") {
-      const match = await autoMatch(shop.id, item);
+      // Petpooja: each menu line (an item or one of its variations) is its own product, never another line's.
+      const excludeProductIds = adapterFor(integration.provider).oneProductPerItem ? await linkedProductIds(integration.id, link.id) : undefined;
+      const match = await autoMatch(shop.id, item, { excludeProductIds });
       [current] = await db
         .update(integrationItemLinks)
         .set({ matchStatus: match.status, matchMethod: match.method, productId: match.productId, suggestions: match.suggestions, updatedAt: new Date() })

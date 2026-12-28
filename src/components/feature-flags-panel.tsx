@@ -25,6 +25,7 @@ export type FeatureFlagKey =
   | "zoho_connector"
   | "odoo_connector"
   | "evital_connector"
+  | "petpooja_connector"
   | "ondc_mode"
   | "society_rider_join_requests_enabled"
   | "shop_logo_upload_enabled"
