@@ -1863,6 +1863,13 @@
       "when": 1794922400000,
       "tag": "0265_close_old_orders",
       "breakpoints": true
+    },
+    {
+      "idx": 266,
+      "version": "7",
+      "when": 1794922500000,
+      "tag": "0266_petpooja_connector",
+      "breakpoints": true
     }
   ]
 }
