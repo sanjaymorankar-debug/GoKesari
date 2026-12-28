@@ -392,6 +392,30 @@ rm -f "$GK_TEST_STATE"/units/site@gokesari-staging-*.active "$GK_TEST_STATE"/por
 "$KIT/bin/gk-app-health" > "$OUT" 2>&1
 check "health: down site -> fail ping with reason" grep -q "gk-app-gokesari-staging/fail | .*is not running" "$GK_TEST_STATE/hc.log"
 
+echo "== gk-dns-check"
+export GK_DNS_PAUSE=0
+dns=$KIT/bin/gk-dns-check; dnsf=$GK_TEST_STATE/dns.conf
+dns_run() { : > "$GK_TEST_STATE/hc.log"; "$dns" "$@" > "$OUT" 2>&1; }
+cp "$KIT/dns-expected.conf" "$dnsf"
+dns_run; check "dns: as expected -> ok ping" grep -q "^HC gk-dns | 12 DNS records" "$GK_TEST_STATE/hc.log"
+sed -E 's/^(gokesari.com +A +).*/\182.112.239.54/' "$KIT/dns-expected.conf" > "$dnsf"
+dns_run; check "dns: address changed -> fail ping naming it" grep -q "^HC gk-dns/fail | .*gokesari.com A is 82.112.239.54, should be 189.72.155.162" "$GK_TEST_STATE/hc.log"
+cp "$KIT/dns-expected.conf" "$dnsf"; echo "test.gokesari.com AAAA 2a02:4780:11:1775:0:3465:ffac:7" >> "$dnsf"
+dns_run; check "dns: extra address -> fail ping" grep -q "gk-dns/fail | .*test.gokesari.com AAAA is .*ffac:7" "$GK_TEST_STATE/hc.log"
+grep -v " MX " "$KIT/dns-expected.conf" > "$dnsf"
+dns_run; check "dns: e-mail records gone -> fail ping" grep -q "gk-dns/fail | .*gokesari.com MX is nothing" "$GK_TEST_STATE/hc.log"
+cp "$KIT/dns-expected.conf" "$dnsf"; echo 'gokesari.com TXT "google-site-verification=abc"' >> "$dnsf"
+dns_run; check "dns: another TXT record is fine" grep -q "^HC gk-dns | " "$GK_TEST_STATE/hc.log"
+cp "$KIT/dns-expected.conf" "$dnsf"
+sed -E 's/^(gokesari.com +A +).*/\182.112.239.54/' "$dnsf" > "$GK_TEST_STATE/dns-ns2.dns-parking.com.conf"
+dns_run; check "dns: only one nameserver wrong -> fail ping" grep -q "gk-dns/fail | .*asked ns2" "$GK_TEST_STATE/hc.log"
+rm "$GK_TEST_STATE/dns-ns2.dns-parking.com.conf"; touch "$GK_TEST_STATE/dns-silent"
+dns_run; check "dns: no answer once -> no ping" eq "$(wc -c < "$GK_TEST_STATE/hc.log" | tr -d ' ')" 0
+dns_run; dns_run; check "dns: no answer 3 times -> fail ping" grep -q "gk-dns/fail | No nameserver answered" "$GK_TEST_STATE/hc.log"
+rm "$GK_TEST_STATE/dns-silent"
+dns_run; dns_run --dry-run; check "dns: --dry-run sends nothing" eq "$(wc -c < "$GK_TEST_STATE/hc.log" | tr -d ' ')" 0
+dns_run --test; check "dns: --test sends a marked alert" grep -q "gk-dns/fail | TEST ALERT" "$GK_TEST_STATE/hc.log"
+
 echo "== 20-web-firewall.sh (certbot renewal moved to Caddy's webroot)"
 mkdir -p "$GK_APP_ROOT/etc/letsencrypt/renewal"
 cat > "$GK_APP_ROOT/etc/letsencrypt/renewal/gokesari-db.conf" <<'EOF'

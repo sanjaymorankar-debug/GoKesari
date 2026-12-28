@@ -1,0 +1,9 @@
+[Unit]
+Description=GoKesari DNS check (every 5 minutes)
+
+[Timer]
+OnCalendar=*:4/5
+Persistent=true
+
+[Install]
+WantedBy=timers.target
