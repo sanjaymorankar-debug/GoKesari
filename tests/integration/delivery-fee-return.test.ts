@@ -188,11 +188,11 @@ describe("tracking of returned delivery fees", () => {
     expect(await listDeliveryFeeReturns({ customerId: owner.id })).toEqual([]);
   });
 
-  it("returnToWallet on: an online-paid order's fee is credited to the wallet, not sent back to the gateway", async () => {
+  it("returnToWallet (on by default): an online-paid order's fee is credited to the wallet, not sent back to the gateway", async () => {
     const { admin, customer, owner, orderId } = await place("WALLET");
     await updateOrderStatus(orderId, "DELIVERED", admin);
     await db.update(orders).set({ paymentMethod: "ONLINE", paidAt: new Date() }).where(eq(orders.id, orderId));
-    await setRule("deliveryFees", { enabled: true, platformFeePaise: 500, platformFeeBp: 0, quoteLockMinutes: 15, refundOwnDelivery: false, returnToWallet: true }, admin);
+    await setRule("deliveryFees", { enabled: true, platformFeePaise: 500, platformFeeBp: 0, quoteLockMinutes: 15, refundOwnDelivery: false }, admin);
     clearRuleCache();
     const before = await walletOf(customer.id);
     expect(await returnDeliveryFee(orderId, owner)).toMatchObject({ amountPaise: 4000, toWallet: true });

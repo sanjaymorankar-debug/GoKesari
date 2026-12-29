@@ -1,6 +1,6 @@
 # Shop payouts on Monday and Thursday (owner, 29-Dec-2026)
 
-Built switched off. No database migration.
+The payout is built switched off; delivery fee returns go to the wallet from deployment. No database migration.
 
 ## What it does
 
@@ -17,8 +17,9 @@ Built switched off. No database migration.
 ## Delivery fee returned by a shop
 
 The customer is refunded and the fee comes off the shop's next payout (unchanged). Cash orders and wallet orders
-are credited to the customer's wallet (unchanged). An **online-paid** order goes back the way it was paid unless
-`deliveryFees.returnToWallet` is on; then it is credited to the wallet too.
+are credited to the customer's wallet (unchanged). **Online-paid** orders are credited to the wallet too
+(owner, 29-Dec-2026; rule `deliveryFees.returnToWallet`, on by default, so it applies as soon as this is deployed).
+This covers both the shop's button and the automatic refund at delivery. Off: back the way it was paid.
 
 ## Switching on (owner's OK needed; try on test.gokesari.com first)
 
@@ -26,8 +27,7 @@ are credited to the customer's wallet (unchanged). An **online-paid** order goes
 2. Set the SBI columns under `dealerBankRun` from that template, and the debit account number.
 3. `payouts`: `enabled` true, `payoutDays` [1,4], `holdDays` 2, `matchReceived` true, `makerChecker` true,
    `provider` BANK_FILE, `fileLayout` SBI.
-4. `deliveryFees.returnToWallet` true, if online refunds should go to the wallet.
-5. Pay one ₹1 test file before the first real one.
+4. Pay one ₹1 test file before the first real one.
 
 Switching `payouts` on stops the weekly settlement, so each shop is paid once. `separateSbiFile` is not applied
 to shop files. CA to confirm TCS / TDS and GST on the 2%.
