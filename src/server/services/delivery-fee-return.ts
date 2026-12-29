@@ -3,8 +3,9 @@
  * delivery fee back with one button. The customer paid the fee up front; settlement credited it to the shop
  * (delivery-fee-settlement.ts, "own delivery"). Returning it:
  *
- *   customer   gets the fee back the way they paid: an online / wallet order through refundOrderPart (original
- *              payment or wallet), a cash order as a wallet credit (they paid the rider in cash)
+ *   customer   gets the fee back in the wallet (rule deliveryFees.returnToWallet, on by default): wallet orders
+ *              through refundOrderPart, cash and online orders as a wallet credit. Rule off: an online order goes
+ *              back to the original payment method
  *   shop       a PENDING SHOP_ADJUSTMENT of −fee (the mirror of the own-delivery credit), which the next settlement / payout recovers, so the shop
  *              does not pay it twice (no cash or UPI of its own)
  *   GoKesari   nothing: the platform fee and the shop's platform charges (commission on items) are unchanged

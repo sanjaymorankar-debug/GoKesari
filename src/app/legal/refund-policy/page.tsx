@@ -1,4 +1,3 @@
-import { CURRENT_POLICY_VERSION } from "@/lib/legal-docs";
 import { getRule } from "@/server/services/settings";
 import { pageMeta } from "@/lib/seo";
 
@@ -11,13 +10,17 @@ export const metadata = pageMeta({
 // Refunds to bank (docs/four-features-2026-10, O-2): the wording follows the rule, so it is read per request.
 export const dynamic = "force-dynamic";
 
+// This page's own date: a change here does not ask anyone to accept the policies again (CURRENT_POLICY_VERSION).
+const LAST_UPDATED = "2026-12-29";
+
 export default async function RefundPolicyPage() {
   // The owner's approved wording (9 Oct 2026) shows only while refunds to bank are offered.
   const bankRefunds = await getRule("bankRefunds").catch(() => null);
+  const delivery = await getRule("deliveryFees").catch(() => null);
   return (
     <>
       <h1>Refund &amp; Cancellation Policy</h1>
-      <p>Last updated: {CURRENT_POLICY_VERSION}</p>
+      <p>Last updated: {LAST_UPDATED}</p>
 
       <p>
         This policy explains how order cancellations and refunds work on the
@@ -56,6 +59,17 @@ export default async function RefundPolicyPage() {
           fails, it returns to your wallet.
         </p>
       ) : null}
+
+      <h2>Delivery charges when the shop delivers itself</h2>
+      <p>
+        {delivery?.refundOwnDelivery
+          ? "If the shop delivers your order itself, the delivery charges you paid for that order are refunded to you once it is delivered."
+          : "If the shop delivers your order itself, it may give you back the delivery charges you paid for that order."}{" "}
+        The platform fee is not part of this refund.{" "}
+        {delivery?.returnToWallet === false
+          ? "It goes back the way you paid (a cash order is credited to your platform wallet)."
+          : "It is credited to your platform wallet, also when you paid online or in cash; it is not sent back to your card or UPI account."}
+      </p>
 
       <h2>Food and perishable items</h2>
       <p>
