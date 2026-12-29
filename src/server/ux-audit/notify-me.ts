@@ -8,7 +8,7 @@
  */
 import { and, eq, isNotNull, isNull, lt, sql } from "drizzle-orm";
 
-import { validationFailed } from "@/lib/errors";
+import { notFound, validationFailed } from "@/lib/errors";
 import { db } from "@/server/db";
 import { notifyRequests, products, shopProducts, shops } from "@/server/db/schema";
 import { NOTIFICATION_TYPES, notify } from "@/server/services/notifications";
@@ -17,9 +17,40 @@ import { buyableItemCounts } from "./visibility";
 
 const MAX_AGE_DAYS = 90;
 
+/** Unknown and unapproved shops get the same 404, so the answer does not reveal which shops exist. */
+async function requireOpenShop(shopId: string): Promise<void> {
+  const [row] = await db
+    .select({ id: shops.id })
+    .from(shops)
+    .where(and(eq(shops.id, shopId), eq(shops.status, "APPROVED"), isNull(shops.deletedAt)))
+    .limit(1);
+  if (!row) throw notFound("Shop");
+}
+
+/** Stock is not checked: an out-of-stock item is what the customer is asking about. */
+async function requireListedItem(shopProductId: string): Promise<void> {
+  const [row] = await db
+    .select({ id: shopProducts.id })
+    .from(shopProducts)
+    .innerJoin(shops, eq(shops.id, shopProducts.shopId))
+    .where(
+      and(
+        eq(shopProducts.id, shopProductId),
+        eq(shopProducts.isActive, true),
+        isNull(shopProducts.deletedAt),
+        eq(shops.status, "APPROVED"),
+        isNull(shops.deletedAt),
+      ),
+    )
+    .limit(1);
+  if (!row) throw notFound("Product");
+}
+
 export async function requestNotify(userId: string, target: { shopId?: string; shopProductId?: string }): Promise<{ saved: boolean }> {
   const { shopId, shopProductId } = target;
   if (Boolean(shopId) === Boolean(shopProductId)) throw validationFailed("Choose a shop or an item.");
+  if (shopId) await requireOpenShop(shopId);
+  else await requireListedItem(shopProductId!);
   const rows = await db
     .insert(notifyRequests)
     .values({ userId, shopId: shopId ?? null, shopProductId: shopProductId ?? null })
