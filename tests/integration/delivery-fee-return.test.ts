@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "@/server/db";
 import { deliveryEarningsConfig, deliveryGroups, deliveryOrders, financialAdjustments, orderFinancials, orders, shopProducts, shops, wallets } from "@/server/db/schema";
 import { markDelivered } from "@/server/services/delivery-assignment";
-import { deliveryFeeReturnStates, returnDeliveryFee, returnedDeliveryFees } from "@/server/services/delivery-fee-return";
+import { deliveryFeeReturnStates, listDeliveryFeeReturns, returnDeliveryFee, returnedDeliveryFees } from "@/server/services/delivery-fee-return";
 import { addToCart } from "@/server/services/cart";
 import { getShopPendingPayable } from "@/server/services/finance";
 import { checkout, updateOrderStatus } from "@/server/services/orders";
@@ -174,5 +174,28 @@ describe("automatic refund at delivery (refundOwnDelivery, on by default)", () =
     await setRule("deliveryFees", { enabled: true, platformFeePaise: 500, platformFeeBp: 0, quoteLockMinutes: 15, refundOwnDelivery: false }, admin);
     clearRuleCache();
     expect((await getCart(customer.id)).groups[0].deliveryRefundIfShopDelivers).toBeFalsy();
+  });
+});
+
+describe("tracking of returned delivery fees", () => {
+  it("lists each return by order, shop and customer with its wallet entry", async () => {
+    const { admin, customer, shop, owner, orderId } = await place("WALLET");
+    await updateOrderStatus(orderId, "DELIVERED", admin);
+    await returnDeliveryFee(orderId, owner);
+    const [row] = await listDeliveryFeeReturns({ shopId: shop.id });
+    expect(row).toMatchObject({ orderId, shopName: "Return Shop", customerId: customer.id, amountPaise: 4000, destination: "WALLET", byShop: true });
+    expect(row.walletTransactionId).toBeTruthy();
+    expect(await listDeliveryFeeReturns({ customerId: owner.id })).toEqual([]);
+  });
+
+  it("returnToWallet (on by default): an online-paid order's fee is credited to the wallet, not sent back to the gateway", async () => {
+    const { admin, customer, owner, orderId } = await place("WALLET");
+    await updateOrderStatus(orderId, "DELIVERED", admin);
+    await db.update(orders).set({ paymentMethod: "ONLINE", paidAt: new Date() }).where(eq(orders.id, orderId));
+    await setRule("deliveryFees", { enabled: true, platformFeePaise: 500, platformFeeBp: 0, quoteLockMinutes: 15, refundOwnDelivery: false }, admin);
+    clearRuleCache();
+    const before = await walletOf(customer.id);
+    expect(await returnDeliveryFee(orderId, owner)).toMatchObject({ amountPaise: 4000, toWallet: true });
+    expect(await walletOf(customer.id)).toBe(before + 4000);
   });
 });

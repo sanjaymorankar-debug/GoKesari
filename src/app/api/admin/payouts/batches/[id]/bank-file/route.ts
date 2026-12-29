@@ -19,7 +19,7 @@ export const POST = route(async (_request: NextRequest, context: RouteContext<{ 
   const { id } = await context.params;
   if (!isUuid(id)) throw notFound("Payout batch");
   const file = await exportBankFile(id, user);
-  const response = fileResponse(file.csv, file.filename, "text/csv; charset=utf-8");
+  const response = fileResponse(file.body, file.filename, file.contentType);
   response.headers.set("X-Payout-Rows", String(file.rows));
   response.headers.set("X-Payout-Skipped", String(file.skipped.length));
   return response;

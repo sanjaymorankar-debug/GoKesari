@@ -1497,6 +1497,31 @@ function onlineNetFor(order: typeof orders): SQL<number> {
         and not exists (select 1 from ${paymentRefunds} sent where sent.idempotency_key = 'order-refund:' || r.id::text)), 0))::bigint`;
 }
 
+/**
+ * Money held for each order against what the order holds — the ORDER_PAYMENT check of the reconciliation,
+ * for the payout cycle (rule payouts.matchReceived): wallet net charge + cash collected + online payment
+ * less refunds, against the order total (0 once cancelled or refunded). An order never paid expects its total.
+ */
+export async function moneyHeldForOrders(orderIds: string[], client: DbClient = db): Promise<Map<string, { expectedPaise: number; receivedPaise: number }>> {
+  if (!orderIds.length) return new Map();
+  const rows = await client
+    .select({ id: orders.id, status: orders.status, totalPaise: orders.totalPaise, held: moneyHeldFor() })
+    .from(orders)
+    .where(inArray(orders.id, orderIds));
+  return new Map(
+    rows.map((o) => [o.id, { expectedPaise: o.status === "CANCELLED" || o.status === "REFUNDED" || o.status === "REFUND_PENDING" ? 0 : o.totalPaise, receivedPaise: Number(o.held) }]),
+  );
+}
+
+/** Wallet net charge plus COD cash plus what an online payment still holds (TC-PAY-032), for the order row queried. */
+function moneyHeldFor(): SQL<number> {
+  return sql<number>`(coalesce((select -sum(${walletTransactions.amountPaise}) from ${walletTransactions}
+      where ${walletTransactions.orderId} = ${outer(orders.id)} and ${walletTransactions.status} = 'COMPLETED'), 0)
+    + coalesce((select -sum(${financialAdjustments.amountPaise}) from ${financialAdjustments}
+      where ${financialAdjustments.orderId} = ${outer(orders.id)} and ${financialAdjustments.type} = 'COD_CASH_COLLECTED'), 0)
+    + ${onlineNetFor(orders)})::bigint`;
+}
+
 function compare(expected: number, actual: number): CheckResult["status"] {
   if (actual === expected) return "MATCHED";
   if (actual === 0 && expected !== 0) return "UNMATCHED";
