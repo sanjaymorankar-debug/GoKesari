@@ -5,13 +5,14 @@
  * (UTR). Emailed to the shop owner when the payout is paid and listed under
  * /shop/finance → Statements.
  */
-import { asc, desc, eq } from "drizzle-orm";
+import { asc, desc, eq, inArray } from "drizzle-orm";
 
 import { formatPaise } from "@/lib/money";
 import { PDF_LINE_WIDTH, textPdf, type PdfLine } from "@/lib/pdf";
 import { db } from "@/server/db";
-import { payoutCycleLines, payoutCycles, payoutItems, shops, type PayoutCycleLine, type PayoutItem, type UserRole } from "@/server/db/schema";
+import { financialAdjustments, orders, payoutCycleLines, payoutCycles, payoutItems, shops, type PayoutCycleLine, type PayoutItem, type UserRole } from "@/server/db/schema";
 import { can, PERMISSIONS } from "@/server/authz/permissions";
+import { deliveryFeeReturnKey } from "@/server/services/delivery-fee-return";
 import { periodLabel } from "./cycle";
 
 export const LINE_LABELS: Record<string, string> = {
@@ -127,6 +128,62 @@ export async function renderPayoutStatement(itemId: string): Promise<{ basename:
   if (!d) return null;
   const basename = `gokesari-statement-${d.period.slice(0, 10)}-${d.shop.registrationNumber}`.replace(/[^A-Za-z0-9-]+/g, "_");
   return { basename, pdf: textPdf(statementLines(d), { title: `Payout statement ${d.period}` }), csv: statementCsv(d), shopId: d.shop.id, ownerId: d.shop.ownerId };
+}
+
+export interface StatementOrderRow {
+  orderId: string;
+  orderNumber: string;
+  paymentMethod: string;
+  receivedPaise: number;
+  deliveryFeePaise: number;
+  goodsPaise: number;
+  chargesPaise: number;
+  otherPaise: number;
+  /** Delivery fee the shop returned to the customer (negative: taken from this payment). */
+  deliveryReturnedPaise: number;
+  netPaise: number;
+}
+
+/**
+ * The statement by order (/shop/finance): what the customer paid and what the shop gets for each order.
+ * `charges` is commission, TCS and TDS; `other` is refunds, cash the shop already holds and adjustments.
+ * Lines that belong to no order (fees, carried amounts) are summed in restPaise.
+ */
+export async function statementOrders(itemId: string): Promise<{ rows: StatementOrderRow[]; restPaise: number }> {
+  const d = await loadStatement(itemId);
+  if (!d) return { rows: [], restPaise: 0 };
+  const adjustmentIds = d.lines.filter((l) => l.sourceType === "financial_adjustments").map((l) => l.sourceId);
+  const adjusted = adjustmentIds.length
+    ? await db.select({ id: financialAdjustments.id, orderId: financialAdjustments.orderId, key: financialAdjustments.idempotencyKey }).from(financialAdjustments).where(inArray(financialAdjustments.id, adjustmentIds))
+    : [];
+  const orderOfAdjustment = new Map(adjusted.map((a) => [a.id, a.orderId]));
+  const feeReturns = new Set(adjusted.filter((a) => a.orderId && a.key === deliveryFeeReturnKey(a.orderId)).map((a) => a.id));
+  const orderOf = (l: PayoutCycleLine) =>
+    l.sourceType === "order_financials" ? l.sourceId : l.sourceType === "financial_adjustments" ? (orderOfAdjustment.get(l.sourceId) ?? null) : null;
+  const ids = [...new Set(d.lines.map(orderOf).filter((id): id is string => Boolean(id)))];
+  const found = ids.length
+    ? await db
+        .select({ id: orders.id, orderNumber: orders.orderNumber, paymentMethod: orders.paymentMethod, totalPaise: orders.totalPaise, deliveryFeePaise: orders.deliveryFeePaise })
+        .from(orders)
+        .where(inArray(orders.id, ids))
+    : [];
+  const rows = new Map(
+    found.map((o) => [o.id, { orderId: o.id, orderNumber: o.orderNumber, paymentMethod: o.paymentMethod, receivedPaise: o.totalPaise, deliveryFeePaise: o.deliveryFeePaise, goodsPaise: 0, chargesPaise: 0, otherPaise: 0, deliveryReturnedPaise: 0, netPaise: 0 }]),
+  );
+  let restPaise = 0;
+  for (const l of d.lines) {
+    const row = rows.get(orderOf(l) ?? "");
+    if (!row) {
+      restPaise += l.amountPaise;
+      continue;
+    }
+    if (l.lineType === "GOODS") row.goodsPaise += l.amountPaise;
+    else if (l.lineType === "COMMISSION" || l.lineType === "TCS" || l.lineType === "TDS") row.chargesPaise += l.amountPaise;
+    else if (l.sourceType === "financial_adjustments" && feeReturns.has(l.sourceId)) row.deliveryReturnedPaise += l.amountPaise;
+    else row.otherPaise += l.amountPaise;
+    row.netPaise += l.amountPaise;
+  }
+  return { rows: [...rows.values()], restPaise };
 }
 
 /** The shop's owner, or finance (PAYOUT_VIEW), may read a statement. */

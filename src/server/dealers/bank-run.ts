@@ -99,6 +99,7 @@ export async function createBankRun(actor: Actor, now: Date = new Date()): Promi
   requireApprover(actor);
   await requireOn();
   const payDate = await nextPayDate(now);
+  const { secondApprover } = await getRule("dealerBankRun");
   return db.transaction(async (tx) => {
     const payouts = await tx.select().from(dealerPayoutBatches).where(eq(dealerPayoutBatches.status, "APPROVED")).orderBy(asc(dealerPayoutBatches.createdAt)).for("update");
     const skipped: CreatedRun["skipped"] = [];
@@ -109,7 +110,9 @@ export async function createBankRun(actor: Actor, now: Date = new Date()): Promi
       const bankKey = bank && bankKeyOf(encryptSecret(bank.accountNumber), bank.ifsc);
       const amountPaise = net(p);
       const why =
-        status.missing.length || !bank || !bankKey
+        secondApprover && p.approvedBy === actor.id
+          ? "You approved this payout: another administrator makes the payment file."
+          : status.missing.length || !bank || !bankKey
           ? `Missing: ${status.missing.join(", ") || "verified bank account"}.`
           : !bankText(bank.name, 50)
             ? "The account holder's name has no English letters; correct it on the bank details first."

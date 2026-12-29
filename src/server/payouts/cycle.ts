@@ -39,7 +39,7 @@
  */
 import { and, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 
-import { addDays, daysBetween, todayIn, type IsoDate } from "@/lib/dates";
+import { addDays, daysBetween, isoWeekday, todayIn, type IsoDate } from "@/lib/dates";
 import { getEnv } from "@/lib/env";
 import { conflict } from "@/lib/errors";
 import { isValidGstin } from "@/lib/gst-states";
@@ -77,7 +77,7 @@ import { queueDocumentEmail } from "@/server/documents/email";
 import { emitEvent } from "@/server/events/emit";
 import { issuePlatformInvoice, issuePlatformNote, platformInvoicingStatus, type FeeInput } from "@/server/platform-invoices/service";
 import { AUDIT_ACTIONS, recordAudit } from "@/server/services/audit";
-import { commissionOn } from "@/server/services/finance";
+import { commissionOn, moneyHeldForOrders } from "@/server/services/finance";
 import { financialYearOf } from "@/server/services/invoices";
 import { isServiceEarning, payoutDeductionsOn } from "@/server/tax/payout-deductions";
 import { getRule } from "@/server/services/settings";
@@ -103,6 +103,23 @@ export function cycleWindowFor(today: IsoDate, anchor: IsoDate, cycleDays: numbe
   const current = Math.floor(elapsed / cycleDays);
   const start = addDays(anchor, (current - 1) * cycleDays);
   return { start, end: addDays(start, cycleDays) };
+}
+
+/**
+ * Fixed payout weekdays (rule payouts.payoutDays, ISO 1 = Monday): the cycle that ends on the latest
+ * payout day up to `today` and starts on the payout day before it. Monday + Thursday gives 3 and 4 days.
+ */
+export function weekdayWindowFor(today: IsoDate, payoutDays: number[]): { start: IsoDate; end: IsoDate } | null {
+  if (!payoutDays.length) return null;
+  const latest = (from: IsoDate) => {
+    for (let back = 0; back < 7; back += 1) {
+      const day = addDays(from, -back);
+      if (payoutDays.includes(isoWeekday(day))) return day;
+    }
+    return from;
+  };
+  const end = latest(today);
+  return { start: latest(addDays(end, -1)), end };
 }
 
 export const periodLabel = (cycle: Pick<PayoutCycle, "cycleStart" | "cycleEnd">) => `${cycle.cycleStart} to ${addDays(cycle.cycleEnd, -1)}`;
@@ -160,7 +177,7 @@ export async function closePayoutCycle(options: { today?: IsoDate; actor: System
   const rule = await getRule("payouts");
   if (!rule.enabled) throw conflict("Automated payouts are off (rule payouts.enabled). The weekly settlement is in use.");
   const today = options.today ?? todayIn(getEnv().APP_TIMEZONE);
-  const window = cycleWindowFor(today, rule.anchorDate, rule.cycleDays);
+  const window = rule.payoutDays.length ? weekdayWindowFor(today, rule.payoutDays) : cycleWindowFor(today, rule.anchorDate, rule.cycleDays);
   if (!window) return null;
   const existing = await loadCycle(window.start);
   if (existing) return { ...existing, created: false };
@@ -182,7 +199,7 @@ export async function closePayoutCycle(options: { today?: IsoDate; actor: System
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('gokesari-payout-cycle-close'))`);
     const [cycle] = await tx
       .insert(payoutCycles)
-      .values({ cycleStart: window.start, cycleEnd: window.end, cycleDays: rule.cycleDays, closedBy: actor.id })
+      .values({ cycleStart: window.start, cycleEnd: window.end, cycleDays: daysBetween(window.start, window.end), closedBy: actor.id })
       .onConflictDoNothing()
       .returning();
     if (!cycle) return null; // closed concurrently
@@ -195,7 +212,7 @@ export async function closePayoutCycle(options: { today?: IsoDate; actor: System
     const endTs = startOf(window.end);
 
     /* ---------------------------------------------------- what is owed */
-    const orderRows = await tx
+    let orderRows = await tx
       .select({ f: orderFinancials, orderNumber: orders.orderNumber })
       .from(orderFinancials)
       .innerJoin(orders, eq(orders.id, orderFinancials.orderId))
@@ -209,7 +226,7 @@ export async function closePayoutCycle(options: { today?: IsoDate; actor: System
         ),
       )
       .for("update", { of: orderFinancials });
-    const adjustments = await tx
+    let adjustments = await tx
       .select()
       .from(financialAdjustments)
       .where(
@@ -246,6 +263,21 @@ export async function closePayoutCycle(options: { today?: IsoDate; actor: System
               ),
             )
         : [];
+
+    // docs/shop-payout-mon-thu-2026-12: an order whose money does not match waits (unsettled, so a later cycle
+    // takes it once it does), together with its refunds and cash adjustments, so nothing is netted against it.
+    if (rule.matchReceived && orderRows.length) {
+      const money = await moneyHeldForOrders(orderRows.map((r) => r.f.orderId), tx);
+      const held = new Set<string>();
+      for (const { f, orderNumber } of orderRows) {
+        const m = money.get(f.orderId);
+        if (m && m.expectedPaise === m.receivedPaise) continue;
+        held.add(f.orderId);
+        warnings.push(`Order ${orderNumber} not paid: the order holds ${formatPaise(m?.expectedPaise ?? 0)} but ${formatPaise(m?.receivedPaise ?? 0)} was received. Check it under Finance → Reconciliation.`);
+      }
+      orderRows = orderRows.filter((r) => !held.has(r.f.orderId));
+      adjustments = adjustments.filter((a) => !a.orderId || !held.has(a.orderId));
+    }
 
     const orderIds = orderRows.map((r) => r.f.orderId);
     const invoices = orderIds.length

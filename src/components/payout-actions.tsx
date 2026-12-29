@@ -55,7 +55,22 @@ export function CloseCycleButton() {
   );
 }
 
-export function BatchButtons({ batchId, status, provider, canApprove, canManage }: { batchId: string; status: string; provider: string | null; canApprove: boolean; canManage: boolean }) {
+export function BatchButtons({
+  batchId,
+  status,
+  provider,
+  canApprove,
+  canManage,
+  needsCheck = false,
+}: {
+  batchId: string;
+  status: string;
+  provider: string | null;
+  canApprove: boolean;
+  canManage: boolean;
+  /** A job-drafted batch nobody has checked yet (maker-checker). */
+  needsCheck?: boolean;
+}) {
   const { busy, error, notice, send, setError, setNotice, setBusy, router } = useAction();
   const [note, setNote] = useState("");
   const url = `/api/admin/payouts/batches/${batchId}`;
@@ -89,7 +104,12 @@ export function BatchButtons({ batchId, status, provider, canApprove, canManage 
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2">
-        {status === "DRAFT" && canApprove ? (
+        {status === "DRAFT" && canApprove && needsCheck ? (
+          <Button size="md" disabled={busy} onClick={() => send(url, "PATCH", { action: "check" }, "Checked. Another administrator approves it.")}>
+            Mark as checked
+          </Button>
+        ) : null}
+        {status === "DRAFT" && canApprove && !needsCheck ? (
           <Button size="md" disabled={busy} onClick={() => send(url, "PATCH", { action: "approve" }, "Approved.")}>
             Approve
           </Button>
@@ -113,6 +133,67 @@ export function BatchButtons({ batchId, status, provider, canApprove, canManage 
           </>
         ) : null}
       </div>
+      <Messages error={error} notice={notice} />
+    </div>
+  );
+}
+
+interface ResultPreview {
+  results: { row: number; reference: string; outcome: "PAID" | "REJECTED"; utr?: string; reason?: string }[];
+  problems: { row: number; message: string }[];
+  applied: number;
+}
+
+/** SBI's result file: shown first, recorded only on the second button. */
+export function BankResultUpload({ batchId }: { batchId: string }) {
+  const { busy, error, notice, setError, setNotice, setBusy, router } = useAction();
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<ResultPreview | null>(null);
+
+  async function upload(apply: boolean) {
+    if (!file) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const form = new FormData();
+      form.set("file", file);
+      if (apply) form.set("apply", "1");
+      const response = await fetch(`/api/admin/payouts/batches/${batchId}/result`, { method: "POST", body: form });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(payload?.error?.message ?? "The file could not be read.");
+      const result = payload as ResultPreview;
+      setPreview(result);
+      if (apply) {
+        setNotice(`Recorded ${result.applied} payment(s).`);
+        router.refresh();
+      }
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "The file could not be read.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-3">
+      <Field label="SBI result file (.xlsx, .csv or .txt)">
+        <input type="file" accept=".xlsx,.csv,.txt" className={inputClass} onChange={(e) => { setFile(e.target.files?.[0] ?? null); setPreview(null); }} />
+      </Field>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Button size="sm" variant="secondary" disabled={busy || !file} onClick={() => upload(false)}>Show what it says</Button>
+        <Button size="sm" disabled={busy || !preview?.results.length || preview.applied > 0} onClick={() => upload(true)}>Record these</Button>
+      </div>
+      {preview ? (
+        <ul className="mt-2 text-xs text-ink-700">
+          {preview.results.map((r) => (
+            <li key={r.row}>{r.reference}: {r.outcome === "PAID" ? `paid, UTR ${r.utr}` : `not paid — ${r.reason}`}</li>
+          ))}
+          {preview.problems.map((p) => (
+            <li key={`p${p.row}`} className="text-amber-800">Row {p.row}: {p.message}</li>
+          ))}
+        </ul>
+      ) : null}
       <Messages error={error} notice={notice} />
     </div>
   );

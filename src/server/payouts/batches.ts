@@ -19,7 +19,7 @@ import { createHash } from "node:crypto";
 
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 
-import { conflict, forbidden, notFound, validationFailed } from "@/lib/errors";
+import { AppError, conflict, forbidden, notFound, validationFailed } from "@/lib/errors";
 import { formatPaise } from "@/lib/money";
 import { decryptSecret } from "@/lib/pan-crypto";
 import { db, type DbClient } from "@/server/db";
@@ -36,6 +36,7 @@ import {
   type PayoutItem,
   type UserRole,
 } from "@/server/db/schema";
+import { readBankResult, renderPaymentFile, type BankLine, type BankResult } from "@/server/dealers/bank-file";
 import { queueDocumentEmail } from "@/server/documents/email";
 import { emitEvent } from "@/server/events/emit";
 import { AUDIT_ACTIONS, recordAudit } from "@/server/services/audit";
@@ -48,6 +49,7 @@ import { getPayoutProvider } from "./providers";
 import { buildSandboxWebhook } from "./providers/sandbox";
 import { PayoutProviderError, type PayoutProvider, type PayoutWebhookEvent } from "./types";
 import { queuePosting, shopPayoutPosting } from "@/server/rbac-accounting/auto-post";
+import { readSheet, sheetTypeOf } from "@/server/integrations/tabular";
 
 interface Actor {
   id: string;
@@ -80,6 +82,33 @@ async function logEvent(
 
 /* ----------------------------------------------------------- batch steps */
 
+/**
+ * The first of the two people on a batch the payout job drafted (makerChecker): one administrator checks it,
+ * a different one approves it. The first check stands; a second click changes nothing.
+ */
+export async function checkPayoutBatch(batchId: string, actor: Actor): Promise<PayoutBatch> {
+  return db.transaction(async (tx) => {
+    const batch = await lockBatch(batchId, tx);
+    if (batch.status !== "DRAFT") throw conflict(`A ${batch.status.toLowerCase()} batch cannot be checked.`);
+    if (await checkerOf(batchId, tx)) return batch;
+    await logEvent(tx, { batchId, type: "BATCH_CHECKED", actorId: actor.id, eventId: `batch-checked:${batchId}` });
+    await recordAudit(
+      { actorId: actor.id, actorRole: actor.role, action: AUDIT_ACTIONS.PAYOUT_BATCH_STATUS_CHANGED, entityType: "payout_batch", entityId: batchId, newValue: { checked: true } },
+      tx,
+    );
+    return batch;
+  });
+}
+
+/** The administrator who checked this batch, or null. */
+export async function checkerOf(batchId: string, client: DbClient = db): Promise<string | null> {
+  const [event] = await client
+    .select({ actorId: payoutEvents.actorId })
+    .from(payoutEvents)
+    .where(and(eq(payoutEvents.batchId, batchId), eq(payoutEvents.type, "BATCH_CHECKED")));
+  return event?.actorId ?? null;
+}
+
 /** Maker-checker: with payouts.makerChecker on, the batch's creator cannot approve it. */
 export async function approvePayoutBatch(batchId: string, actor: Actor): Promise<PayoutBatch> {
   const rule = await getRule("payouts");
@@ -88,6 +117,11 @@ export async function approvePayoutBatch(batchId: string, actor: Actor): Promise
     if (batch.status !== "DRAFT") throw conflict(`A ${batch.status.toLowerCase()} batch cannot be approved.`);
     if (rule.makerChecker && batch.createdBy === actor.id) {
       throw forbidden("Maker-checker: the person who created this batch cannot approve it. Ask another administrator.");
+    }
+    if (rule.makerChecker && !batch.createdBy) {
+      const checker = await checkerOf(batchId, tx);
+      if (!checker) throw conflict("This batch was drafted by the payout job: one administrator checks it first, then another approves it.");
+      if (checker === actor.id) throw forbidden("Maker-checker: you checked this batch, so another administrator must approve it.");
     }
     const [updated] = await tx
       .update(payoutBatches)
@@ -726,8 +760,16 @@ const csvCell = (value: string | number) => {
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
 
-export async function exportBankFile(batchId: string, actor: Actor, now: Date = new Date()): Promise<{ csv: string; filename: string; rows: number; skipped: { itemId: string; shopName: string; reason: string }[] }> {
+/** Our reference for one payment in an SBI file, read back from the result file. */
+export const payoutReference = (itemId: string) => `GKS${itemId.replace(/-/g, "").slice(0, 12).toUpperCase()}`;
+
+export async function exportBankFile(
+  batchId: string,
+  actor: Actor,
+  now: Date = new Date(),
+): Promise<{ csv: string; body: string | Buffer; contentType: string; filename: string; rows: number; skipped: { itemId: string; shopName: string; reason: string }[] }> {
   const rule = await getRule("payouts");
+  const sbi = rule.fileLayout === "SBI" ? await getRule("dealerBankRun") : null;
   return db.transaction(async (tx) => {
     const batch = await lockBatch(batchId, tx);
     if (batch.status !== "APPROVED" && !(batch.status === "PROCESSING" && batch.provider === "BANK_FILE")) {
@@ -744,6 +786,7 @@ export async function exportBankFile(batchId: string, actor: Actor, now: Date = 
     const valueDate = `${ist.slice(8, 10)}/${ist.slice(5, 7)}/${ist.slice(0, 4)}`;
     const rows: string[][] = [];
     const skipped: { itemId: string; shopName: string; reason: string }[] = [];
+    const lines: BankLine[] = [];
     for (const { item, shopName } of items) {
       const account = await verifiedAccount(item.shopId, tx);
       if (!account) {
@@ -756,6 +799,7 @@ export async function exportBankFile(batchId: string, actor: Actor, now: Date = 
         continue;
       }
       const b = beneficiaryOf(account);
+      lines.push({ name: b.name, accountNumber: b.accountNumber ?? "", ifsc: b.ifsc ?? "", amountPaise: item.amountPaise, reference: payoutReference(item.id), narration: "GoKesari payout" });
       rows.push([
         String(rows.length + 1),
         railFor(item.amountPaise, account.method, rule),
@@ -777,7 +821,9 @@ export async function exportBankFile(batchId: string, actor: Actor, now: Date = 
       }
     }
     const csv = [BANK_FILE_COLUMNS.join(","), ...rows.map((r) => r.map(csvCell).join(","))].join("\n") + "\n";
-    const checksum = createHash("sha256").update(csv).digest("hex");
+    const file = sbi ? await renderPaymentFile(lines, { ...sbi, debitAccountNumber: rule.debitAccountNumber || sbi.debitAccountNumber }, ist) : null;
+    const body = file?.body ?? csv;
+    const checksum = createHash("sha256").update(body).digest("hex");
     await tx
       .update(payoutBatches)
       .set({ status: "PROCESSING", provider: "BANK_FILE", processingAt: batch.processingAt ?? new Date(), fileExportedAt: new Date(), fileChecksum: checksum, updatedAt: new Date() })
@@ -787,11 +833,48 @@ export async function exportBankFile(batchId: string, actor: Actor, now: Date = 
       { actorId: actor.id, actorRole: actor.role, action: AUDIT_ACTIONS.PAYOUT_BANK_FILE_EXPORTED, entityType: "payout_batch", entityId: batchId, newValue: { rows: rows.length, skipped: skipped.length, checksum } },
       tx,
     );
-    return { csv, filename: `gokesari-payouts-${ist}-${batchId.slice(0, 8)}.csv`, rows: rows.length, skipped };
+    return {
+      csv,
+      body,
+      contentType: file?.contentType ?? "text/csv; charset=utf-8",
+      filename: `gokesari-payouts-${ist}-${batchId.slice(0, 8)}.${file?.extension ?? "csv"}`,
+      rows: lines.length,
+      skipped,
+    };
   });
 }
 
 const UTR_RE = /^[A-Z0-9]{6,22}$/;
+
+/** SBI's result file for a batch's bank file. `apply` false: only says what would be recorded. */
+export async function importPayoutResult(batchId: string, input: { file: Buffer; filename: string; apply: boolean }, actor: Actor): Promise<BankResult & { applied: number }> {
+  if (input.file.length > 5_000_000) throw validationFailed("The file is larger than 5 MB.");
+  const sheet = await readSheet(input.file, sheetTypeOf(input.filename, input.file), 5000);
+  const open = await db
+    .select({ item: payoutItems, account: bankAccounts })
+    .from(payoutItems)
+    .leftJoin(bankAccounts, eq(bankAccounts.id, payoutItems.bankAccountId))
+    .where(and(eq(payoutItems.batchId, batchId), eq(payoutItems.status, "PROCESSING"), eq(payoutItems.provider, "BANK_FILE")));
+  if (!open.length) throw conflict("No payment of this batch is waiting at the bank: download the bank file first.");
+  const byRef = new Map(open.map(({ item }) => [payoutReference(item.id), item.id]));
+  const result = readBankResult(
+    sheet,
+    open.map(({ item, account }) => ({ reference: payoutReference(item.id), accountNumber: account ? (beneficiaryOf(account).accountNumber ?? "") : "", amountPaise: item.amountPaise })),
+  );
+  if (!input.apply) return { ...result, applied: 0 };
+  let applied = 0;
+  for (const r of result.results) {
+    try {
+      if (r.outcome === "PAID") await markPayoutItemPaid(byRef.get(r.reference)!, r.utr, actor);
+      else await markPayoutItemFailed(byRef.get(r.reference)!, r.reason, actor);
+      applied += 1;
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      result.problems.push({ row: r.row, message: `${r.reference}: ${error.message}` });
+    }
+  }
+  return { ...result, applied };
+}
 
 /** Finance records a payment made outside the system (bank file, or by hand) with its UTR. */
 export async function markPayoutItemPaid(itemId: string, utrInput: string, actor: Actor): Promise<PayoutItem> {

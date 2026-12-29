@@ -2,15 +2,16 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { SectionTabs } from "@/components/board/section-tabs";
-import { BatchButtons, CloseCycleButton, ItemActions } from "@/components/payout-actions";
+import { BankResultUpload, BatchButtons, CloseCycleButton, ItemActions } from "@/components/payout-actions";
 import { Alert, Card, EmptyState, Money, PageHeader, Section, StatusBadge } from "@/components/ui";
 import { addDays } from "@/lib/dates";
 import { getCurrentUser } from "@/server/authz/guards";
 import { can, PERMISSIONS } from "@/server/authz/permissions";
-import { listPayoutBatches, listPayoutCycles, listPayoutItems } from "@/server/payouts/batches";
+import { checkerOf, listPayoutBatches, listPayoutCycles, listPayoutItems } from "@/server/payouts/batches";
 import { HOLD_REASONS } from "@/server/payouts/cycle";
 import { getPayoutProvider } from "@/server/payouts/providers";
 import { LINE_LABELS } from "@/server/payouts/statements";
+import { listDeliveryFeeReturns } from "@/server/services/delivery-fee-return";
 import { getRule } from "@/server/services/settings";
 
 export const metadata = { title: "Payouts" };
@@ -34,7 +35,16 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
   const [rule, cycles, batches] = await Promise.all([getRule("payouts"), listPayoutCycles(20), listPayoutBatches(20)]);
   const current = batches.find((b) => b.batch.id === params.batch) ?? batches[0];
   const items = current ? await listPayoutItems({ batchId: current.batch.id }) : [];
+  const jobDraft = Boolean(current && current.batch.status === "DRAFT" && !current.batch.createdBy && rule.makerChecker);
+  const checker = current && jobDraft ? await checkerOf(current.batch.id) : null;
+  const days = rule.payoutDays.map((d) => ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][d - 1]).join(" and ");
   const provider = rule.provider === "BANK_FILE" ? null : getPayoutProvider(rule.provider);
+  const returns = await listDeliveryFeeReturns();
+  const returnedBy = (key: (r: (typeof returns)[number]) => string) => {
+    const totals = new Map<string, number>();
+    for (const r of returns) totals.set(key(r), (totals.get(key(r)) ?? 0) + r.amountPaise);
+    return [...totals].sort((a, b) => b[1] - a[1]);
+  };
   const open = batches.filter((b) => ["DRAFT", "APPROVED", "PROCESSING"].includes(b.batch.status));
   const toPay = open.reduce((s, b) => s + b.batch.totalPaise, 0);
   const failed = items.filter((i) => i.item.status === "FAILED").length;
@@ -43,7 +53,7 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
     <div className="mx-auto max-w-5xl">
       <PageHeader
         title="Payouts"
-        description={`Shops are paid every ${rule.cycleDays} days (from ${rule.anchorDate}), after a ${rule.holdDays}-day hold, to verified bank accounts only. Provider: ${rule.provider === "BANK_FILE" ? "bank file + mark paid with UTR" : rule.provider}.`}
+        description={`Shops are paid ${days ? `every ${days}` : `every ${rule.cycleDays} days (from ${rule.anchorDate})`}, after a ${rule.holdDays}-day hold, to verified bank accounts only. Provider: ${rule.provider === "BANK_FILE" ? "bank file + mark paid with UTR" : rule.provider}.`}
         action={canManage && rule.enabled ? <CloseCycleButton /> : undefined}
       />
       {!rule.enabled ? (
@@ -68,7 +78,7 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
         <Tile label="Failed in this batch" value={String(failed)} hint={failed ? "retry or mark by hand" : "none"} tone={failed ? "alert" : undefined} />
       </section>
 
-      <SectionTabs label="Payout sections" labels={["Batch", "Batches", "Cycles"]}>
+      <SectionTabs label="Payout sections" labels={["Batch", "Batches", "Cycles", "Delivery refunds"]}>
         <Section title={current ? `Batch for ${current.cycleStart} to ${addDays(current.cycleEnd, -1)}` : "Batch"}>
           {!current ? (
             <EmptyState title="No payout batch yet." description="A batch is drafted when a cycle closes." />
@@ -86,11 +96,13 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
                     <p className="mt-1 text-xs text-ink-500">
                       {current.batch.createdBy ? "Drafted by an administrator" : "Drafted by the payout-cycle job"}
                       {rule.makerChecker ? " · maker-checker on: the creator cannot approve" : ""}
+                      {jobDraft ? (checker ? (checker === user.id ? " · you checked it: another administrator approves" : " · checked, ready to approve") : " · waiting for the first administrator to check it") : ""}
                       {current.batch.approvedAt ? ` · approved ${current.batch.approvedAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}` : ""}
                     </p>
                   </div>
-                  <BatchButtons batchId={current.batch.id} status={current.batch.status} provider={current.batch.provider} canApprove={canApprove} canManage={canManage} />
+                  <BatchButtons batchId={current.batch.id} status={current.batch.status} provider={current.batch.provider} canApprove={canApprove && checker !== user.id} canManage={canManage} needsCheck={jobDraft && !checker} />
                 </div>
+                {canManage && current.batch.status === "PROCESSING" && current.batch.provider === "BANK_FILE" ? <BankResultUpload batchId={current.batch.id} /> : null}
               </Card>
               {items.length === 0 ? (
                 <EmptyState title="No shops in this batch." />
@@ -170,6 +182,39 @@ export default async function PayoutsPage({ searchParams }: { searchParams: Prom
                 </div>
               ))}
             </Card>
+          )}
+        </Section>
+
+        <Section title="Delivery refunds">
+          {returns.length === 0 ? (
+            <EmptyState title="No delivery fee has been returned." />
+          ) : (
+            <>
+              <div className="mb-4 grid gap-3 sm:grid-cols-2">
+                {([["By shop", returnedBy((r) => r.shopName)], ["By customer", returnedBy((r) => r.customerName + " · " + r.customerId.slice(0, 8))]] as const).map(([title, totals]) => (
+                  <Card key={title} className="p-3 text-sm">
+                    <p className="mb-1 text-xs text-ink-500">{title}</p>
+                    {totals.map(([name, paise]) => (
+                      <p key={name} className="flex justify-between gap-2"><span>{name}</span><Money paise={paise} /></p>
+                    ))}
+                  </Card>
+                ))}
+              </div>
+              <Card className="divide-y divide-cream-100" data-testid="delivery-refunds">
+                {returns.map((r) => (
+                  <div key={r.orderId} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+                    <span>
+                      {r.orderNumber}
+                      <span className="block text-xs text-ink-500">
+                        {r.shopName} → {r.customerName} · {r.returnedAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })} · {r.byShop ? "by the shop" : "automatic"} · {r.destination === "WALLET" ? "credited to wallet" : "sent to original payment method"}
+                      </span>
+                    </span>
+                    <Money paise={r.amountPaise} />
+                  </div>
+                ))}
+              </Card>
+              <p className="mt-2 text-xs text-ink-500">Latest 200 refunds; the totals cover these.</p>
+            </>
           )}
         </Section>
       </SectionTabs>

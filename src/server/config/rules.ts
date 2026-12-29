@@ -941,7 +941,7 @@ export const RULES = {
   },
   deliveryFees: {
     description:
-      "Delivery groups + platform fee (docs/delivery-groups-2026-12). When enabled, a NEW order's customer delivery fee is the flat fee of the shop's delivery group (Admin → Delivery groups; pickup 0) and every order carries the customer's platform fee: platformFeePaise flat (owner 23-Dec-2026, second brief: ₹5 to every customer; GoKesari revenue, never shared). platformFeeBp, when above 0, makes it the higher of the two (0 by default). The shop's platform charge is its commission (2% of the items, Admin → Commission), never shown to the customer. Delivery groups with a shop share (Admin → Delivery groups): below the small-order limit the customer pays the trip's actual cost; above it the shop pays the trip up to its % of the items (grocery 5%, food 15%) and the customer the rest. The customer's quote is locked for quoteLockMinutes. When the shop chooses GoKesari delivery it pays max(0, actual delivery cost − customer fee) from its settlement (online) or wallet (COD); a shop whose wallet cannot cover the share cannot choose it. Commission stays on item value only. Orders placed before this is enabled are never recalculated. recoverDeliveryGst: the GST GoKesari owes on the customer's delivery fee (feature flags billing_v2 and delivery_9_5; rate under Admin → Statutory, GST_S95_LOCAL_DELIVERY) is paid by the shop on top of its share; on a small order, where the customer pays the actual cost, it is added to the customer's price. Keep it off until the CA confirms. shopDailyEmail: every morning each shop owner with delivered orders the day before gets one e-mail (order, value, delivery collected / paid, platform charge, amount to receive); none on a day without orders. Off by default. refundOwnDelivery (owner, 23-Dec-2026): when the shop delivers the order itself, the delivery charges the customer paid (only those; not the platform fee) are refunded to the customer automatically at delivery and taken from the shop's payout; the cart says so next to the delivery charges. On by default.",
+      "Delivery groups + platform fee (docs/delivery-groups-2026-12). When enabled, a NEW order's customer delivery fee is the flat fee of the shop's delivery group (Admin → Delivery groups; pickup 0) and every order carries the customer's platform fee: platformFeePaise flat (owner 23-Dec-2026, second brief: ₹5 to every customer; GoKesari revenue, never shared). platformFeeBp, when above 0, makes it the higher of the two (0 by default). The shop's platform charge is its commission (2% of the items, Admin → Commission), never shown to the customer. Delivery groups with a shop share (Admin → Delivery groups): below the small-order limit the customer pays the trip's actual cost; above it the shop pays the trip up to its % of the items (grocery 5%, food 15%) and the customer the rest. The customer's quote is locked for quoteLockMinutes. When the shop chooses GoKesari delivery it pays max(0, actual delivery cost − customer fee) from its settlement (online) or wallet (COD); a shop whose wallet cannot cover the share cannot choose it. Commission stays on item value only. Orders placed before this is enabled are never recalculated. recoverDeliveryGst: the GST GoKesari owes on the customer's delivery fee (feature flags billing_v2 and delivery_9_5; rate under Admin → Statutory, GST_S95_LOCAL_DELIVERY) is paid by the shop on top of its share; on a small order, where the customer pays the actual cost, it is added to the customer's price. Keep it off until the CA confirms. shopDailyEmail: every morning each shop owner with delivered orders the day before gets one e-mail (order, value, delivery collected / paid, platform charge, amount to receive); none on a day without orders. Off by default. refundOwnDelivery (owner, 23-Dec-2026): when the shop delivers the order itself, the delivery charges the customer paid (only those; not the platform fee) are refunded to the customer automatically at delivery and taken from the shop's payout; the cart says so next to the delivery charges. On by default. returnToWallet: a delivery fee a shop returns is always credited to the customer's GoKesari wallet, also when the order was paid online (off: back the way it was paid).",
     schema: z.object({
       enabled: z.boolean(),
       platformFeePaise: int(0, 100_000),
@@ -950,8 +950,9 @@ export const RULES = {
       recoverDeliveryGst: z.boolean().default(false),
       shopDailyEmail: z.boolean().default(false),
       refundOwnDelivery: z.boolean().default(true),
+      returnToWallet: z.boolean().default(false),
     }),
-    defaults: { enabled: false, platformFeePaise: 500, platformFeeBp: 0, quoteLockMinutes: 15, recoverDeliveryGst: false, shopDailyEmail: false, refundOwnDelivery: true },
+    defaults: { enabled: false, platformFeePaise: 500, platformFeeBp: 0, quoteLockMinutes: 15, recoverDeliveryGst: false, shopDailyEmail: false, refundOwnDelivery: true, returnToWallet: false },
   },
   shopWallet: {
     description:
@@ -1279,10 +1280,11 @@ export const RULES = {
   },
   dealerBankRun: {
     description:
-      "Dealer commission paid from GoKesari's own SBI account by a payment file (owner, 20-Dec-2026; docs/dealer-sbi-payout-2026-12; Admin → Dealers → Commission → Pay through SBI). On: the month is closed on closeDay (the 1st) instead of the payout day; the payout day stays the day dealers are paid (the 5th). The commission report is e-mailed to notifyEmails after the close, with reminders from two days before the payout day until every payout is settled. An admin approves the payouts and makes the payment file; SBI's authoriser releases it at the bank; the bank's result file (or each UTR by hand) marks the payouts paid. Use it with dealerAutoPayout off. fileFormat / delimiter / headerRow / columns: the layout SBI gives for its file upload — fields srNo, payeeName, accountNumber, ifsc, amount, paymentType, payDate, debitAccount, reference, narration, blank, each with its heading. sameBankType / otherBankType: what paymentType prints for an SBI account and for any other bank. separateSbiFile: SBI accounts and other banks in two files.",
+      "Dealer commission paid from GoKesari's own SBI account by a payment file (owner, 20-Dec-2026; docs/dealer-sbi-payout-2026-12; Admin → Dealers → Commission → Pay through SBI). On: the month is closed on closeDay (the 1st) instead of the payout day; the payout day stays the day dealers are paid (the 5th). The commission report is e-mailed to notifyEmails after the close, with reminders from two days before the payout day until every payout is settled. An admin approves the payouts and makes the payment file; SBI's authoriser releases it at the bank; the bank's result file (or each UTR by hand) marks the payouts paid. Use it with dealerAutoPayout off. fileFormat / delimiter / headerRow / columns: the layout SBI gives for its file upload — fields srNo, payeeName, accountNumber, ifsc, amount, paymentType, payDate, debitAccount, reference, narration, blank, each with its heading. sameBankType / otherBankType: what paymentType prints for an SBI account and for any other bank. separateSbiFile: SBI accounts and other banks in two files. secondApprover: the administrator who approved a payout cannot be the one who puts it in the payment file.",
     schema: z.object({
       enabled: z.boolean(),
       closeDay: int(1, 28),
+      secondApprover: z.boolean(),
       notifyEmails: z.array(z.string().email()).max(10),
       debitAccountNumber: z.string().trim().regex(/^\d{0,20}$/),
       fileFormat: z.enum(["XLSX", "CSV", "TXT"]),
@@ -1299,6 +1301,7 @@ export const RULES = {
     defaults: {
       enabled: false,
       closeDay: 1,
+      secondApprover: true,
       notifyEmails: ["ceo@gokesari.com"],
       debitAccountNumber: "",
       fileFormat: "XLSX",
@@ -2246,13 +2249,16 @@ export const RULES = {
   },
   payouts: {
     description:
-      "F10.2.4 automated shop payouts. Off (default): the weekly settlement batches under Admin → Finance are used, unchanged. On: every cycleDays days counted from anchorDate (YYYY-MM-DD, IST) the payout-cycle job closes the cycle — delivered orders held at least holdDays, pending refunds and adjustments, minus commission, GST on GoKesari's fees (when platformInvoicing is on), TCS and TDS (Admin → Statutory) — and drafts one payout batch (one item per shop). With makerChecker on, the person who created a batch cannot approve it. provider: BANK_FILE (download a bank bulk-upload file and mark each payment paid with its UTR), SANDBOX (simulated transfers and webhooks — never on gokesari.com), RAZORPAYX or CASHFREE (need their keys). Only shops with a verified bank account are paid; others, and amounts below minPayoutPaise, are held and carried into the next cycle. Failed transfers are retried retryMaxAttempts times, retryBackoffMinutes × attempt apart. transferMode is the bank rail (RTGS is used automatically from rtgsFromPaise). walletTopUpTargetPaise > 0: a shop whose prepaid wallet is below this is topped up from its payout. debitAccountNumber is GoKesari's account printed in the bank file.",
+      "F10.2.4 automated shop payouts. Off (default): the weekly settlement batches under Admin → Finance are used, unchanged. On: every cycleDays days counted from anchorDate (YYYY-MM-DD, IST) the payout-cycle job closes the cycle — delivered orders held at least holdDays, pending refunds and adjustments, minus commission, GST on GoKesari's fees (when platformInvoicing is on), TCS and TDS (Admin → Statutory) — and drafts one payout batch (one item per shop). With makerChecker on, the person who created a batch cannot approve it. provider: BANK_FILE (download a bank bulk-upload file and mark each payment paid with its UTR), SANDBOX (simulated transfers and webhooks — never on gokesari.com), RAZORPAYX or CASHFREE (need their keys). Only shops with a verified bank account are paid; others, and amounts below minPayoutPaise, are held and carried into the next cycle. Failed transfers are retried retryMaxAttempts times, retryBackoffMinutes × attempt apart. transferMode is the bank rail (RTGS is used automatically from rtgsFromPaise). walletTopUpTargetPaise > 0: a shop whose prepaid wallet is below this is topped up from its payout. debitAccountNumber is GoKesari's account printed in the bank file. payoutDays (docs/shop-payout-mon-thu-2026-12): weekdays shops are paid, 1 = Monday … 7 = Sunday, e.g. [1, 4] for Monday and Thursday; empty: every cycleDays days. matchReceived: an order is paid only when the money held for it (wallet, cash collected, online payment less refunds) equals what the order holds; otherwise it waits and the cycle lists it. fileLayout SBI: the bank file uses the layout of rule dealerBankRun (SBI's own template), and SBI's result file can be uploaded on the batch. With makerChecker on, a batch drafted by the job needs one administrator to check it and a different one to approve it.",
     schema: z.object({
       enabled: z.boolean(),
       cycleDays: int(1, 31),
       anchorDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD."),
       holdDays: int(0, 60),
       makerChecker: z.boolean(),
+      payoutDays: z.array(int(1, 7)).max(7),
+      matchReceived: z.boolean(),
+      fileLayout: z.enum(["GENERIC", "SBI"]),
       retryMaxAttempts: int(1, 10),
       retryBackoffMinutes: int(1, 1440),
       minPayoutPaise: int(0, 10_000_000),
@@ -2271,6 +2277,9 @@ export const RULES = {
       anchorDate: "2026-10-17",
       holdDays: 2,
       makerChecker: true,
+      payoutDays: [],
+      matchReceived: true,
+      fileLayout: "GENERIC",
       retryMaxAttempts: 3,
       retryBackoffMinutes: 30,
       minPayoutPaise: 100,

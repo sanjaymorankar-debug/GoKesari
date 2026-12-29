@@ -12,17 +12,18 @@
  * Once per order, the full fee, only after delivery and only for the shop's own delivery. The idempotency key of the
  * adjustment is the record (no extra column): `delivery-fee-return:<orderId>`.
  */
-import { eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, like } from "drizzle-orm";
 
 import { conflict, notFound } from "@/lib/errors";
 import { formatPaise } from "@/lib/money";
 import { db, type DbClient } from "@/server/db";
-import { financialAdjustments, orderDeliveryFees, orders, type UserRole } from "@/server/db/schema";
+import { financialAdjustments, orderDeliveryFees, orders, shops, users, type UserRole } from "@/server/db/schema";
 import { NOTIFICATION_TYPES } from "@/server/notifications/types";
 
 import { AUDIT_ACTIONS, recordAudit } from "./audit";
 import { postLedger } from "./finance";
 import { notify } from "./notifications";
+import { getRule } from "./settings";
 import { applyWalletMutation } from "./wallet";
 
 export const deliveryFeeReturnKey = (orderId: string) => `delivery-fee-return:${orderId}`;
@@ -95,6 +96,54 @@ export async function returnedDeliveryFees(orderIds: string[]): Promise<Map<stri
   return new Map(rows.filter((r) => r.orderId).map((r) => [r.orderId!, r.refund]));
 }
 
+export interface DeliveryFeeReturnRecord {
+  orderId: string;
+  orderNumber: string;
+  shopId: string;
+  shopName: string;
+  customerId: string;
+  customerName: string;
+  amountPaise: number;
+  returnedAt: Date;
+  /** WALLET: credited to the customer's wallet (walletTransactionId). ORIGINAL: sent back the way it was paid. */
+  destination: "WALLET" | "ORIGINAL";
+  walletTransactionId: string | null;
+  /** True when the shop pressed the button; false when it was refunded automatically at delivery. */
+  byShop: boolean;
+}
+
+/** Every delivery fee returned, newest first, with the wallet entry it went to. */
+export async function listDeliveryFeeReturns(options: { shopId?: string; customerId?: string; limit?: number } = {}): Promise<DeliveryFeeReturnRecord[]> {
+  const rows = await db
+    .select({ a: financialAdjustments, orderNumber: orders.orderNumber, customerId: orders.userId, customerName: users.name, shopName: shops.name })
+    .from(financialAdjustments)
+    .innerJoin(orders, eq(orders.id, financialAdjustments.orderId))
+    .innerJoin(shops, eq(shops.id, orders.shopId))
+    .innerJoin(users, eq(users.id, orders.userId))
+    .where(
+      and(
+        like(financialAdjustments.idempotencyKey, `${deliveryFeeReturnKey("")}%`),
+        options.shopId ? eq(orders.shopId, options.shopId) : undefined,
+        options.customerId ? eq(orders.userId, options.customerId) : undefined,
+      ),
+    )
+    .orderBy(desc(financialAdjustments.createdAt))
+    .limit(options.limit ?? 200);
+  return rows.map(({ a, orderNumber, customerId, customerName, shopName }) => ({
+    orderId: a.orderId!,
+    orderNumber,
+    shopId: a.shopId!,
+    shopName,
+    customerId,
+    customerName: customerName ?? `Customer ${customerId.slice(0, 8)}`,
+    amountPaise: a.customerRefundPaise,
+    returnedAt: a.createdAt,
+    destination: a.walletTransactionId ? "WALLET" : "ORIGINAL",
+    walletTransactionId: a.walletTransactionId,
+    byShop: a.createdBy != null,
+  }));
+}
+
 const REFUSALS: Record<Exclude<ReturnableReason, "OK" | "ALREADY_RETURNED">, string> = {
   NO_FEE_ROW: "This order has no delivery fee to return.",
   NOT_DELIVERED: "The delivery fee can be returned once the order is delivered.",
@@ -130,7 +179,9 @@ export async function refundDeliveryFeeInTx(
   let walletTransactionId: string | null = null;
   let reference: string;
   let toWallet = true;
-  if (order.paymentMethod === "COD") {
+  // Rule deliveryFees.returnToWallet: an online order's fee goes to the wallet too, not back through the gateway.
+  // A wallet order already goes to the wallet (below, keeping its promotional / paid split).
+  if (order.paymentMethod === "COD" || (order.paymentMethod === "ONLINE" && order.paidAt != null && (await getRule("deliveryFees")).returnToWallet)) {
     const credit = await applyWalletMutation(
       { userId: order.userId, amountPaise, type: "REFUND", idempotencyKey: `refund:order:${order.id}:delivery-fee-return`, description, orderId: order.id, createdBy, promotionalAmountPaise: 0 },
       tx,

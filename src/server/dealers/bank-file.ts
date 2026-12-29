@@ -13,6 +13,7 @@ export interface BankLine {
   ifsc: string;
   amountPaise: number;
   reference: string;
+  narration?: string;
 }
 
 export const isSbi = (ifsc: string) => ifsc.trim().toUpperCase().startsWith("SBIN");
@@ -53,7 +54,7 @@ export async function renderPaymentFile(lines: BankLine[], rule: BankRunRule, pa
       case "reference":
         return l.reference;
       case "narration":
-        return "GoKesari commission";
+        return l.narration ?? "GoKesari commission";
       case "blank":
         return "";
     }
@@ -90,7 +91,8 @@ const UTR_HEADINGS = ["utr", "utrno", "utrnumber", "utrreferenceno", "utrrefno",
 const STATUS_HEADINGS = ["status", "transactionstatus", "txnstatus", "paymentstatus", "result", "transactionresult"];
 const AMOUNT_HEADINGS = ["amount", "transactionamount", "txnamount", "paymentamount", "amountinr", "amountrs"];
 const REASON_HEADINGS = ["reason", "failurereason", "rejectionreason", "rejectreason", "returnreason", "remarks", "errordescription", "statusdescription"];
-const OUR_REF = /GKC\d{8}(?!\d)/i;
+// Dealer files print GKC + 8 digits, shop payout files GKS + 12 hex characters.
+const OUR_REF = /GKC\d{8}(?!\d)|GKS[0-9A-F]{12}(?![0-9A-F])/i;
 const UTR_SHAPE = /^[A-Z]{4}[A-Z0-9]\d{10,17}$/;
 
 /** Failure and waiting words are looked for first: "Unsuccessful" is not a success, "Under process" is not processed. */

@@ -36,7 +36,7 @@ beforeEach(async () => {
   mails.length = 0;
   admin = { id: (await createUser({ role: "ADMIN" })).id, role: "ADMIN" };
   await setFeatureFlag("dealer_programme_enabled", { enabled: true, districtCodes: null }, "on (test)", admin);
-  await setRule("dealerBankRun", { enabled: true }, admin);
+  await setRule("dealerBankRun", { enabled: true, secondApprover: false }, admin);
 });
 
 async function dealer(over: Partial<typeof dealers.$inferInsert> = {}) {
@@ -73,7 +73,7 @@ describe("the calendar", () => {
     await earn(d.id, 50_000);
     await setRule("dealerBankRun", { enabled: false }, admin);
     expect(await runMonthlyDealerPayout(at("2027-01-01"))).toEqual({ skipped: "before day 5" });
-    await setRule("dealerBankRun", { enabled: true }, admin);
+    await setRule("dealerBankRun", { enabled: true, secondApprover: false }, admin);
     expect(await runMonthlyDealerPayout(at("2027-01-01"))).toMatchObject({ month: "2026-12", payouts: [{ totalPaise: 50_000 }] });
     expect(await runMonthlyDealerPayout(at("2027-01-05"))).toEqual({ skipped: "2026-12 already closed" });
   });
@@ -211,5 +211,18 @@ describe("the bank's answer", () => {
     const view = await bankRunView(at("2027-01-01"));
     expect(view.runs.map((r) => r.status)).toEqual(["WITH_BANK", "CANCELLED"]);
     expect(view.runs[0].items[0].newBeneficiary).toBe(true);
+  });
+});
+
+describe("two administrators", () => {
+  it("the one who approved a payout cannot put it in the payment file", async () => {
+    await setRule("dealerBankRun", { enabled: true, secondApprover: true }, admin);
+    const d = await dealer();
+    await earn(d.id, 50_000);
+    await closeCommissionMonth("2026-12", null, at("2027-01-01"));
+    await approveAllDrafts(admin);
+    await expect(createBankRun(admin)).rejects.toThrow(/another administrator/);
+    const other = { id: (await createUser({ role: "ADMIN" })).id, role: "ADMIN" as const };
+    expect((await createBankRun(other)).run.itemCount).toBe(1);
   });
 });
