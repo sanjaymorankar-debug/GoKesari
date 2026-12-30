@@ -2,13 +2,15 @@
  * docs/ux-audit-2026-11: shop visibility threshold (A1), out-of-stock listings (A2),
  * "Notify me", the stock switch on add paths and the owner's "mark in stock" + undo (B).
  */
+import { randomUUID } from "node:crypto";
+
 import { and, eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/server/auth", () => ({ auth: async () => null, handlers: {}, signIn: async () => {}, signOut: async () => {} }));
 
 import { db } from "@/server/db";
-import { notifications, notifyRequests, platformSettings, shopProducts } from "@/server/db/schema";
+import { notifications, notifyRequests, platformSettings, shopProducts, shops } from "@/server/db/schema";
 import { RULES, type RuleValue } from "@/server/config/rules";
 import { listStorefrontCategories, listStorefrontProducts } from "@/server/services/catalogue";
 import { clearRuleCache } from "@/server/services/settings";
@@ -92,6 +94,27 @@ describe("ux-audit 2026-11", () => {
     const product = await createProduct(category.id, { name: "Growing extra" });
     await createShopProduct(shop.id, product.id, { onlineStock: 3 });
     expect((await sweepNotifyRequests()).shops).toBe(1);
+  });
+
+  it("Notify me: an unknown, closed or removed shop or item is a 404 and saves nothing", async () => {
+    const { shop, items } = await shopWithItems(3, "Listed", { stock: 0 });
+    const hidden = await shopWithItems(1, "Pending");
+    await db.update(shops).set({ status: "PENDING_APPROVAL" }).where(eq(shops.id, hidden.shop.id));
+    await db.update(shopProducts).set({ isActive: false }).where(eq(shopProducts.id, items[1].id));
+    await db.update(shopProducts).set({ deletedAt: new Date() }).where(eq(shopProducts.id, items[2].id));
+    const customer = await createUser({ role: "CUSTOMER" });
+
+    for (const shopId of [randomUUID(), hidden.shop.id]) {
+      await expect(requestNotify(customer.id, { shopId })).rejects.toMatchObject({ code: "NOT_FOUND", message: "Shop was not found." });
+    }
+    for (const shopProductId of [randomUUID(), hidden.items[0].id, items[1].id, items[2].id]) {
+      await expect(requestNotify(customer.id, { shopProductId })).rejects.toMatchObject({ code: "NOT_FOUND", message: "Product was not found." });
+    }
+    expect(await db.select().from(notifyRequests)).toHaveLength(0);
+
+    await db.update(shops).set({ deletedAt: new Date() }).where(eq(shops.id, shop.id));
+    await expect(requestNotify(customer.id, { shopId: shop.id })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    await expect(requestNotify(customer.id, { shopProductId: items[0].id })).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
   it("B: mark hidden (stock 0) items in stock with the owner's tap, and undo it", async () => {
