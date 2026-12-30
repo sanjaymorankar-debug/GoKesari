@@ -25,7 +25,7 @@
  */
 import { createHash, randomBytes } from "node:crypto";
 import { cache } from "react";
-import { and, desc, eq, gt, gte, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNull, or, sql, asc } from "drizzle-orm";
 
 import { getEnv } from "@/lib/env";
 import { conflict, forbidden, notFound, validationFailed } from "@/lib/errors";
@@ -233,7 +233,8 @@ async function findAccount(identifier: string) {
   const [row] = await db
     .select({ id: users.id, name: users.name, status: users.status, email: users.email })
     .from(users)
-    .where(and(eq(users.phoneE164, parsed.e164), isNull(users.deletedAt)));
+    .where(and(eq(users.phoneE164, parsed.e164), isNull(users.deletedAt)))
+    .orderBy(asc(users.phoneShared));
   return row ?? null;
 }
 

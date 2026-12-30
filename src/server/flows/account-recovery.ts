@@ -40,6 +40,7 @@ import { featureNotAvailable } from "@/server/services/feature-flags";
 import { NOTIFICATION_TYPES, notifyEvent } from "@/server/services/notifications";
 import { getRule } from "@/server/services/settings";
 import { flowF18On } from "./wave5-flags";
+import { isSharedMobile, preferPrimary } from "@/server/users/shared-mobile";
 
 export type LostFactor = "MOBILE" | "EMAIL";
 
@@ -74,8 +75,9 @@ async function accountForWorkingContact(lost: LostFactor, contact: string): Prom
   }
   const { e164 } = parseMobileOrRefuse(contact);
   const [user] = await db.select().from(users).where(and(eq(users.phoneE164, e164), isNull(users.deletedAt)));
-  const ok = isLive(user) && Boolean(user.phoneVerifiedAt);
-  return { user: ok ? user : undefined, key: ok ? user!.email : `recovery:${e164}`, phoneE164: e164 };
+  const account = await preferPrimary(user);
+  const ok = isLive(account) && Boolean(account.phoneVerifiedAt);
+  return { user: ok ? account : undefined, key: ok ? account!.email : `recovery:${e164}`, phoneE164: e164 };
 }
 
 function renderRecoveryEmail(code: string, expiryMinutes: number) {
@@ -240,7 +242,7 @@ export async function verifyRecovery(input: { lost: LostFactor; contact: string;
 
 async function assertNewMobileFree(e164: string, userId: string): Promise<void> {
   const [taken] = await db.select({ id: users.id }).from(users).where(and(eq(users.phoneE164, e164), isNull(users.deletedAt), ne(users.id, userId)));
-  if (taken) throw conflict(MOBILE_IN_USE, { fields: { value: MOBILE_IN_USE } });
+  if (taken && !(await isSharedMobile(e164))) throw conflict(MOBILE_IN_USE, { fields: { value: MOBILE_IN_USE } });
 }
 
 async function assertNewEmailFree(email: string, userId: string): Promise<void> {

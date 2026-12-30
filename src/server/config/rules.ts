@@ -1883,6 +1883,13 @@ export const RULES = {
     defaults: { checkAfterMinutes: 30, recheckMinutes: 360, lookbackDays: 45, maxChecks: 12, batchSize: 50 },
   },
   /** F1.1.2 (GS-001, GS-074): clean-up of used and expired sign-in codes. */
+  /** Owner, 30-Dec-2026. src/server/users/shared-mobile.ts. */
+  mobileExceptions: {
+    description:
+      "Mobile numbers (10 digits) that may be used by more than one account, and whose accounts may register another shop while one still waits for its fee or approval. The account that had the number first keeps the mobile sign-in; the others sign in with their e-mail. Empty: every number belongs to one account.",
+    schema: z.object({ mobiles: z.array(z.string().regex(/^[6-9]\d{9}$/, "10-digit mobile number")).max(10) }),
+    defaults: { mobiles: [] as string[] },
+  },
   otpHousekeeping: {
     description:
       "Expired and used one-time codes are deleted by the auth-housekeeping job after this many hours (the audit log keeps the record). " +

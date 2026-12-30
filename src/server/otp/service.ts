@@ -40,6 +40,7 @@ import { isFeatureEnabled } from "@/server/services/feature-flags";
 import { getRule } from "@/server/services/settings";
 import { getOtpProvider } from "./providers";
 import { storeReviewCodeFor } from "./store-review";
+import { isSharedMobile, preferPrimary } from "@/server/users/shared-mobile";
 
 export const OTP_INVALID = "That code is wrong or has expired. Check the latest email or request a new code.";
 export const MOBILE_IN_USE =
@@ -194,7 +195,7 @@ async function findLiveUserByEmail(email: string): Promise<User | undefined> {
 
 async function findLiveUserByPhone(e164: string): Promise<User | undefined> {
   const [row] = await db.select().from(users).where(and(eq(users.phoneE164, e164), isNull(users.deletedAt)));
-  return row;
+  return preferPrimary(row);
 }
 
 export function auditOtp(
@@ -660,7 +661,7 @@ export async function assertPhoneFree(e164: string, exceptUserId: string | null)
   const conditions = [eq(users.phoneE164, e164), isNull(users.deletedAt)];
   if (exceptUserId) conditions.push(ne(users.id, exceptUserId));
   const [taken] = await db.select({ id: users.id }).from(users).where(and(...conditions));
-  if (taken) throw conflict(MOBILE_IN_USE);
+  if (taken && !(await isSharedMobile(e164))) throw conflict(MOBILE_IN_USE);
 }
 
 /** First sign-in: CUSTOMER (or bootstrap ADMIN) with a wallet and the sign-up consent recorded. */

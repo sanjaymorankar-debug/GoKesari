@@ -14,7 +14,7 @@
  *
  * Replies are sent after the session is saved, never inside a transaction.
  */
-import { and, eq, isNotNull, isNull } from "drizzle-orm";
+import { and, eq, isNotNull, isNull, asc } from "drizzle-orm";
 
 import { formatStock } from "@/lib/stock-quantity";
 import type { CustomerLocation } from "@/lib/location";
@@ -89,7 +89,8 @@ async function customerForPhone(phone: string): Promise<{ id: string } | null> {
   const [user] = await db
     .select({ id: users.id })
     .from(users)
-    .where(and(eq(users.phoneE164, phone), isNull(users.deletedAt), isNotNull(users.phoneVerifiedAt)));
+    .where(and(eq(users.phoneE164, phone), isNull(users.deletedAt), isNotNull(users.phoneVerifiedAt)))
+    .orderBy(asc(users.phoneShared));
   return user ?? null;
 }
 

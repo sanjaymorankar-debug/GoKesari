@@ -19,6 +19,7 @@ import { markPhoneVerified } from "@/server/otp/second-factor";
 import { getOtpProvider } from "@/server/otp/providers";
 import { auditOtp, consumeCode, issueCode, linkPhone } from "@/server/otp/service";
 import { AUDIT_ACTIONS } from "@/server/services/audit";
+import { isSharedMobile } from "@/server/users/shared-mobile";
 
 export const PHONE_CODE_REQUIRED = "Enter the code we send by SMS to the new number.";
 
@@ -77,7 +78,7 @@ export async function linkPhoneChecked(
   const [other] = await db.select({ id: users.id }).from(users).where(and(eq(users.phoneE164, e164), isNull(users.deletedAt), ne(users.id, userId)));
   if (other) {
     const { recordAccountConflict } = await import("@/server/dual-auth/verify");
-    throw await recordAccountConflict(before, { kind: "MOBILE", otherUserId: other.id, value: e164, ip, where: "profile_phone" });
+    if (!(await isSharedMobile(e164))) throw await recordAccountConflict(before, { kind: "MOBILE", otherUserId: other.id, value: e164, ip, where: "profile_phone" });
   }
   const linked = await linkPhone(userId, role, { mobile: input.mobile });
   await markPhoneVerified(await loadUser(userId), linked.phoneE164);
