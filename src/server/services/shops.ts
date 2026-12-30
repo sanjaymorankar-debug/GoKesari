@@ -88,6 +88,7 @@ import {
 } from "./shop-duplicates";
 import { checkCommissionMilestonesSafely } from "@/server/dealers/commission";
 import { registrationListed } from "./shop-membership";
+import { mayRegisterWhileWaiting } from "@/server/users/shared-mobile";
 
 export interface RegisterShopInput {
   name: string;
@@ -430,6 +431,7 @@ export async function registerShop(
     | { kind: "resubmitted"; shop: Shop; previous: Shop; matchedOn: DuplicateMatchReason };
 
   let outcome: Outcome;
+  const exemptFromWaiting = await mayRegisterWhileWaiting(ownerId);
   try {
     outcome = await db.transaction(async (tx): Promise<Outcome> => {
       // The owner lock serialises two self-service submissions of different
@@ -450,7 +452,7 @@ export async function registerShop(
       // while one waits for approval, Submit stays off on the form and a crafted
       // request for another shop is refused here. Operators registering on
       // someone's behalf are exempt.
-      if (!privileged) {
+      if (!privileged && !exemptFromWaiting) {
         const [waiting] = await tx
           .select({ id: shops.id, name: shops.name })
           .from(shops)

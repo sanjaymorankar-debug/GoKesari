@@ -48,6 +48,7 @@ import { gstinHeldByOtherOwner } from "./shop-duplicates";
 import { AUDIT_ACTIONS, recordAudit } from "./audit";
 import { registrationFeeDue } from "./registration-fee-payment";
 import { getRule } from "./settings";
+import { mayRegisterWhileWaiting } from "@/server/users/shared-mobile";
 
 export interface Actor {
   /** The shop owner whose registration this is. */
@@ -318,6 +319,7 @@ async function assertPanFree(pan: string, actor: Actor): Promise<void> {
 
 /** The owner's shop still waiting for its fee or for approval, if any: one registration at a time (owner request, 26 Oct 2026). */
 export async function waitingRegistration(ownerId: string): Promise<{ id: string; name: string; feeDuePaise: number } | null> {
+  if (await mayRegisterWhileWaiting(ownerId)) return null;
   const [shop] = await db
     .select()
     .from(shops)

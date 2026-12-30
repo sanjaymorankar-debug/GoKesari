@@ -15,7 +15,7 @@
  * Everything here runs only while the onboarding_v2 flag is on.
  */
 import { createHash, randomBytes } from "node:crypto";
-import { and, desc, eq, getTableColumns, inArray, isNull, lt, ne, or, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, inArray, isNull, lt, ne, or, sql, asc } from "drizzle-orm";
 
 import { AppError, conflict, forbidden, notFound, validationFailed } from "@/lib/errors";
 import { maskEmail, maskPhone } from "@/lib/phone";
@@ -89,6 +89,7 @@ async function findCustomer(contact: TeamContact, client: DbClient = db): Promis
     .select(customerColumns)
     .from(users)
     .where(and(isNull(users.deletedAt), contact.kind === "email" ? sql`lower(${users.email}) = ${contact.email}` : eq(users.phoneE164, contact.e164)))
+    .orderBy(asc(users.phoneShared))
     .limit(1);
   return row ?? null;
 }

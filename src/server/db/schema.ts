@@ -633,6 +633,8 @@ export const users = pgTable(
      * the person's in-app / e-mail notifications.
      */
     preferredLang: text("preferred_lang"),
+    /** 0267: a further account on a listed shared mobile. Set by a database trigger, never by the application. */
+    phoneShared: boolean("phone_shared").notNull().default(false),
     // Role is server-owned. It is never read from a request body.
     role: userRoleEnum("role").notNull().default("CUSTOMER"),
     status: userStatusEnum("status").notNull().default("ACTIVE"),
@@ -648,7 +650,7 @@ export const users = pgTable(
     uniqueIndex("users_email_unique").on(t.email),
     uniqueIndex("users_phone_e164_unique")
       .on(t.phoneE164)
-      .where(sql`${t.phoneE164} IS NOT NULL AND ${t.deletedAt} IS NULL`),
+      .where(sql`${t.phoneE164} IS NOT NULL AND ${t.deletedAt} IS NULL AND NOT ${t.phoneShared}`),
   ],
 );
 
