@@ -11,7 +11,7 @@
  * here; callers do not change. WhatsApp's Meta Cloud API mode is used only by
  * the shop-order alerts (notifications/providers/whatsapp-meta.ts).
  */
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, asc } from "drizzle-orm";
 
 import { emailListFrom, getEnv, isProductionSite, messagingConfigProblem, msg91ConfigProblem, smsFortiusConfigProblem } from "@/lib/env";
 import { isPlaceholderEmail } from "@/lib/placeholder-email";
@@ -95,6 +95,7 @@ async function accountEmailForPhone(phoneE164: string): Promise<string | null> {
     .select({ email: users.email })
     .from(users)
     .where(and(eq(users.phoneE164, phoneE164), isNull(users.deletedAt)))
+    .orderBy(asc(users.phoneShared))
     .limit(1);
   return row?.email ?? null;
 }

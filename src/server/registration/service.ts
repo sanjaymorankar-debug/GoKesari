@@ -603,7 +603,7 @@ export async function approveRegistration(payment: RegistrationPayment, event: R
     if (!paid) return { outcome: "ALREADY_APPROVED" as const, shopId: reg.shopId };
 
     // The owner's account: the mobile's existing account, or a new one (verified mobile, no email yet).
-    const [existing] = await tx.select().from(users).where(and(eq(users.phoneE164, reg.mobileE164), isNull(users.deletedAt)));
+    const [existing] = await tx.select().from(users).where(and(eq(users.phoneE164, reg.mobileE164), isNull(users.deletedAt))).orderBy(asc(users.phoneShared));
     let owner = existing;
     let newAccount = false;
     if (!owner) {

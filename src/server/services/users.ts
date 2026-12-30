@@ -12,7 +12,7 @@
  * their own role — that mirrors SELF_ASSIGNABLE_ROLES in authz/permissions.ts
  * and stops an admin from ever locking themselves out by mistake.
  */
-import { and, desc, eq, exists, ilike, inArray, isNull, ne, notExists, or, sql } from "drizzle-orm";
+import { and, desc, eq, exists, ilike, inArray, isNull, ne, notExists, or, sql, asc } from "drizzle-orm";
 
 import { parseIndianMobile } from "@/lib/contact";
 import { permanentBootstrapAdminEmails } from "@/lib/env";
@@ -235,10 +235,18 @@ export async function releaseMobileNumber(
   const parsed = parseIndianMobile(mobile);
   if (!parsed.ok) throw validationFailed(parsed.error);
 
+  // A shared number (0267) is taken off one account at a time: the one a mobile sign-in opens.
+  const [first] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(and(eq(users.phoneE164, parsed.e164), isNull(users.deletedAt)))
+    .orderBy(asc(users.phoneShared), asc(users.createdAt))
+    .limit(1);
+  if (!first) throw notFound("An account with that mobile number");
   const [holder] = await db
     .update(users)
     .set({ phoneE164: null, phoneVerifiedAt: null, updatedAt: new Date() })
-    .where(and(eq(users.phoneE164, parsed.e164), isNull(users.deletedAt)))
+    .where(eq(users.id, first.id))
     .returning({ id: users.id, email: users.email });
   if (!holder) throw notFound("An account with that mobile number");
 

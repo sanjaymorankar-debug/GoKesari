@@ -31,6 +31,7 @@ import { AUDIT_ACTIONS, recordAudit } from "@/server/services/audit";
 import { revokeTrustedDevices, trustThisDevice } from "./devices";
 import { requireDualStepUp } from "./step-up";
 import { DIFFERENT_ACCOUNTS, factorState, hasRealEmail, mobileFactorVerified, syncNeedsSecondFactor, type FactorState } from "./policy";
+import { isSharedMobile } from "@/server/users/shared-mobile";
 
 async function loadLiveUser(userId: string): Promise<User> {
   const [user] = await db.select().from(users).where(and(eq(users.id, userId), isNull(users.deletedAt)));
@@ -75,7 +76,7 @@ async function otherOwnerOfPhone(e164: string, userId: string): Promise<string |
     .select({ id: users.id })
     .from(users)
     .where(and(eq(users.phoneE164, e164), isNull(users.deletedAt), ne(users.id, userId)));
-  return row?.id ?? null;
+  return row && !(await isSharedMobile(e164)) ? row.id : null;
 }
 
 async function otherOwnerOfEmail(email: string, userId: string): Promise<string | null> {
